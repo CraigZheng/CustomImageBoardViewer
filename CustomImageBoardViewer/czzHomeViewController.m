@@ -31,7 +31,6 @@
 #import "czzSettingsViewController.h"
 #import "czzRoundButton.h"
 #import "czzFavouriteManagerViewController.h"
-#import "czzHomeTableViewManager.h"
 #import "czzReplyUtil.h"
 #import "czzPostSenderManagerViewController.h"
 #import "czzMiniThreadViewController.h"
