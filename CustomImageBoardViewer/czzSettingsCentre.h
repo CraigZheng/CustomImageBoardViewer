@@ -94,8 +94,6 @@ typedef NS_ENUM(NSInteger, SettingsHost) {
 @property (assign, nonatomic) BOOL userDefRecordPageNumber;
 @property (assign, nonatomic) ThreadViewTextSize threadTextSize;
 @property (assign, nonatomic) BOOL shouldShowImageManagerButton;
-//Debug settings
-@property (assign, nonatomic) BOOL should_allow_dart;
 // Popup notification
 @property (strong, nonatomic) NSString *popup_notification_link;
 

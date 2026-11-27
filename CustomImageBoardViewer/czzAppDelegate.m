@@ -31,7 +31,6 @@
 @end
 
 @implementation czzAppDelegate
-@synthesize shouldUseBackupServer;
 @synthesize myhost;
 @synthesize settingsCentre;
 

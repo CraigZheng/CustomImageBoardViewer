@@ -69,7 +69,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
 @synthesize database_host;
 @synthesize activeHost, thread_content_host, threads_per_page, thread_format, thread_list_host, response_per_page, quote_thread_host;
 @synthesize message, image_host, ac_host, forum_list_url, thumbnail_host;
-@synthesize should_allow_dart;
 @synthesize donationLink;
 @synthesize shouldAllowOpenBlockedThread;
 @synthesize urlDownloader;
@@ -122,7 +121,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     response_per_page = 20;
     _long_thread_threshold = 200;
     _upload_image_pixel_limit = 5595136; // iPad pro resolution: 2732 x 2048;
-    should_allow_dart = NO;
     
     [self restoreSettings];
     //[self downloadSettings];
@@ -408,9 +406,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
         self.imageCDNConfigurationHost = CIConfigObject(jsonObject, @"image_cdn_configuration", self.imageCDNConfigurationHost);
         donationLink = CIConfigString(jsonObject, @"donation_link", donationLink);
         message = CIConfigString(jsonObject, @"message", message);
-
-        //dart integration
-        should_allow_dart = CIConfigBool(jsonObject, @"shouldAllowDart", should_allow_dart);
 
         //new settings at short version 2.0.1
         forum_list_detail_url = CIConfigString(jsonObject, @"forum_list_detail_url", forum_list_detail_url);

@@ -23,7 +23,7 @@
 #import "czzURLHandler.h"
 #import "CustomImageBoardViewer-Swift.h"
 
-@interface czzSettingsViewController ()<UIAlertViewDelegate, czzTextSizeSelectorViewControllerProtocol>
+@interface czzSettingsViewController ()<czzTextSizeSelectorViewControllerProtocol>
 @property (weak, nonatomic) UIBarButtonItem *debugBarButton;
 @property NSMutableArray *commands;
 @property NSMutableArray *regularCommands;
@@ -302,10 +302,6 @@
     if ([command isEqualToString:@"图片管理器"]){
       //图片管理器
       [self.navigationController pushViewController:[czzImageManagerViewController new] animated:YES];
-    } else if ([command isEqualToString:@"清除ID信息"]){
-      //清除ID信息
-      UIAlertView *alertView = [[UIAlertView alloc] initWithTitle:@"清除ID信息" message:@"确定要清除所有ID信息？" delegate:self cancelButtonTitle:@"取消" otherButtonTitles:@"确认", nil];
-      [alertView show];
     } else if ([command isEqualToString:@"意见反馈"]) {
       [self.navigationController pushViewController:[czzFeedbackViewController new] animated:YES];
     }
@@ -372,9 +368,6 @@
   }
   [switchCommands addObject:@"字体偏好"];
   [switchCommands addObject:@"黑夜模式"];
-  //    [switchCommands addObject:@"每月自动清理缓存"]; // Disable for now - version 3.4.
-  if (settingsCentre.should_allow_dart)
-    [switchCommands addObject:@"Monitor Performance"];
   [regularCommands addObject:@"图片管理器"];
   [regularCommands addObject:@"饼干管理器"];
   [regularCommands addObject:@"标记管理器"];
@@ -387,29 +380,6 @@
   if (donationLinkURL && settingsCentre.donationLink.length > 0)
     [regularCommands addObject:@"捐款给App的作者"];
   [regularCommands addObject:@"作者主页"];
-}
-
-#pragma mark UIAlertView delegate
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex{
-  if (buttonIndex == alertView.cancelButtonIndex){
-    return;
-  }
-  if ([alertView.title isEqualToString:@"清除ID信息"]){
-    NSArray *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookiesForURL:[NSURL URLWithString:settingsCentre.activeHost]];
-    for (NSHTTPCookie *cookie in cookies) {
-      [[NSHTTPCookieStorage sharedHTTPCookieStorage] deleteCookie:cookie];
-    }
-    [czzBannerNotificationUtil displayMessage:@"ID信息已清除" position:BannerNotificationPositionTop];
-  }
-  else if ([alertView.title hasPrefix:@"切换模式"]) {
-    settingsCentre.userDefShouldUseBigImage = !settingsCentre.userDefShouldUseBigImage;
-    [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"大图模式：%@", settingsCentre.userDefShouldUseBigImage ? @"On" : @"Off"]
-                                     position:BannerNotificationPositionTop];
-    [[czzHomeViewManager sharedManager] refresh];
-    [settingsCentre saveSettings];
-    [self.settingsTableView reloadData];
-  }
-  
 }
 
 #pragma mark UISwitch control handler
@@ -443,8 +413,6 @@
     }
     else if ([command isEqualToString:@"每月自动清理缓存"]) {
       settingsCentre.userDefShouldCleanCaches = switchControl.on;
-    } else if ([command isEqualToString:@"Monitor Performance"]) {
-      // Do nothing - no longer in use.
     } else if ([command isEqualToString:@"自动下载大图"]) {
       settingsCentre.userDefShouldAutoDownloadImage = switchControl.on;
       [self prepareCommands];

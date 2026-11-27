@@ -60,7 +60,6 @@
 @property (strong, nonatomic) czzRoundButton *pageNumberButton;
 @property (strong, nonatomic) czzThreadViewManager *threadViewManager;
 @property (strong, nonatomic) NSObject *observation;
-@property (assign, nonatomic)BOOL poOnlyMode;
 @end
 
 @implementation czzThreadViewController

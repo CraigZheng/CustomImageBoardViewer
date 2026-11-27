@@ -494,7 +494,6 @@
 		44DF8EDA1A74D0F00097F7F5 /* czzACTokenUtil.m in Sources */ = {isa = PBXBuildFile; fileRef = 44DF8ED91A74D0F00097F7F5 /* czzACTokenUtil.m */; };
 		44DF8EDB1A74D0F00097F7F5 /* czzACTokenUtil.m in Sources */ = {isa = PBXBuildFile; fileRef = 44DF8ED91A74D0F00097F7F5 /* czzACTokenUtil.m */; };
 		44DF8EDE1A74D62E0097F7F5 /* czzCookieManagerViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 44DF8EDD1A74D62E0097F7F5 /* czzCookieManagerViewController.m */; };
-		44DF8EE81A74DA3B0097F7F5 /* czzMessagePopUpViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 44DF8EE71A74DA3B0097F7F5 /* czzMessagePopUpViewController.m */; };
 		44DF8EFB1A7512730097F7F5 /* add_user.png in Resources */ = {isa = PBXBuildFile; fileRef = 44DF8EEC1A7512730097F7F5 /* add_user.png */; };
 		44DF8EFC1A7512730097F7F5 /* add_user@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 44DF8EED1A7512730097F7F5 /* add_user@2x.png */; };
 		44DF8EFD1A7512730097F7F5 /* add_user@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 44DF8EEE1A7512730097F7F5 /* add_user@3x.png */; };
@@ -1350,8 +1349,6 @@
 		44DF8ED91A74D0F00097F7F5 /* czzACTokenUtil.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzACTokenUtil.m; sourceTree = "<group>"; };
 		44DF8EDC1A74D62E0097F7F5 /* czzCookieManagerViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzCookieManagerViewController.h; sourceTree = "<group>"; };
 		44DF8EDD1A74D62E0097F7F5 /* czzCookieManagerViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzCookieManagerViewController.m; sourceTree = "<group>"; };
-		44DF8EE61A74DA3B0097F7F5 /* czzMessagePopUpViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzMessagePopUpViewController.h; sourceTree = "<group>"; };
-		44DF8EE71A74DA3B0097F7F5 /* czzMessagePopUpViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzMessagePopUpViewController.m; sourceTree = "<group>"; };
 		44DF8EEC1A7512730097F7F5 /* add_user.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = add_user.png; sourceTree = "<group>"; };
 		44DF8EED1A7512730097F7F5 /* add_user@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "add_user@2x.png"; sourceTree = "<group>"; };
 		44DF8EEE1A7512730097F7F5 /* add_user@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "add_user@3x.png"; sourceTree = "<group>"; };
@@ -2912,8 +2909,6 @@
 		44DF8EE91A74DA3F0097F7F5 /* MessagePopUpController */ = {
 			isa = PBXGroup;
 			children = (
-				44DF8EE61A74DA3B0097F7F5 /* czzMessagePopUpViewController.h */,
-				44DF8EE71A74DA3B0097F7F5 /* czzMessagePopUpViewController.m */,
 			);
 			name = MessagePopUpController;
 			sourceTree = "<group>";
@@ -3975,7 +3970,6 @@
 				4476655E1E06B70300A06138 /* UINavigationController+Block.swift in Sources */,
 				442F1FD71B13535B00267698 /* czzHomeTableViewManager.m in Sources */,
 				444146E21A1ACAE200B27D69 /* czzOnScreenImageManagerViewController.m in Sources */,
-				44DF8EE81A74DA3B0097F7F5 /* czzMessagePopUpViewController.m in Sources */,
 				441E5D2417F4797F00289DBD /* czzForumGroup.m in Sources */,
 				44C73B891A4840100051D4C2 /* czzHistoryManager.m in Sources */,
 				4444DA421C7AA2C900ED8568 /* czzPostSenderManagerViewController.m in Sources */,
