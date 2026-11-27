@@ -71,8 +71,11 @@
                                                                      preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) weakSelf = self;
     [alertController addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        // Nothing was deleted, so record the deferral without claiming a
+        // deletion, and show a single message. Presenting a second alert
+        // from here would be dropped while this one is dismissing.
+        [weakSelf recordCleanDate];
         [weakSelf showInfoMessage:@"下次自动检查将会在一个月之后，你也可以在设置中关闭自动检查，或者手动清空缓存。"];
-        [weakSelf cleanCompleted];
     }]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         [weakSelf deleteOldFiles];
@@ -109,15 +112,20 @@
     });
 }
 
--(void)cleanCompleted {
+-(void)recordCleanDate {
     self.dateOfLastClean = [NSDate new];
-    if (self.toBeDeletedFileURLs.count) {
-        [self showInfoMessage:[NSString stringWithFormat:@"删除了%lu个文件", (long)self.toBeDeletedFileURLs.count]];
-    }
-    self.toBeDeletedFileURLs = [NSMutableArray new];
     [[NSUserDefaults standardUserDefaults] setObject:self.dateOfLastClean
                                               forKey:[czzCacheCleaner kDateOfLastClean]];
     [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+-(void)cleanCompleted {
+    NSUInteger deletedCount = self.toBeDeletedFileURLs.count;
+    [self recordCleanDate];
+    if (deletedCount) {
+        [self showInfoMessage:[NSString stringWithFormat:@"删除了%lu个文件", (long)deletedCount]];
+    }
+    self.toBeDeletedFileURLs = [NSMutableArray new];
 }
 
 +(NSString*)kDateOfLastClean {
