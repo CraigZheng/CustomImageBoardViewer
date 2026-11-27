@@ -389,8 +389,9 @@ static CGFloat const kDownloadBottomInset = 12;
     }];
     [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlertController = alertController;
     [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSInteger newPageNumber = [alertController.textFields.firstObject.text integerValue];
+        NSInteger newPageNumber = [weakAlertController.textFields.firstObject.text integerValue];
         if (newPageNumber > 0){
             [weakSelf.threadViewManager jumpToPage:newPageNumber];
             [weakSelf updateTableView];

@@ -305,8 +305,9 @@ static CGFloat const kHomeContainerInset = 8;
     }];
     [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlertController = alertController;
     [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSInteger newPageNumber = [alertController.textFields.firstObject.text integerValue];
+        NSInteger newPageNumber = [weakAlertController.textFields.firstObject.text integerValue];
         if (newPageNumber > 0){
             //clear threads and ready to accept new threads
             [weakSelf.homeViewManager removeAll];
