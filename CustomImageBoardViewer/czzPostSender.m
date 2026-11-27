@@ -99,6 +99,7 @@
                              response:nil];
             DDLogDebug(@"%@", error);
         }
+        [self tearDownSession];
         return;
     }
     NSString *receivedResponseMessage = [[NSString alloc] initWithData:self.receivedData encoding:NSUTF8StringEncoding];
@@ -118,6 +119,19 @@
                              response:receivedResponseMessage];
         }
     }
+    [self tearDownSession];
+}
+
+// A session retains its delegate until it is invalidated, and this sender owns
+// the session. Without this, every post would leak the sender together with the
+// multipart body holding the attached image.
+-(void)tearDownSession {
+    // The only task has already finished, so there is nothing to drain.
+    [self.session invalidateAndCancel];
+    self.session = nil;
+    urlTask = nil;
+    self.requestBody = nil;
+    receivedData = nil;
 }
 
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask

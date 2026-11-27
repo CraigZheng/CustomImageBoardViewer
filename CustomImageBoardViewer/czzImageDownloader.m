@@ -76,6 +76,7 @@
         [urlTask cancel];
         [self.session invalidateAndCancel];
         self.session = nil;
+        [self endBackgroundTaskIfNeeded];
         if ([self.delegate respondsToSelector:@selector(downloadStopped:)]) {
             [self.delegate downloadStopped:self];
         }
@@ -132,10 +133,30 @@ didReceiveResponse:(NSURLResponse *)response
     }
 }
 
+// A session retains its delegate until it is invalidated, and this downloader
+// owns the session. Without this, every download would leak the downloader
+// together with the image bytes it received.
+-(void)tearDownSession {
+    // The only task has already finished, so there is nothing to drain; use
+    // the immediate variant so the session does not hold the delegate a beat
+    // longer than necessary.
+    [self.session invalidateAndCancel];
+    self.session = nil;
+    urlTask = nil;
+}
+
+-(void)endBackgroundTaskIfNeeded {
+    if (self.backgroundTaskID != UIBackgroundTaskInvalid) {
+        [[UIApplication sharedApplication] endBackgroundTask:self.backgroundTaskID];
+        self.backgroundTaskID = UIBackgroundTaskInvalid;
+    }
+}
+
 -(void)finishWithError:(NSError *)connectionError {
     if (self.cancelledByClient) {
         // stop already told the delegate; just release the task.
-        urlTask = nil;
+        [self endBackgroundTaskIfNeeded];
+        [self tearDownSession];
         return;
     }
     if (connectionError || !receivedData.length || self.response.statusCode != 200) {
@@ -145,11 +166,9 @@ didReceiveResponse:(NSURLResponse *)response
         if ([delegate respondsToSelector:@selector(downloadFinished:success:isThumbnail:saveTo:)]){
             [delegate downloadFinished:self success:NO isThumbnail:isThumbnail saveTo:nil];
         }
-        if (self.backgroundTaskID != UIBackgroundTaskInvalid) {
-            [[UIApplication sharedApplication] endBackgroundTask:self.backgroundTaskID];
-            self.backgroundTaskID = UIBackgroundTaskInvalid;
-        }
-        urlTask = nil;
+        [self endBackgroundTaskIfNeeded];
+        receivedData = nil;
+        [self tearDownSession];
         return;
     }
     //save to library directory
@@ -171,12 +190,10 @@ didReceiveResponse:(NSURLResponse *)response
         }
         [delegate downloadFinished:self success:saveSuccessful isThumbnail:isThumbnail saveTo:filePath];
     }
-    if (self.backgroundTaskID != UIBackgroundTaskInvalid) {
-        [[UIApplication sharedApplication] endBackgroundTask:self.backgroundTaskID];
-        self.backgroundTaskID = UIBackgroundTaskInvalid;
-    }
-    // Dereference the task.
-    urlTask = nil;
+    [self endBackgroundTaskIfNeeded];
+    // Release the image bytes; they are on disk now.
+    receivedData = nil;
+    [self tearDownSession];
 }
 
 //current downloading progress
