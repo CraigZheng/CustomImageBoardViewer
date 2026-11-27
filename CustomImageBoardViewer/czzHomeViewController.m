@@ -41,7 +41,7 @@
 
 #import "CustomImageBoardViewer-Swift.h"
 
-@interface czzHomeViewController() <UIAlertViewDelegate, SlideNavigationControllerDelegate>
+@interface czzHomeViewController() <SlideNavigationControllerDelegate>
 @property (strong, nonatomic) NSString *thumbnailFolder;
 @property (assign, nonatomic) BOOL shouldHideImageForThisForum;
 @property (strong, nonatomic) czzImageViewerUtil *imageViewerUtil;
@@ -53,7 +53,6 @@
 @property (strong, nonatomic) czzHomeTableViewManager *homeTableViewManager;
 @property (strong, nonatomic) czzOnScreenImageManagerViewController *onScreenImageManagerViewController;
 @property (strong, nonatomic) czzMiniThreadViewController *miniThreadView;
-@property (strong, nonatomic) UIAlertView *confirmJumpToPageAlertView;
 @end
 
 @implementation czzHomeViewController
@@ -297,16 +296,31 @@ static CGFloat const kHomeContainerInset = 8;
 }
 
 - (IBAction)jumpAction:(id)sender {
-    UIAlertView *alertView = [[UIAlertView alloc] initWithTitle:@"跳页" message:nil delegate:self cancelButtonTitle:@"取消" otherButtonTitles:@"确定", nil];
-    alertView.alertViewStyle = UIAlertViewStylePlainTextInput;
-    UITextField *textInputField = [alertView textFieldAtIndex:0];
-    if (textInputField)
-    {
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"跳页"
+                                                                            message:nil
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addTextFieldWithConfigurationHandler:^(UITextField *textInputField) {
         textInputField.keyboardType = UIKeyboardTypeNumberPad;
         textInputField.keyboardAppearance = UIKeyboardAppearanceDark;
-    }
-    self.confirmJumpToPageAlertView = alertView;
-    [self.confirmJumpToPageAlertView show];
+    }];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSInteger newPageNumber = [alertController.textFields.firstObject.text integerValue];
+        if (newPageNumber > 0){
+            //clear threads and ready to accept new threads
+            [weakSelf.homeViewManager removeAll];
+            [weakSelf updateTableView];
+            [weakSelf.homeViewManager loadMoreThreads:newPageNumber];
+
+            [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
+                                             position:BannerNotificationPositionTop];
+        } else {
+            [czzBannerNotificationUtil displayMessage:@"页码无效..."
+                                             position:BannerNotificationPositionTop];
+        }
+    }]];
+    [self presentViewController:alertController animated:YES completion:nil];
 }
 
 - (IBAction)bookmarkAction:(id)sender {
@@ -316,28 +330,6 @@ static CGFloat const kHomeContainerInset = 8;
 
 - (IBAction)settingsAction:(id)sender {
     [self openSettingsPanel];
-}
-
-#pragma mark - UIAlertViewDelegate
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex{
-    if (buttonIndex != alertView.cancelButtonIndex) {
-        if (alertView == self.confirmJumpToPageAlertView) {
-            NSInteger newPageNumber = [[[alertView textFieldAtIndex:0] text] integerValue];
-            if (newPageNumber > 0){
-                
-                //clear threads and ready to accept new threads
-                [self.homeViewManager removeAll];
-                [self updateTableView];
-                [self.homeViewManager loadMoreThreads:newPageNumber];
-                
-                [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
-                                                 position:BannerNotificationPositionTop];
-            } else {
-                [czzBannerNotificationUtil displayMessage:@"页码无效..."
-                                                 position:BannerNotificationPositionTop];
-            }
-        }
-    }
 }
 
 #pragma mark - UI actions and commands.

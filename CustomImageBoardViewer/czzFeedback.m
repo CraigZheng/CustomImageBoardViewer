@@ -48,14 +48,22 @@
     }
     DDLogDebug(@"target url string = %@", targetHost);
 
-    NSError *error;
-    [NSURLConnection sendSynchronousRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[targetHost stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]]] returningResponse:nil error:&error];
+    __block NSError *error;
+    __block NSData *responseData = nil;
+    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[targetHost stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]]];
+    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+    [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *taskError) {
+        responseData = data;
+        error = taskError;
+        dispatch_semaphore_signal(semaphore);
+    }] resume];
+    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
     if (error) {
         DDLogDebug(@"%@", error);
         return NO;
     }
 
-    return YES;
+    return responseData != nil;
 }
 
 -(NSString *)time {

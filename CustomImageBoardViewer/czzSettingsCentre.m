@@ -129,20 +129,22 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     if (self.popup_notification_link.length) {
       NSURL *notificationURL = [NSURL URLWithString:self.popup_notification_link];
       if (notificationURL) {
-        [NSURLConnection sendAsynchronousRequest:[NSURLRequest requestWithURL:notificationURL]
-                                           queue:[NSOperationQueue currentQueue]
-                               completionHandler:^(NSURLResponse * _Nullable response, NSData * _Nullable data, NSError * _Nullable connectionError) {
+        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:[NSURLRequest requestWithURL:notificationURL]
+                                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *connectionError) {
           if ([(NSHTTPURLResponse *)response statusCode] == 200 && data) {
             NSString *jsonString = [[NSString alloc] initWithData:data
                                                          encoding:NSUTF8StringEncoding];
             czzLaunchPopUpNotification *notification = [[czzLaunchPopUpNotification alloc] initWithJson:jsonString];
             if (notification) {
-              czzLaunchPopUpNotificationViewController *popUpViewController = [czzLaunchPopUpNotificationViewController new];
-              popUpViewController.popUpNotification = notification;
-              [popUpViewController tryShow];
+              dispatch_async(dispatch_get_main_queue(), ^{
+                czzLaunchPopUpNotificationViewController *popUpViewController = [czzLaunchPopUpNotificationViewController new];
+                popUpViewController.popUpNotification = notification;
+                [popUpViewController tryShow];
+              });
             }
           }
         }];
+        [task resume];
       }
     }
   }

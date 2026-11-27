@@ -13,9 +13,8 @@
 #import "czzAppDelegate.h"
 #import "czzSettingsCentre.h"
 
-@interface czzCacheCleaner () <UIAlertViewDelegate>
+@interface czzCacheCleaner ()
 @property (strong, nonatomic) NSMutableArray *toBeDeletedFileURLs;
-@property (strong, nonatomic) UIAlertView *confirmCleanAlertView;
 @property (strong, nonatomic) NSDate *dateOfLastClean;
 @end
 
@@ -58,12 +57,7 @@
             // Notify user in the main thread.
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (self.toBeDeletedFileURLs.count) {
-                    self.confirmCleanAlertView = [[UIAlertView alloc] initWithTitle:@"每月自动清理缓存"
-                                                                            message:[NSString stringWithFormat:@"%lu个文件已经相当老，是否删除？", self.toBeDeletedFileURLs.count]
-                                                                           delegate:self
-                                                                  cancelButtonTitle:@"否"
-                                                                  otherButtonTitles:@"删除", nil];
-                    [self.confirmCleanAlertView show];
+                    [self showConfirmCleanAlert];
                 }
             });
         });
@@ -71,47 +65,59 @@
    
 }
 
+-(void)showConfirmCleanAlert {
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"每月自动清理缓存"
+                                                                            message:[NSString stringWithFormat:@"%lu个文件已经相当老，是否删除？", self.toBeDeletedFileURLs.count]
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alertController addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        [weakSelf showInfoMessage:@"下次自动检查将会在一个月之后，你也可以在设置中关闭自动检查，或者手动清空缓存。"];
+        [weakSelf cleanCompleted];
+    }]];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [weakSelf deleteOldFiles];
+    }]];
+    [[UIApplication topViewController] presentViewController:alertController animated:YES completion:nil];
+}
+
+-(void)showInfoMessage:(NSString *)message {
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:nil
+                                                                            message:message
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [[UIApplication topViewController] presentViewController:alertController animated:YES completion:nil];
+}
+
+-(void)deleteOldFiles {
+    ProgressOverlay *progressHub = [ProgressOverlay showDeterminateInView:NavigationManager.delegate.view];
+    __weak typeof(self) weakSelf = self;
+    __block NSInteger deletedFileCount = 0;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
+        for (NSURL *fileURL in weakSelf.toBeDeletedFileURLs) {
+            [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+            deletedFileCount ++;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                progressHub.progress = (float)deletedFileCount / (float)weakSelf.toBeDeletedFileURLs.count;
+                progressHub.statusText = [NSString stringWithFormat:@"%ld/%lu files deleted...", (long)deletedFileCount, (unsigned long)weakSelf.toBeDeletedFileURLs.count];
+                if (deletedFileCount >= (NSInteger)weakSelf.toBeDeletedFileURLs.count) {
+                    [progressHub hideAnimated:YES];
+                    [weakSelf cleanCompleted];
+                    return;
+                }
+            });
+        }
+    });
+}
+
 -(void)cleanCompleted {
     self.dateOfLastClean = [NSDate new];
     if (self.toBeDeletedFileURLs.count) {
-        [[[UIAlertView alloc] initWithTitle:nil
-                                    message:[NSString stringWithFormat:@"删除了%lu个文件", (long)self.toBeDeletedFileURLs.count]
-                                   delegate:nil
-                          cancelButtonTitle:@"OK"
-                          otherButtonTitles: nil] show];
+        [self showInfoMessage:[NSString stringWithFormat:@"删除了%lu个文件", (long)self.toBeDeletedFileURLs.count]];
     }
     self.toBeDeletedFileURLs = [NSMutableArray new];
     [[NSUserDefaults standardUserDefaults] setObject:self.dateOfLastClean
                                               forKey:[czzCacheCleaner kDateOfLastClean]];
     [[NSUserDefaults standardUserDefaults] synchronize];
-}
-
-#pragma mark - UIAlertViewDelegate
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-    if (self.confirmCleanAlertView == alertView) {
-        if (buttonIndex == alertView.cancelButtonIndex) {
-            [[[UIAlertView alloc] initWithTitle:nil message:[NSString stringWithFormat:@"下次自动检查将会在一个月之后，你也可以在设置中关闭自动检查，或者手动清空缓存。"] delegate:nil cancelButtonTitle:@"OK" otherButtonTitles: nil] show];
-            [self cleanCompleted];
-        } else {
-            ProgressOverlay *progressHub = [ProgressOverlay showDeterminateInView:NavigationManager.delegate.view];
-            __block NSInteger deletedFileCount = 0;
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
-                for (NSURL *fileURL in self.toBeDeletedFileURLs) {
-                    [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
-                    deletedFileCount ++;
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        progressHub.progress = (float)deletedFileCount / (float)self.toBeDeletedFileURLs.count;
-                        progressHub.statusText = [NSString stringWithFormat:@"%ld/%lu files deleted...", (long)deletedFileCount, (unsigned long)self.toBeDeletedFileURLs.count];
-                        if (deletedFileCount >= (NSInteger)self.toBeDeletedFileURLs.count) {
-                            [progressHub hideAnimated:YES];
-                            [self cleanCompleted];
-                            return;
-                        }
-                    });
-                }
-            });
-        }
-    }
 }
 
 +(NSString*)kDateOfLastClean {

@@ -33,8 +33,7 @@ static CGFloat compressScale = 0.9;
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
 
-@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIAlertViewDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
-@property (nonatomic, strong) UIAlertView *watermarkAlertView;
+@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSMutableData *receivedResponse;
 @property (nonatomic, strong) czzEmojiCollectionViewController *emojiViewController;
 @property (nonatomic, weak) DraftSelectorTableViewController *draftSelectorViewController;
@@ -499,14 +498,6 @@ static NSString *kPostNameKey = @"kPostNameKey";
     return NO;
 }
 
-#pragma mark - UIAlertViewDelegate
-
-- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-    if (alertView == self.watermarkAlertView && buttonIndex != self.watermarkAlertView.cancelButtonIndex) {
-        postSender.watermark = YES;
-    }
-}
-
 #pragma mark - DraftSelectorTableViewControllerDelegate
 
 - (void)draftSelector:(DraftSelectorTableViewController *)viewController selectedContent:(NSString *)selectedContent {
@@ -586,8 +577,15 @@ static NSString *kPostNameKey = @"kPostNameKey";
         // No need to specify the format
         self.pickedImageData = imageData;
         // Confirm watermark.
-        self.watermarkAlertView = [[UIAlertView alloc] initWithTitle:nil message:@"是否包含水印？" delegate:self cancelButtonTitle:@"否" otherButtonTitles:@"是", nil];
-        [self.watermarkAlertView show];
+        UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                message:@"是否包含水印？"
+                                                                         preferredStyle:UIAlertControllerStyleAlert];
+        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:nil]];
+        __weak typeof(self) weakSelf = self;
+        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            weakSelf.postSender.watermark = YES;
+        }]];
+        [self presentViewController:watermarkAlert animated:YES completion:nil];
     }
     [picker dismissViewControllerAnimated:YES completion:^{
         [postTextView becomeFirstResponder];

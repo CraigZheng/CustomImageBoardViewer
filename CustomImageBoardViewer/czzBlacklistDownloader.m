@@ -11,14 +11,14 @@
 #import "SMXMLDocument.h"
 #import "czzAppDelegate.h"
 
-@interface czzBlacklistDownloader()<NSURLConnectionDelegate>
-@property NSURLConnection *urlConn;
+@interface czzBlacklistDownloader()
+@property NSURLSessionDataTask *urlTask;
 @property NSMutableData *receivedResponse;
 @property (strong, nonatomic) NSString *targetURLString;
 @end
 
 @implementation czzBlacklistDownloader
-@synthesize urlConn;
+@synthesize urlTask;
 @synthesize receivedResponse;
 @synthesize targetURLString;
 
@@ -36,22 +36,15 @@
 
 -(void)downloadBlacklist{
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:targetURLString] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
-    urlConn = [[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:YES];
-}
-
-
-#pragma NSURLConnection delegate
-- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response{
-    receivedResponse = [NSMutableData new];
-    //NSDictionary *dict = [(NSHTTPURLResponse*)response allHeaderFields];
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data{
-    [receivedResponse appendData:data];
-}
-
-- (void)connectionDidFinishLoading:(NSURLConnection *)connection{
-    [self response:receivedResponse];
+    urlTask = [[NSURLSession sharedSession] dataTaskWithRequest:request
+                                             completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (data) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self response:data];
+            });
+        }
+    }];
+    [urlTask resume];
 }
 
 #pragma Decode the self.response xml data

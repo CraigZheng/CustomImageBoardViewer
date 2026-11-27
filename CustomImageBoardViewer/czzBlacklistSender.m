@@ -13,14 +13,14 @@
 #import "czzAppDelegate.h"
 #import "czzBlacklistDownloader.h"
 
-@interface czzBlacklistSender()<NSURLConnectionDelegate, czzBlacklistDownloaderDelegate>
-@property NSURLConnection *urlConn;
+@interface czzBlacklistSender()<czzBlacklistDownloaderDelegate>
+@property NSURLSessionDataTask *urlTask;
 @property NSMutableData *receivedResponse;
 @end
 
 @implementation czzBlacklistSender
 @synthesize blacklistEntity;
-@synthesize urlConn;
+@synthesize urlTask;
 @synthesize targetURLString;
 @synthesize receivedResponse;
 
@@ -38,26 +38,16 @@
         NSMutableURLRequest *urlRequest = [[NSMutableURLRequest alloc] initWithURL:[NSURL URLWithString:targetURLString] cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:20];
         [urlRequest setHTTPMethod:@"POST"];
         [urlRequest setHTTPBody:blacklistEntity.requestBody];
-        urlConn = [NSURLConnection connectionWithRequest:urlRequest delegate:self];
-        [urlConn start];
+        urlTask = [[NSURLSession sharedSession] dataTaskWithRequest:urlRequest
+                                                 completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (data) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self response:data];
+                });
+            }
+        }];
+        [urlTask resume];
     }
-}
-
-#pragma NSURLConnection delegate
-- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response{
-    receivedResponse = [NSMutableData new];
-//    NSDictionary *dict = [(NSHTTPURLResponse*)response allHeaderFields];
-//    for (NSString *header in dict) {
-//        //DDLogDebug(@"%@:%@", header, [dict objectForKey:header]);
-//    }
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data{
-    [receivedResponse appendData:data];
-}
-
-- (void)connectionDidFinishLoading:(NSURLConnection *)connection{
-    [self response:receivedResponse];
 }
 
 #pragma Decode the self.response xml data
