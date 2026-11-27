@@ -54,7 +54,10 @@
     self.requestFileName = urlRequest.URL.lastPathComponent;
     self.cancelledByClient = NO;
     NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
-    self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
+    // NSURLConnection delivered its delegate messages on the run loop of the
+    // thread that started it, which is always the main thread here. The
+    // delegates update UIKit directly, so keep that guarantee.
+    self.session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:[NSOperationQueue mainQueue]];
     urlTask = [self.session dataTaskWithRequest:urlRequest];
     [urlTask resume];
 

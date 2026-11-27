@@ -66,9 +66,12 @@
         [urlRequest setHTTPBody:requestBody];
         // Uploads must use an upload task; a normal data task would not
         // report the body progress the compose screen shows.
+        // NSURLConnection delivered delegate messages on the starting thread,
+        // which is the main thread here; the compose screen updates its title
+        // straight from progressUpdated:.
         self.session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]
                                                      delegate:self
-                                                delegateQueue:nil];
+                                                delegateQueue:[NSOperationQueue mainQueue]];
         urlTask = [self.session uploadTaskWithRequest:urlRequest fromData:requestBody];
         [urlTask resume];
         DDLogDebug(@"Sending post to: %@", urlRequest);
