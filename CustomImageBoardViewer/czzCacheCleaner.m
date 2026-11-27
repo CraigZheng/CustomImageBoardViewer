@@ -72,8 +72,8 @@
     __weak typeof(self) weakSelf = self;
     [alertController addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
         // Nothing was deleted, so record the deferral without claiming a
-        // deletion, and show a single message. Presenting a second alert
-        // from here would be dropped while this one is dismissing.
+        // deletion. The follow-up is presented by showInfoMessage:, which
+        // waits for this alert to finish dismissing.
         [weakSelf recordCleanDate];
         [weakSelf showInfoMessage:@"下次自动检查将会在一个月之后，你也可以在设置中关闭自动检查，或者手动清空缓存。"];
     }]];
@@ -88,7 +88,18 @@
                                                                             message:message
                                                                      preferredStyle:UIAlertControllerStyleAlert];
     [alertController addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-    [[UIApplication topViewController] presentViewController:alertController animated:YES completion:nil];
+    [self presentAlertWhenPossible:alertController];
+}
+
+// UIAlertController silently drops a presentation requested while another
+// alert is still on screen or dismissing. Defer once so the follow-up lands
+// after the previous alert has gone.
+-(void)presentAlertWhenPossible:(UIAlertController *)alertController {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIViewController *presenter = [UIApplication topViewController];
+        [presenter presentViewController:alertController animated:YES completion:nil];
+    });
 }
 
 -(void)deleteOldFiles {
