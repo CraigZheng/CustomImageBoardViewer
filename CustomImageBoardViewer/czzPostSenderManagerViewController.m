@@ -161,7 +161,8 @@
           retryPostViewController.postMode = postViewControllerModeNew;
           break;
         case postSenderModeReply:
-          retryPostViewController.postMode = postSenderModeReply;
+          retryPostViewController.postMode = postViewControllerModeReply;
+          break;
         default:
           break;
       }
