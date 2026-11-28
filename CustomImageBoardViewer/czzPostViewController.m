@@ -576,16 +576,27 @@ static NSString *kPostNameKey = @"kPostNameKey";
         imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
         // No need to specify the format
         self.pickedImageData = imageData;
-        // Confirm watermark.
-        UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
-                                                                                message:@"是否包含水印？"
-                                                                         preferredStyle:UIAlertControllerStyleAlert];
-        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:nil]];
+        // Confirm watermark after the picker is gone. UIAlertController cannot
+        // present over another presented controller the way UIAlertView could.
         __weak typeof(self) weakSelf = self;
-        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            weakSelf.postSender.watermark = YES;
-        }]];
-        [self presentViewController:watermarkAlert animated:YES completion:nil];
+        [picker dismissViewControllerAnimated:YES completion:^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                    message:@"是否包含水印？"
+                                                                             preferredStyle:UIAlertControllerStyleAlert];
+            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                [weakSelf.postTextView becomeFirstResponder];
+            }]];
+            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                weakSelf.postSender.watermark = YES;
+                [weakSelf.postTextView becomeFirstResponder];
+            }]];
+            [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+        }];
+        return;
     }
     [picker dismissViewControllerAnimated:YES completion:^{
         [postTextView becomeFirstResponder];

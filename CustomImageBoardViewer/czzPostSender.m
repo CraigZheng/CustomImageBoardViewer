@@ -62,6 +62,9 @@
     }
     urlRequest = [self createMutableURLRequestWithURL:targetURL];
     if (myPost.isReady && urlRequest){
+        // Always rebuild the body. tearDownSession clears requestBody after each
+        // attempt, and retries reuse this same sender instance.
+        requestBody = [NSMutableData new];
         [requestBody appendData:myPost.makeRequestBody];
         [urlRequest setHTTPBody:requestBody];
         // Uploads must use an upload task; a normal data task would not

@@ -47,8 +47,15 @@
 -(void)start{
     if (!imageURLString)
         return;
-    if (urlTask){
+    if (self.session) {
+        // Restart must drop the previous attempt without reporting it as a
+        // failure, and must invalidate the old session so it releases us.
+        self.cancelledByClient = YES;
         [urlTask cancel];
+        [self.session invalidateAndCancel];
+        self.session = nil;
+        urlTask = nil;
+        [self endBackgroundTaskIfNeeded];
     }
     NSURLRequest *urlRequest = [NSURLRequest requestWithURL:[NSURL URLWithString:self.targetURLString]];
     self.requestFileName = urlRequest.URL.lastPathComponent;
@@ -105,12 +112,21 @@
 
 #pragma NSURLSession delegate
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    // A restarted download replaces self.session; ignore the old session's
+    // completion so it cannot report a failure for the new attempt.
+    if (session != self.session) {
+        return;
+    }
     [self finishWithError:error];
 }
 
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask
 didReceiveResponse:(NSURLResponse *)response
  completionHandler:(void (^)(NSURLSessionResponseDisposition discovery))completionHandler {
+    if (session != self.session) {
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
     if ([response isKindOfClass:NSHTTPURLResponse.class]) {
         self.response = (NSHTTPURLResponse *)response;
     }
@@ -125,6 +141,9 @@ didReceiveResponse:(NSURLResponse *)response
 }
 
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
+    if (session != self.session) {
+        return;
+    }
     [receivedData appendData:data];
     downloadedSize = receivedData.length;
     //inform delegate that a part of download is finished
