@@ -194,9 +194,6 @@
                               buttonTitle:@"OK"
                       buttonActionHandler:^(UIButton * _Nonnull button){
     [MessagePopup hide];
-    if ([message containsString:@"未应用饼干"]) {
-      [self.navigationController pushViewController:[czzCookieManagerViewController new] animated:YES];
-    }
   }];
 }
 
