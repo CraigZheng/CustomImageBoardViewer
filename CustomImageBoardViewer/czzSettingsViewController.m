@@ -263,8 +263,6 @@
     [commandSwitch setOn:settingsCentre.userDefNightyMode];
   } else if ([command isEqualToString:@"大图模式"]) {
     [commandSwitch setOn:settingsCentre.userDefShouldUseBigImage];
-  } else if ([command isEqualToString:@"每月自动清理缓存"]) {
-    [commandSwitch setOn:settingsCentre.userDefShouldCleanCaches];
   } else if ([command isEqualToString:@"自动下载大图"]) {
     [commandSwitch setOn:settingCentre.userDefShouldAutoDownloadImage];
   } else if ([command isEqualToString:@"收起超长的内容"]) {
@@ -410,9 +408,6 @@
     else if ([command isEqualToString:@"大图模式"]) {
       settingsCentre.userDefShouldUseBigImage = switchControl.on;
       [self prepareCommands];
-    }
-    else if ([command isEqualToString:@"每月自动清理缓存"]) {
-      settingsCentre.userDefShouldCleanCaches = switchControl.on;
     } else if ([command isEqualToString:@"自动下载大图"]) {
       settingsCentre.userDefShouldAutoDownloadImage = switchControl.on;
       [self prepareCommands];

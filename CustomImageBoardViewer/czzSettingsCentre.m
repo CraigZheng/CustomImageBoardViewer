@@ -23,7 +23,6 @@ static NSString * const kHighLightPO = @"kHighLightPO";
 static NSString * const kBigImageMode = @"kBigImageMode";
 static NSString * const kNightyMode = @"kNightyMode";
 static NSString * const kSystemNightMode = @"kSystemNightMode";
-static NSString * const kAutoClean = @"kAutoClean";
 static NSString * const kAutoDownloadImage = @"kAutoDownloadImage";
 static NSString * const kShouldCollapseLongContent = @"kShouldCollapseLongContent";
 static NSString * const kTextSize = @"kTextSize";
@@ -105,7 +104,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     _userDefShouldShowOnScreenCommand = YES;
     _userDefShouldUseBigImage = NO;
     _userDefNightyMode = NO;
-    _userDefShouldCleanCaches = NO;
     _userDefShouldAutoDownloadImage = NO;
     _userDefShouldCollapseLongContent = NO;
     _userDefShouldShowDraft = YES;
@@ -173,7 +171,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
   [userDefault setBool:self.userDefShouldUseBigImage forKey:kBigImageMode];
   [userDefault setBool:self.userDefNightyMode forKey:kNightyMode];
   [userDefault setBool:self.userDefUseSystemNightMode forKey:kSystemNightMode];
-  [userDefault setBool:self.userDefShouldCleanCaches forKey:kAutoClean];
   [userDefault setBool:self.userDefShouldAutoDownloadImage forKey:kAutoDownloadImage];
   [userDefault setBool:self.userDefShouldCollapseLongContent forKey:kShouldCollapseLongContent];
   [userDefault setInteger:self.threadTextSize forKey:kTextSize];
@@ -212,9 +209,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
   }
   if ([userDefault objectForKey:kNightyMode]) {
     self.userDefNightyMode = [userDefault boolForKey:kNightyMode];
-  }
-  if ([userDefault objectForKey:kAutoClean]) {
-    self.userDefShouldCleanCaches = [userDefault boolForKey:kAutoClean];
   }
   if ([userDefault objectForKey:kShouldCollapseLongContent]) {
     self.userDefShouldCollapseLongContent = [userDefault boolForKey:kShouldCollapseLongContent];

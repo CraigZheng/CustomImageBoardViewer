@@ -16,7 +16,6 @@
 #import "czzCookieManager.h"
 #import "czzWatchKitManager.h"
 #import "czzFavouriteManagerViewController.h"
-#import "czzCacheCleaner.h"
 #import "czzHomeViewManager.h"
 #import "czzThreadViewManager.h"
 #import "czzBannerNotificationUtil.h"
@@ -72,10 +71,6 @@
     blacklistDownloader.delegate = self;
     [blacklistDownloader downloadBlacklist];
     
-    // Init the CacheCleaner when the app is visible to user.
-    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
-        CacheCleaner;
-    }
     if (@available(iOS 13.0, *) && self.window.traitCollection.userInterfaceStyle != self.userInterfaceStyle) {
         [[czzHomeViewManager sharedManager] reloadData];
         [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification
