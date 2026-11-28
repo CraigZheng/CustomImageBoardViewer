@@ -13,7 +13,6 @@
 #import "czzOnScreenImageManagerViewController.h"
 #import "czzPostSenderManagerViewController.h"
 #import "czzShortImageManagerCollectionViewController.h"
-#import "czzMessagePopUpViewController.h"
 #import "czzNotificationBannerViewController.h"
 #import "czzThreadViewController.h"
 #import "czzThread.h"
@@ -93,10 +92,6 @@
 
 - (void)testShortImageManagerRenders {
     [self assertRenders:[czzShortImageManagerCollectionViewController new] name:@"shortImageManager"];
-}
-
-- (void)testMessagePopupRenders {
-    [self assertRenders:[czzMessagePopUpViewController new] name:@"messagePopup"];
 }
 
 - (void)testNotificationBannerRenders {

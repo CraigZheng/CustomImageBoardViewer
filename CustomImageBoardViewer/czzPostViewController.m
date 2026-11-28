@@ -11,7 +11,6 @@
 #import "NSString+HTML.h"
 #import "SMXMLDocument.h"
 #import "czzPost.h"
-#import "SMXMLDocument.h"
 #import "Toast+UIView.h"
 #import "ValueFormatter.h"
 #import "czzAppDelegate.h"
@@ -20,7 +19,6 @@
 #import "czzForumManager.h"
 #import "czzForumsViewController.h"
 #import "czzMenuEnabledTableViewCell.h"
-#import "czzPost.h"
 #import "czzPostSender.h"
 #import "czzSettingsCentre.h"
 #import "czzThreadDownloader.h"
@@ -35,8 +33,7 @@ static CGFloat compressScale = 0.9;
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
 
-@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIAlertViewDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
-@property (nonatomic, strong) UIAlertView *watermarkAlertView;
+@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSMutableData *receivedResponse;
 @property (nonatomic, strong) czzEmojiCollectionViewController *emojiViewController;
 @property (nonatomic, weak) DraftSelectorTableViewController *draftSelectorViewController;
@@ -501,14 +498,6 @@ static NSString *kPostNameKey = @"kPostNameKey";
     return NO;
 }
 
-#pragma mark - UIAlertViewDelegate
-
-- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-    if (alertView == self.watermarkAlertView && buttonIndex != self.watermarkAlertView.cancelButtonIndex) {
-        postSender.watermark = YES;
-    }
-}
-
 #pragma mark - DraftSelectorTableViewControllerDelegate
 
 - (void)draftSelector:(DraftSelectorTableViewController *)viewController selectedContent:(NSString *)selectedContent {
@@ -587,9 +576,27 @@ static NSString *kPostNameKey = @"kPostNameKey";
         imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
         // No need to specify the format
         self.pickedImageData = imageData;
-        // Confirm watermark.
-        self.watermarkAlertView = [[UIAlertView alloc] initWithTitle:nil message:@"是否包含水印？" delegate:self cancelButtonTitle:@"否" otherButtonTitles:@"是", nil];
-        [self.watermarkAlertView show];
+        // Confirm watermark after the picker is gone. UIAlertController cannot
+        // present over another presented controller the way UIAlertView could.
+        __weak typeof(self) weakSelf = self;
+        [picker dismissViewControllerAnimated:YES completion:^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                    message:@"是否包含水印？"
+                                                                             preferredStyle:UIAlertControllerStyleAlert];
+            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                [weakSelf.postTextView becomeFirstResponder];
+            }]];
+            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                weakSelf.postSender.watermark = YES;
+                [weakSelf.postTextView becomeFirstResponder];
+            }]];
+            [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+        }];
+        return;
     }
     [picker dismissViewControllerAnimated:YES completion:^{
         [postTextView becomeFirstResponder];

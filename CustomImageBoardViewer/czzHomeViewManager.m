@@ -13,8 +13,6 @@
 #import "czzNavigationController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
-#import "CustomImageBoardViewer-Swift.h"
-
 @interface czzHomeViewManager ()
 @property (nonatomic, assign) BOOL isDownloading;
 @property (nonatomic, strong) LatestResponseDownloader *latestResponseDownloader;

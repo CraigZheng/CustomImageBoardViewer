@@ -12,9 +12,10 @@
 #import "SMXMLDocument.h"
 #import "Toast+UIView.h"
 
-@interface czzPostSender() <NSURLConnectionDataDelegate>
+@interface czzPostSender() <NSURLSessionDataDelegate>
 @property czzPost *myPost;
-@property NSURLConnection *urlConn;
+@property NSURLSession *session;
+@property NSURLSessionDataTask *urlTask;
 @property NSMutableURLRequest *urlRequest;
 @property NSMutableData *requestBody;
 @property NSMutableData *receivedData;
@@ -24,7 +25,7 @@
 @implementation czzPostSender
 @synthesize name, email, title, content, imgData;
 @synthesize myPost;
-@synthesize urlConn;
+@synthesize urlTask;
 @synthesize targetURL, forum, forumID, parentThread;
 @synthesize urlRequest, requestBody;
 @synthesize receivedData;
@@ -61,9 +62,21 @@
     }
     urlRequest = [self createMutableURLRequestWithURL:targetURL];
     if (myPost.isReady && urlRequest){
+        // Always rebuild the body. tearDownSession clears requestBody after each
+        // attempt, and retries reuse this same sender instance.
+        requestBody = [NSMutableData new];
         [requestBody appendData:myPost.makeRequestBody];
         [urlRequest setHTTPBody:requestBody];
-        urlConn = [[NSURLConnection alloc] initWithRequest:urlRequest delegate:self startImmediately:YES];
+        // Uploads must use an upload task; a normal data task would not
+        // report the body progress the compose screen shows.
+        // NSURLConnection delivered delegate messages on the starting thread,
+        // which is the main thread here; the compose screen updates its title
+        // straight from progressUpdated:.
+        self.session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]
+                                                     delegate:self
+                                                delegateQueue:[NSOperationQueue mainQueue]];
+        urlTask = [self.session uploadTaskWithRequest:urlRequest fromData:requestBody];
+        [urlTask resume];
         DDLogDebug(@"Sending post to: %@", urlRequest);
     } else {
         if ([self.delegate respondsToSelector:@selector(postSender:completedPosting:message:response:)])
@@ -77,32 +90,24 @@
     }
 }
 
-#pragma NSURLConnection delegate
--(void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error{
-    //inform the delegate
-    if ([self.delegate respondsToSelector:@selector(postSender:completedPosting:message:response:)])
-    {
-        [self.delegate postSender:self
-                 completedPosting:NO
-                          message:[NSString stringWithFormat:@"网络错误"]
-                         response:nil];
-        DDLogDebug(@"%@", error);
+#pragma NSURLSession delegate
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    if (error) {
+        //inform the delegate
+        if ([self.delegate respondsToSelector:@selector(postSender:completedPosting:message:response:)])
+        {
+            [self.delegate postSender:self
+                     completedPosting:NO
+                              message:[NSString stringWithFormat:@"网络错误"]
+                             response:nil];
+            DDLogDebug(@"%@", error);
+        }
+        [self tearDownSession];
+        return;
     }
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response{
-    receivedData = [NSMutableData new];
-    self.receivedResponse = response;
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data{
-    [receivedData appendData:data];
-}
-
-- (void)connectionDidFinishLoading:(NSURLConnection *)connection{
     NSString *receivedResponseMessage = [[NSString alloc] initWithData:self.receivedData encoding:NSUTF8StringEncoding];
     DDLogDebug(@"received response: \n%@", receivedResponseMessage);
-    
+
     if ([self.delegate respondsToSelector:@selector(postSender:completedPosting:message:response:)])
     {
         if ([(NSHTTPURLResponse*)self.receivedResponse statusCode] == 200) {
@@ -117,11 +122,39 @@
                              response:receivedResponseMessage];
         }
     }
+    [self tearDownSession];
 }
 
--(void)connection:(NSURLConnection *)connection didSendBodyData:(NSInteger)bytesWritten totalBytesWritten:(NSInteger)totalBytesWritten totalBytesExpectedToWrite:(NSInteger)totalBytesExpectedToWrite {
+// A session retains its delegate until it is invalidated, and this sender owns
+// the session. Without this, every post would leak the sender together with the
+// multipart body holding the attached image.
+-(void)tearDownSession {
+    // The only task has already finished, so there is nothing to drain.
+    [self.session invalidateAndCancel];
+    self.session = nil;
+    urlTask = nil;
+    self.requestBody = nil;
+    receivedData = nil;
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask
+didReceiveResponse:(NSURLResponse *)response
+ completionHandler:(void (^)(NSURLSessionResponseDisposition disposition))completionHandler {
+    receivedData = [NSMutableData new];
+    self.receivedResponse = response;
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
+    [receivedData appendData:data];
+}
+
+-(void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+   didSendBodyData:(int64_t)bytesSent
+    totalBytesSent:(int64_t)totalBytesSent
+totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
     if (self.delegate && [self.delegate respondsToSelector:@selector(postSender:progressUpdated:)]) {
-        [self.delegate postSender:self progressUpdated:(CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite];
+        [self.delegate postSender:self progressUpdated:(CGFloat)totalBytesSent / (CGFloat)totalBytesExpectedToSend];
     }
 }
 

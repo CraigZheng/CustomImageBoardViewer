@@ -18,7 +18,6 @@
 @interface czzAppDelegate : UIResponder <UIApplicationDelegate>
 
 @property (strong, nonatomic) UIWindow *window;
-@property (assign, nonatomic) BOOL shouldUseBackupServer;
 @property (strong, nonatomic) NSString *myhost;
 @property (strong, nonatomic) NSString *vendorID;
 

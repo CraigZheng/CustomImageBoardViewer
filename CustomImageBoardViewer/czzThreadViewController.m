@@ -37,7 +37,7 @@
 #import "CustomImageBoardViewer-Swift.h"
 
 
-@interface czzThreadViewController ()<UIAlertViewDelegate, czzThreadViewManagerDelegate, czzMiniThreadViewControllerDelegate>
+@interface czzThreadViewController ()<czzThreadViewManagerDelegate, czzMiniThreadViewControllerDelegate>
 @property (strong, nonatomic) NSIndexPath *selectedIndex;
 @property (strong, nonatomic) czzImageViewerUtil *imageViewerUtil;
 @property CGPoint threadsTableViewContentOffSet; //record the content offset of the threads tableview
@@ -51,16 +51,12 @@
 @property (strong, nonatomic) czzOnScreenImageManagerViewController *onScreenImageManagerViewController;
 @property (weak, nonatomic) IBOutlet UIView *postSenderViewContainer;
 @property (weak, nonatomic) IBOutlet NSLayoutConstraint *massiveDownloadButtonHeightConstraint;
-@property (strong, nonatomic) UIAlertView *confirmMassiveDownloadAlertView;
-@property (strong, nonatomic) UIAlertView *confirmCancelMassiveDownloadAlertView;
-@property (strong, nonatomic) UIAlertView *confirmJumpToPageAlertView;
 @property (weak, nonatomic) IBOutlet UIImageView *massiveDownloadIndicatorImageView;
 @property (weak, nonatomic) IBOutlet UISwitch *poOnlySwitch;
 @property (weak, nonatomic) IBOutlet UIButton *massiveDownloadButton;
 @property (strong, nonatomic) czzRoundButton *pageNumberButton;
 @property (strong, nonatomic) czzThreadViewManager *threadViewManager;
 @property (strong, nonatomic) NSObject *observation;
-@property (assign, nonatomic)BOOL poOnlyMode;
 @end
 
 @implementation czzThreadViewController
@@ -384,41 +380,29 @@ static CGFloat const kDownloadBottomInset = 12;
 
 #pragma mark - jump to and download controls
 -(void)PromptForJumpToPage{
-    UIAlertView *alertView = [[UIAlertView alloc] initWithTitle:[NSString stringWithFormat:@"跳页: %ld/%ld", (long) self.threadViewManager.threads.lastObject.pageNumber, (long) self.threadViewManager.totalPages] message:nil delegate:self cancelButtonTitle:@"取消" otherButtonTitles:@"确定", nil];
-    alertView.alertViewStyle = UIAlertViewStylePlainTextInput;
-    UITextField *textInputField = [alertView textFieldAtIndex:0];
-    if (textInputField)
-    {
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"跳页: %ld/%ld", (long) self.threadViewManager.threads.lastObject.pageNumber, (long) self.threadViewManager.totalPages]
+                                                                            message:nil
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addTextFieldWithConfigurationHandler:^(UITextField *textInputField) {
         textInputField.keyboardType = UIKeyboardTypeNumberPad;
         textInputField.keyboardAppearance = UIKeyboardAppearanceDark;
-    }
-    self.confirmJumpToPageAlertView = alertView;
-    [self.confirmJumpToPageAlertView show];
-}
-
-#pragma mark - UIAlertViewDelegate
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-    // If user did not tap on the cancel button.
-    if (buttonIndex != alertView.cancelButtonIndex) {
-        if (alertView == self.confirmMassiveDownloadAlertView) {
-            // If the incoming alertView is the confirm massive download alert view, start loadAll action.
-            [self.threadViewManager loadAll];
-        } else if (alertView == self.confirmJumpToPageAlertView) {
-            // If user wants to jump to a specific page number, verify that user enters a valid page number.
-            NSInteger newPageNumber = [[[alertView textFieldAtIndex:0] text] integerValue];
-            if (newPageNumber > 0){
-                [self.threadViewManager jumpToPage:newPageNumber];
-                [self updateTableView];
-                [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
-                                                 position:BannerNotificationPositionTop];
-            } else {
-                [czzBannerNotificationUtil displayMessage:@"页码无效..."
-                                                 position:BannerNotificationPositionTop];
-            }
-        } else if (alertView == self.confirmCancelMassiveDownloadAlertView) {
-            [self.threadViewManager stopAllOperation];
+    }];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlertController = alertController;
+    [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSInteger newPageNumber = [weakAlertController.textFields.firstObject.text integerValue];
+        if (newPageNumber > 0){
+            [weakSelf.threadViewManager jumpToPage:newPageNumber];
+            [weakSelf updateTableView];
+            [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
+                                             position:BannerNotificationPositionTop];
+        } else {
+            [czzBannerNotificationUtil displayMessage:@"页码无效..."
+                                             position:BannerNotificationPositionTop];
         }
-    }
+    }]];
+    [self presentViewController:alertController animated:YES completion:nil];
 }
 
 -(void)refreshThread:(id)sender{
@@ -507,23 +491,28 @@ static CGFloat const kDownloadBottomInset = 12;
 }
 
 - (IBAction)massiveDownloadAction:(id)sender {
+    __weak typeof(self) weakSelf = self;
     if (self.threadViewManager.isMassiveDownloading) {
         // Stop massive download.
-        self.confirmCancelMassiveDownloadAlertView = [[UIAlertView alloc] initWithTitle:@"取消一键到底!"
-                                                                                message:[NSString stringWithFormat:@"是否取消一键到底?"]
-                                                                               delegate:self
-                                                                      cancelButtonTitle:@"算了"
-                                                                      otherButtonTitles:@"确定", nil];
-        [self.confirmCancelMassiveDownloadAlertView show];
+        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"取消一键到底!"
+                                                                                message:@"是否取消一键到底?"
+                                                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alertController addAction:[UIAlertAction actionWithTitle:@"算了" style:UIAlertActionStyleCancel handler:nil]];
+        [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [weakSelf.threadViewManager stopAllOperation];
+        }]];
+        [self presentViewController:alertController animated:YES completion:nil];
     } else if (self.threadViewManager.totalPages - self.threadViewManager.threads.lastObject.pageNumber >= 1){
         // Start massive download.
-        self.confirmMassiveDownloadAlertView = [[UIAlertView alloc] initWithTitle:@"一键到底!"
-                                                                          message:[NSString stringWithFormat:@"将加载%ld页内容,请确认!",
-                                                                                   (long)(self.threadViewManager.totalPages - self.threadViewManager.threads.lastObject.pageNumber)]
-                                                                         delegate:self
-                                                                cancelButtonTitle:@"取消"
-                                                                otherButtonTitles:@"确定", nil];
-        [self.confirmMassiveDownloadAlertView show];
+        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"一键到底!"
+                                                                                message:[NSString stringWithFormat:@"将加载%ld页内容,请确认!",
+                                                                                         (long)(self.threadViewManager.totalPages - self.threadViewManager.threads.lastObject.pageNumber)]
+                                                                         preferredStyle:UIAlertControllerStyleAlert];
+        [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [alertController addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf.threadViewManager loadAll];
+        }]];
+        [self presentViewController:alertController animated:YES completion:nil];
     }
 }
 

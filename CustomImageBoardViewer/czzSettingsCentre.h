@@ -13,7 +13,6 @@
 #define CONFIGURATION_URL @"http://my-realm.com/php/remote_configuration.php"
 
 extern NSString * const settingsChangedNotification;
-extern NSString * const kAutoCleanPeriod;
 
 typedef enum : NSInteger {
   TextSizeDefault = 0,
@@ -86,7 +85,6 @@ typedef NS_ENUM(NSInteger, SettingsHost) {
 @property (assign, nonatomic) BOOL userDefShouldUseBigImage;
 @property (assign, nonatomic) BOOL userDefNightyMode;
 @property (assign, nonatomic) BOOL userDefUseSystemNightMode;
-@property (assign, nonatomic) BOOL userDefShouldCleanCaches;
 @property (assign, nonatomic) BOOL userDefShouldAutoDownloadImage;
 @property (assign, nonatomic) BOOL userDefShouldCollapseLongContent;
 @property (assign, nonatomic) BOOL userDefShouldShowDraft;
@@ -94,8 +92,6 @@ typedef NS_ENUM(NSInteger, SettingsHost) {
 @property (assign, nonatomic) BOOL userDefRecordPageNumber;
 @property (assign, nonatomic) ThreadViewTextSize threadTextSize;
 @property (assign, nonatomic) BOOL shouldShowImageManagerButton;
-//Debug settings
-@property (assign, nonatomic) BOOL should_allow_dart;
 // Popup notification
 @property (strong, nonatomic) NSString *popup_notification_link;
 

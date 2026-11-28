@@ -15,7 +15,7 @@
 
 #import "CustomImageBoardViewer-Swift.h"
 
-@interface czzCookieManagerViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate>
+@interface czzCookieManagerViewController () <UITableViewDataSource, UITableViewDelegate>
 @property czzCookieManager *cookieManager;
 @property (nonatomic, strong) NSHTTPCookie *selectedCookie;
 @property NSArray *cookiesDataSource;
@@ -27,7 +27,6 @@
 @synthesize cookiesDataSource;
 @synthesize cookieManagerSegmentControl;
 @synthesize saveCookieBarButtonItem;
-@synthesize addCookieAlertView, useCookieAlertView, shareCookieAlertView, saveCookieAlertView, deleteCookieAlertView;
 
 static NSString *cookie_info_tableview_cell_identifier = @"cookie_info_table_view_cell_identifier";
 
@@ -211,8 +210,25 @@ static NSString *cookie_info_tableview_cell_identifier = @"cookie_info_table_vie
 }
 
 -(void)showConfirmDeleteAlertView {
-  deleteCookieAlertView = [[UIAlertView alloc] initWithTitle:@"删除饼干" message:@"这个饼干将会被删除" delegate:self cancelButtonTitle:@"取消" otherButtonTitles:@"确认", nil];
-  [deleteCookieAlertView show];
+  UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"删除饼干"
+                                                                          message:@"这个饼干将会被删除"
+                                                                   preferredStyle:UIAlertControllerStyleAlert];
+  [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+  __weak typeof(self) weakSelf = self;
+  [alertController addAction:[UIAlertAction actionWithTitle:@"确认" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [weakSelf deleteSelectedCookie];
+  }]];
+  [self presentViewController:alertController animated:YES completion:nil];
+}
+
+-(void)deleteSelectedCookie {
+  if (cookieManagerSegmentControl.selectedSegmentIndex == 0) {
+    [cookieManager deleteCookie:self.selectedCookie];
+  } else if (cookieManagerSegmentControl.selectedSegmentIndex == 1) {
+    [cookieManager deleteArchiveCookie:self.selectedCookie];
+  }
+  [czzBannerNotificationUtil displayMessage:@"饼干已删除" position:BannerNotificationPositionTop];
+  [self refreshData];
 }
 
 - (IBAction)cookieManagerSegmentControlAction:(id)sender {
@@ -240,46 +256,6 @@ static NSString *cookie_info_tableview_cell_identifier = @"cookie_info_table_vie
   
   [cookieManagerTableView reloadData];
   
-}
-
-#pragma mark - UIAlertViewDelegate
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-  if (alertView.cancelButtonIndex == buttonIndex)
-    return;
-  
-  if (alertView == saveCookieAlertView) {
-    [cookieManager archiveCookie:self.selectedCookie];
-    [czzBannerNotificationUtil displayMessage:@"饼干已放入保鲜库" position:BannerNotificationPositionTop];
-  } else if (alertView == useCookieAlertView) {
-    NSHTTPCookie *newCookie = [czzACTokenUtil createCookieWithValue:self.selectedCookie.value forURL:[NSURL URLWithString:[settingCentre activeHost]]];
-    if (newCookie) {
-      [cookieManager setACCookie:newCookie ForURL:[NSURL URLWithString:[settingCentre activeHost]]];
-      [czzBannerNotificationUtil displayMessage:@"饼干已启用" position:BannerNotificationPositionTop];
-    } else {
-      DDLogDebug(@"token nil");
-    }
-  } else if (alertView == shareCookieAlertView) {
-    //do nothing
-  } else if (alertView == deleteCookieAlertView) {
-    if (cookieManagerSegmentControl.selectedSegmentIndex == 0) {
-      [cookieManager deleteCookie:self.selectedCookie];
-    } else if (cookieManagerSegmentControl.selectedSegmentIndex == 1) {
-      [cookieManager deleteArchiveCookie:self.selectedCookie];
-    }
-    [czzBannerNotificationUtil displayMessage:@"饼干已删除" position:BannerNotificationPositionTop];
-  } else if (alertView == addCookieAlertView) {
-    UITextField *textField = [addCookieAlertView textFieldAtIndex:0];
-    NSString *text = textField.text;
-    if (text.length)
-    {
-      if ([cookieManager addValueAsCookie:text]) {
-        [czzBannerNotificationUtil displayMessage:@"饼干已添加" position:BannerNotificationPositionTop];
-      } else {
-        [czzBannerNotificationUtil displayMessage:@"饼干添加失败，请检查输入" position:BannerNotificationPositionTop];
-      }
-    }
-  }
-  [self refreshData];
 }
 
 +(instancetype)new {

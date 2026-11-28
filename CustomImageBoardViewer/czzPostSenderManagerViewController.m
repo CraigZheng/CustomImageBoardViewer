@@ -17,7 +17,7 @@
 #import "CPAutoFillView.h"
 #import "CustomImageBoardViewer-Swift.h"
 
-@interface czzPostSenderManagerViewController ()<czzPostSenderManagerDelegate, UIAlertViewDelegate>
+@interface czzPostSenderManagerViewController ()<czzPostSenderManagerDelegate>
 @property (weak, nonatomic) UIImageView *indicatorImageView;
 @property (strong, nonatomic) czzPostViewController *lastPostViewController;
 @end
@@ -117,19 +117,9 @@
 - (IBAction)tapOnIndicatorView:(id)sender {
   DLog(@"");
   if (PostSenderManager.lastFailedPostSender) {
-    UIAlertView *alertView = [[UIAlertView alloc] initWithTitle:@"发送失败,是否重试?"
-                                                        message:nil
-                                                       delegate:self
-                                              cancelButtonTitle:@"取消"
-                                              otherButtonTitles:@"重试", nil];
-    [alertView show];
+    [self showRetryAlertWithTitle:@"发送失败,是否重试?"];
   } else if (PostSenderManager.severeWarnedPostSender) {
-    UIAlertView *alertView = [[UIAlertView alloc] initWithTitle:@"无法确认信息发送成功,可能是网络错误,没有饼干,图片太大,或者含有敏感词!"
-                                                        message:nil
-                                                       delegate:self
-                                              cancelButtonTitle:@"取消"
-                                              otherButtonTitles:@"重试", nil];
-    [alertView show];
+    [self showRetryAlertWithTitle:@"无法确认信息发送成功,可能是网络错误,没有饼干,图片太大,或者含有敏感词!"];
   } else if (PostSenderManager.lastPostSender) {
     self.lastPostViewController = [czzPostViewController new];
     self.lastPostViewController.postMode = postViewControllerModeDisplayOnly;
@@ -140,13 +130,28 @@
   }
 }
 
-#pragma mark - UIAlertViewDelegate
+#pragma mark - Retry alert
 
-- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex {
-  // There's only 1 alert view in this view controller: retry post alert view.
+- (void)showRetryAlertWithTitle:(NSString *)title {
+  UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title
+                                                                          message:nil
+                                                                   preferredStyle:UIAlertControllerStyleAlert];
+  __weak typeof(self) weakSelf = self;
+  [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+    [weakSelf consumeFailedPostSenderAndRetry:NO];
+  }]];
+  [alertController addAction:[UIAlertAction actionWithTitle:@"重试" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [weakSelf consumeFailedPostSenderAndRetry:YES];
+  }]];
+  // This controller is embedded as a child view, so present from the
+  // topmost controller rather than from self.
+  [[UIApplication topViewController] presentViewController:alertController animated:YES completion:nil];
+}
+
+- (void)consumeFailedPostSenderAndRetry:(BOOL)shouldRetry {
   czzPostSender *failedPostSender = PostSenderManager.lastFailedPostSender ?: PostSenderManager.severeWarnedPostSender;
   PostSenderManager.lastFailedPostSender = PostSenderManager.severeWarnedPostSender = nil; // The failed post sender has been consumed.
-  if ([[alertView buttonTitleAtIndex:buttonIndex] isEqualToString:@"重试"] && failedPostSender) {
+  if (shouldRetry && failedPostSender) {
     // Retry the failed post sender.
     [self stopAnimatingWithCompletionHandler:^{
       czzPostViewController *retryPostViewController = [czzPostViewController new];
@@ -156,7 +161,8 @@
           retryPostViewController.postMode = postViewControllerModeNew;
           break;
         case postSenderModeReply:
-          retryPostViewController.postMode = postSenderModeReply;
+          retryPostViewController.postMode = postViewControllerModeReply;
+          break;
         default:
           break;
       }
@@ -189,9 +195,6 @@
                               buttonTitle:@"OK"
                       buttonActionHandler:^(UIButton * _Nonnull button){
     [MessagePopup hide];
-    if ([message containsString:@"未应用饼干"]) {
-      [self.navigationController pushViewController:[czzCookieManagerViewController new] animated:YES];
-    }
   }];
 }
 

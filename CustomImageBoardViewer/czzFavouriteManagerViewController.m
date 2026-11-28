@@ -20,7 +20,6 @@
 #import "czzBannerNotificationUtil.h"
 #import "czzThreadViewManager.h"
 #import "czzThreadTableView.h"
-#import "czzMenuEnabledTableViewCell.h"
 
 
 NSInteger const bookmarkIndex = 0;

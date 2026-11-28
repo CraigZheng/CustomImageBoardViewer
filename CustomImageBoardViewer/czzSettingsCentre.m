@@ -23,7 +23,6 @@ static NSString * const kHighLightPO = @"kHighLightPO";
 static NSString * const kBigImageMode = @"kBigImageMode";
 static NSString * const kNightyMode = @"kNightyMode";
 static NSString * const kSystemNightMode = @"kSystemNightMode";
-static NSString * const kAutoClean = @"kAutoClean";
 static NSString * const kAutoDownloadImage = @"kAutoDownloadImage";
 static NSString * const kShouldCollapseLongContent = @"kShouldCollapseLongContent";
 static NSString * const kTextSize = @"kTextSize";
@@ -69,7 +68,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
 @synthesize database_host;
 @synthesize activeHost, thread_content_host, threads_per_page, thread_format, thread_list_host, response_per_page, quote_thread_host;
 @synthesize message, image_host, ac_host, forum_list_url, thumbnail_host;
-@synthesize should_allow_dart;
 @synthesize donationLink;
 @synthesize shouldAllowOpenBlockedThread;
 @synthesize urlDownloader;
@@ -106,7 +104,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     _userDefShouldShowOnScreenCommand = YES;
     _userDefShouldUseBigImage = NO;
     _userDefNightyMode = NO;
-    _userDefShouldCleanCaches = NO;
     _userDefShouldAutoDownloadImage = NO;
     _userDefShouldCollapseLongContent = NO;
     _userDefShouldShowDraft = YES;
@@ -122,7 +119,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     response_per_page = 20;
     _long_thread_threshold = 200;
     _upload_image_pixel_limit = 5595136; // iPad pro resolution: 2732 x 2048;
-    should_allow_dart = NO;
     
     [self restoreSettings];
     //[self downloadSettings];
@@ -131,20 +127,22 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
     if (self.popup_notification_link.length) {
       NSURL *notificationURL = [NSURL URLWithString:self.popup_notification_link];
       if (notificationURL) {
-        [NSURLConnection sendAsynchronousRequest:[NSURLRequest requestWithURL:notificationURL]
-                                           queue:[NSOperationQueue currentQueue]
-                               completionHandler:^(NSURLResponse * _Nullable response, NSData * _Nullable data, NSError * _Nullable connectionError) {
+        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:[NSURLRequest requestWithURL:notificationURL]
+                                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *connectionError) {
           if ([(NSHTTPURLResponse *)response statusCode] == 200 && data) {
             NSString *jsonString = [[NSString alloc] initWithData:data
                                                          encoding:NSUTF8StringEncoding];
             czzLaunchPopUpNotification *notification = [[czzLaunchPopUpNotification alloc] initWithJson:jsonString];
             if (notification) {
-              czzLaunchPopUpNotificationViewController *popUpViewController = [czzLaunchPopUpNotificationViewController new];
-              popUpViewController.popUpNotification = notification;
-              [popUpViewController tryShow];
+              dispatch_async(dispatch_get_main_queue(), ^{
+                czzLaunchPopUpNotificationViewController *popUpViewController = [czzLaunchPopUpNotificationViewController new];
+                popUpViewController.popUpNotification = notification;
+                [popUpViewController tryShow];
+              });
             }
           }
         }];
+        [task resume];
       }
     }
   }
@@ -173,7 +171,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
   [userDefault setBool:self.userDefShouldUseBigImage forKey:kBigImageMode];
   [userDefault setBool:self.userDefNightyMode forKey:kNightyMode];
   [userDefault setBool:self.userDefUseSystemNightMode forKey:kSystemNightMode];
-  [userDefault setBool:self.userDefShouldCleanCaches forKey:kAutoClean];
   [userDefault setBool:self.userDefShouldAutoDownloadImage forKey:kAutoDownloadImage];
   [userDefault setBool:self.userDefShouldCollapseLongContent forKey:kShouldCollapseLongContent];
   [userDefault setInteger:self.threadTextSize forKey:kTextSize];
@@ -212,9 +209,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
   }
   if ([userDefault objectForKey:kNightyMode]) {
     self.userDefNightyMode = [userDefault boolForKey:kNightyMode];
-  }
-  if ([userDefault objectForKey:kAutoClean]) {
-    self.userDefShouldCleanCaches = [userDefault boolForKey:kAutoClean];
   }
   if ([userDefault objectForKey:kShouldCollapseLongContent]) {
     self.userDefShouldCollapseLongContent = [userDefault boolForKey:kShouldCollapseLongContent];
@@ -408,9 +402,6 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
         self.imageCDNConfigurationHost = CIConfigObject(jsonObject, @"image_cdn_configuration", self.imageCDNConfigurationHost);
         donationLink = CIConfigString(jsonObject, @"donation_link", donationLink);
         message = CIConfigString(jsonObject, @"message", message);
-
-        //dart integration
-        should_allow_dart = CIConfigBool(jsonObject, @"shouldAllowDart", should_allow_dart);
 
         //new settings at short version 2.0.1
         forum_list_detail_url = CIConfigString(jsonObject, @"forum_list_detail_url", forum_list_detail_url);

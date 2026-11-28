@@ -16,19 +16,10 @@
 
 @property (weak, nonatomic) UITableView *cookieManagerTableView;
 @property (weak, nonatomic) UISegmentedControl *cookieManagerSegmentControl;
-@property UIAlertView *useCookieAlertView;
-@property UIAlertView *shareCookieAlertView;
-@property UIAlertView *saveCookieAlertView;
-@property UIAlertView *deleteCookieAlertView;
-@property UIAlertView *addCookieAlertView;
 
 @property (weak, nonatomic) UIBarButtonItem *saveCookieBarButtonItem;
 
 - (IBAction)editAction:(id)sender;
-- (IBAction)useCookieAction:(id)sender;
-- (IBAction)shareCookieAction:(id)sender;
-- (IBAction)saveCookieAction:(id)sender;
-- (IBAction)deleteCookieAction:(id)sender;
 - (IBAction)cookieManagerSegmentControlAction:(id)sender;
 - (IBAction)addCookieAction:(id)sender;
 @end
