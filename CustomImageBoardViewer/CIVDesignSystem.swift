@@ -885,7 +885,9 @@ final class CIVSheetHeaderView: UIView {
 
 @objcMembers
 final class CIVTextField: UITextField {
-    private let textInsets = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    // UIKit already returns a vertically tight text rect on recent iOS
+    // releases; only add horizontal breathing room around the icon/clear button.
+    private let textInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
 
     @objc(initWithPlaceholder:systemImageName:)
     init(placeholder: String, systemImageName: String?) {
