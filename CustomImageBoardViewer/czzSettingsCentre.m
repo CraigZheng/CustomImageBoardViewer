@@ -276,12 +276,7 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
 }
 
 -(UIFont *)contentFont {
-  if ( UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad )
-  {
-    /* Device is iPad */
-    return [UIFont systemFontOfSize:18 * [self fontScale]];
-  }
-  return [UIFont systemFontOfSize:16 * [self fontScale]];
+  return [CIVTypography contentFontWithScale:[self fontScale]];
 }
 
 - (CGFloat)fontScale {
@@ -302,27 +297,23 @@ NSString * const settingsChangedNotification = @"settingsChangedNotification";
 }
 
 -(UIColor *)contentTextColour {
-  if (self.userDefNightyMode)
-    return [UIColor lightGrayColor];
-  return [UIColor darkTextColor];
+  return [CIVPalette ink];
 }
 
 -(UIColor *)viewBackgroundColour {
-  return self.userDefNightyMode ? [UIColor blackColor] : [UIColor whiteColor];
+  return [CIVPalette surface];
 }
 
 -(UIColor *)barTintColour {
-  return [UIColor colorWithRed:252/255. green:103/255. blue:61/255. alpha:1.0];
+  return [CIVPalette navBackground];
 }
 
 - (UIColor *)transparentBackgroundColour {
-  return [[UIColor grayColor] colorWithAlphaComponent:0.2];
+  return [CIVPalette overlay];
 }
 
 -(UIColor *)tintColour {
-  if (self.userDefNightyMode)
-    return [UIColor lightTextColor];
-  return [UIColor whiteColor];
+  return [CIVPalette accent];
 }
 
 #pragma mark - Setters

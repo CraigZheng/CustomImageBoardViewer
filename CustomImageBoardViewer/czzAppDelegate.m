@@ -44,6 +44,11 @@
     czzNavigationController *rootNav = [czzNavigationController new];
     self.window.rootViewController = rootNav;
     [self.window makeKeyAndVisible];
+    [self applyUserInterfaceStyle];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(settingsChanged:)
+                                                 name:settingsChangedNotification
+                                               object:nil];
 
     [self checkFolders];
     // Check cookie
@@ -56,6 +61,26 @@
         [session activateSession];
     }
     return YES;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)settingsChanged:(NSNotification *)notification {
+    [self applyUserInterfaceStyle];
+}
+
+- (void)applyUserInterfaceStyle {
+    if (@available(iOS 13.0, *)) {
+        if (settingCentre.userDefUseSystemNightMode) {
+            self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+        } else {
+            self.window.overrideUserInterfaceStyle = settingCentre.userDefNightyMode
+                ? UIUserInterfaceStyleDark
+                : UIUserInterfaceStyleLight;
+        }
+    }
 }
 
 - (void)applicationWillResignActive:(UIApplication *)application {
@@ -76,6 +101,7 @@
         [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification
                                                             object:nil];
     }
+    [self applyUserInterfaceStyle];
 }
 
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {

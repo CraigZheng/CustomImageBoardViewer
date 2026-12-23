@@ -13,4 +13,11 @@ import Foundation
         super.viewDidLoad()
         applyAppearance()
     }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            applyAppearance()
+        }
+    }
 }
