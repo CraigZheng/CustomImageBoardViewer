@@ -7,82 +7,179 @@
 //
 
 #import "czzTextSizeSelectorViewController.h"
+#import "CustomImageBoardViewer-Swift.h"
 
-@interface czzTextSizeSelectorViewController () <UIPickerViewDelegate, UIPickerViewDataSource>
-
-@property (weak, nonatomic) UIPickerView *pickerView;
-@property (nonatomic, strong) NSArray *sizeTitles;
+@interface czzTextSizeSelectorViewController ()
+@property (nonatomic, strong) NSArray<NSString *> *sizeTitles;
+@property (nonatomic, strong) NSArray<NSNumber *> *sampleSizes;
+@property (nonatomic, strong) NSMutableArray<UIButton *> *optionButtons;
+@property (nonatomic, assign) NSInteger selectedIndex;
 @end
 
 @implementation czzTextSizeSelectorViewController
 
 - (void)loadView {
-  UIView *rootView = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-  rootView.backgroundColor = [UIColor clearColor];
-  self.view = rootView;
+    UIView *rootView = [[UIView alloc] initWithFrame:CGRectZero];
+    rootView.backgroundColor = [CIVPalette surface];
+    self.view = rootView;
 
-  UIPickerView *pickerView = [[UIPickerView alloc] init];
-  pickerView.translatesAutoresizingMaskIntoConstraints = NO;
-  pickerView.backgroundColor = [UIColor systemBackgroundColor];
-  pickerView.dataSource = self;
-  pickerView.delegate = self;
-  [rootView addSubview:pickerView];
-  self.pickerView = pickerView;
+    self.sizeTitles = @[@"默认", @"偏小", @"偏大", @"特大"];
+    self.sampleSizes = @[@15, @14, @17, @19];
+    self.optionButtons = [NSMutableArray new];
 
-  UIToolbar *toolbar = [[UIToolbar alloc] init];
-  toolbar.translatesAutoresizingMaskIntoConstraints = NO;
-  toolbar.items = @[
-    [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil],
-    [[UIBarButtonItem alloc] initWithTitle:@"OK" style:UIBarButtonItemStylePlain target:self action:@selector(okButtonAction:)]
-  ];
-  [rootView addSubview:toolbar];
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.alwaysBounceVertical = YES;
+    [rootView addSubview:scrollView];
 
-  [rootView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
-                                                                        action:@selector(tapOnBackgroundViewAction:)]];
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 8;
+    [scrollView addSubview:stack];
 
-  UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
-  [NSLayoutConstraint activateConstraints:@[
-    [toolbar.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
-    [toolbar.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
-    [toolbar.heightAnchor constraintEqualToConstant:44],
-    [pickerView.topAnchor constraintEqualToAnchor:toolbar.bottomAnchor],
-    [pickerView.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor],
-    [pickerView.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor],
-    [pickerView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor]
-  ]];
+    CIVSheetHeaderView *header = [[CIVSheetHeaderView alloc] initWithTitle:@"字体偏好"
+                                                                  subtitle:@"调整帖子和回复的文字大小"
+                                                                    target:self
+                                                                    action:@selector(cancelAction:)];
+    [stack addArrangedSubview:header];
+
+    [stack setCustomSpacing:14 afterView:header];
+
+    NSArray<NSString *> *samples = @[
+        @"这是一段帖子正文的默认字号。",
+        @"这是一段帖子正文的偏小字号。",
+        @"这是一段帖子正文的偏大字号。",
+        @"这是一段帖子正文的特大字号。"
+    ];
+    for (NSInteger index = 0; index < self.sizeTitles.count; index++) {
+        NSInteger optionIndex = index;
+        UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        row.layer.cornerRadius = 12;
+        row.layer.cornerCurve = kCACornerCurveContinuous;
+        row.layer.borderWidth = 0.75;
+        row.tag = optionIndex;
+        row.accessibilityLabel = [NSString stringWithFormat:@"%@字号", self.sizeTitles[index]];
+        row.accessibilityTraits = UIAccessibilityTraitButton;
+        [row addTarget:self action:@selector(selectOption:) forControlEvents:UIControlEventTouchUpInside];
+
+        UIImageView *checkView = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"checkmark.circle.fill" pointSize:18 weight:UIImageSymbolWeightSemibold]];
+        checkView.translatesAutoresizingMaskIntoConstraints = NO;
+        checkView.tintColor = [CIVPalette accent];
+        checkView.tag = 10;
+        [row addSubview:checkView];
+
+        UILabel *titleLabel = [[UILabel alloc] init];
+        titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        titleLabel.font = [CIVTypography secondaryEmphasis];
+        titleLabel.adjustsFontForContentSizeCategory = YES;
+        titleLabel.textColor = [CIVPalette ink];
+        titleLabel.text = self.sizeTitles[index];
+        titleLabel.tag = 11;
+        [row addSubview:titleLabel];
+
+        UILabel *sampleLabel = [[UILabel alloc] init];
+        sampleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        sampleLabel.font = [CIVTypography scaledFontWithBaseSize:[self.sampleSizes[index] doubleValue]
+                                                          weight:UIFontWeightRegular
+                                                       textStyle:UIFontTextStyleBody];
+        sampleLabel.adjustsFontForContentSizeCategory = YES;
+        sampleLabel.textColor = [CIVPalette secondaryInk];
+        sampleLabel.text = samples[index];
+        sampleLabel.numberOfLines = 1;
+        sampleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        sampleLabel.tag = 12;
+        [row addSubview:sampleLabel];
+
+        UIView *separator = [[UIView alloc] init];
+        separator.translatesAutoresizingMaskIntoConstraints = NO;
+        separator.backgroundColor = [CIVPalette line];
+        [row addSubview:separator];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [row.heightAnchor constraintGreaterThanOrEqualToConstant:58],
+            [checkView.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:12],
+            [checkView.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+            [checkView.widthAnchor constraintEqualToConstant:20],
+            [checkView.heightAnchor constraintEqualToConstant:20],
+            [separator.leadingAnchor constraintEqualToAnchor:checkView.trailingAnchor constant:10],
+            [separator.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+            [separator.widthAnchor constraintEqualToConstant:1],
+            [separator.topAnchor constraintEqualToAnchor:row.topAnchor constant:10],
+            [separator.bottomAnchor constraintEqualToAnchor:row.bottomAnchor constant:-10],
+            [titleLabel.leadingAnchor constraintEqualToAnchor:separator.trailingAnchor constant:10],
+            [titleLabel.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-12],
+            [titleLabel.topAnchor constraintEqualToAnchor:row.topAnchor constant:9],
+            [sampleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+            [sampleLabel.trailingAnchor constraintEqualToAnchor:titleLabel.trailingAnchor],
+            [sampleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2],
+            [row.bottomAnchor constraintGreaterThanOrEqualToAnchor:sampleLabel.bottomAnchor constant:9]
+        ]];
+        [self.optionButtons addObject:row];
+        [stack addArrangedSubview:row];
+    }
+
+    CIVButton *doneButton = [CIVButton primaryButtonWithTitle:@"完成" systemImageName:nil];
+    [doneButton addTarget:self action:@selector(doneAction:) forControlEvents:UIControlEventTouchUpInside];
+    [stack setCustomSpacing:14 afterView:self.optionButtons.lastObject];
+    [stack addArrangedSubview:doneButton];
+
+    UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scrollView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:12],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32]
+    ]];
 }
 
 - (void)viewDidLoad {
-  [super viewDidLoad];
-  self.sizeTitles = @[@"默认", @"偏小", @"偏大", @"特大"];
-  [self.pickerView selectRow:settingCentre.threadTextSize inComponent:0 animated:NO];
-  
+    [super viewDidLoad];
+    self.selectedIndex = settingCentre.threadTextSize;
+    [self updateSelectionAppearance];
 }
 
-#pragma mark - UI actions.
-- (IBAction)tapOnBackgroundViewAction:(id)sender {
-  [self dismissViewControllerAnimated:YES completion:nil];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [CIVSheet configure:self];
 }
 
-- (IBAction)okButtonAction:(id)sender {
-  if ([self.delegate respondsToSelector:@selector(textSizeSelected:textSize:)]) {
-    [self.delegate textSizeSelected:self textSize:[self.pickerView selectedRowInComponent:0]];
-  }
-  [self dismissViewControllerAnimated:YES completion:nil];
+- (void)updateSelectionAppearance {
+    for (UIButton *button in self.optionButtons) {
+        BOOL selected = button.tag == self.selectedIndex;
+        button.backgroundColor = selected ? [CIVPalette accentSoft] : [CIVPalette surface2];
+        button.layer.borderColor = (selected ? [CIVPalette accent] : [CIVPalette line]).CGColor;
+        UIImageView *check = [button viewWithTag:10];
+        check.hidden = !selected;
+        UILabel *title = [button viewWithTag:11];
+        title.textColor = selected ? [CIVPalette accentInk] : [CIVPalette ink];
+        button.accessibilityValue = selected ? @"已选中" : nil;
+        button.selected = selected;
+    }
 }
 
-#pragma mark - UIPickerViewDelegate & UIPickerViewDataSource
+#pragma mark - UI actions
 
-- (NSInteger)pickerView:(UIPickerView *)pickerView numberOfRowsInComponent:(NSInteger)component {
-  return self.sizeTitles.count;
+- (IBAction)selectOption:(UIButton *)sender {
+    self.selectedIndex = sender.tag;
+    [self updateSelectionAppearance];
 }
 
-- (NSInteger)numberOfComponentsInPickerView:(UIPickerView *)pickerView {
-  return 1;
+- (IBAction)doneAction:(id)sender {
+    if ([self.delegate respondsToSelector:@selector(textSizeSelected:textSize:)]) {
+        [self.delegate textSizeSelected:self textSize:(ThreadViewTextSize)self.selectedIndex];
+    }
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (NSString *)pickerView:(UIPickerView *)pickerView titleForRow:(NSInteger)row forComponent:(NSInteger)component {
-  return self.sizeTitles[row];
+- (IBAction)cancelAction:(id)sender {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end

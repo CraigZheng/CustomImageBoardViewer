@@ -12,12 +12,105 @@
 #import "czzImageDownloader.h"
 #import "czzImageDownloaderManager.h"
 #import "czzImageViewerUtil.h"
+#import "czzImageManagerViewController.h"
 #import "czzSettingsCentre.h"
+#import "UIApplication+Util.h"
+#import "CustomImageBoardViewer-Swift.h"
 
-@interface czzShortImageManagerCollectionViewController ()<czzImageDownloaderManagerDelegate>
+static NSString * const kDownloadTileIdentifier = @"CIVDownloadTileCell";
+
+@interface CIVDownloadTileCell : UICollectionViewCell
+@property (strong, nonatomic) UIImageView *imageView;
+@property (strong, nonatomic) UIProgressView *progressView;
+@property (strong, nonatomic) UILabel *progressLabel;
+@property (strong, nonatomic) UIView *shadeView;
+- (void)configureImage:(UIImage *)image progress:(CGFloat)progress text:(NSString *)text;
+@end
+
+@implementation CIVDownloadTileCell
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.contentView.backgroundColor = [CIVPalette surface2];
+        self.contentView.layer.cornerRadius = 12;
+        self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+        self.contentView.layer.borderWidth = 0.75;
+        self.contentView.layer.borderColor = [CIVPalette line].CGColor;
+        self.contentView.clipsToBounds = YES;
+
+        _imageView = [[UIImageView alloc] init];
+        _imageView.translatesAutoresizingMaskIntoConstraints = NO;
+        _imageView.contentMode = UIViewContentModeScaleAspectFill;
+        _imageView.clipsToBounds = YES;
+        [self.contentView addSubview:_imageView];
+
+        _shadeView = [[UIView alloc] init];
+        _shadeView.translatesAutoresizingMaskIntoConstraints = NO;
+        _shadeView.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.52];
+        [self.contentView addSubview:_shadeView];
+
+        _progressLabel = [[UILabel alloc] init];
+        _progressLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _progressLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+        _progressLabel.textColor = [UIColor whiteColor];
+        _progressLabel.textAlignment = NSTextAlignmentCenter;
+        _progressLabel.backgroundColor = [UIColor clearColor];
+        [self.contentView addSubview:_progressLabel];
+
+        _progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+        _progressView.translatesAutoresizingMaskIntoConstraints = NO;
+        _progressView.progressTintColor = [CIVPalette accent];
+        _progressView.trackTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.25];
+        [self.contentView addSubview:_progressView];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_imageView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [_imageView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+            [_imageView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
+            [_imageView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
+            [_shadeView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
+            [_shadeView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
+            [_shadeView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
+            [_shadeView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
+            [_progressLabel.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
+            [_progressLabel.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [_progressView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:10],
+            [_progressView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-10],
+            [_progressView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-8]
+        ]];
+    }
+    return self;
+}
+
+- (void)configureImage:(UIImage *)image progress:(CGFloat)progress text:(NSString *)text {
+    self.imageView.image = image ?: [UIImage imageNamed:@"icon.png"];
+    if (text.length) {
+        self.shadeView.hidden = NO;
+        self.progressLabel.hidden = NO;
+        self.progressView.hidden = NO;
+        self.progressLabel.text = text;
+        self.progressView.progress = (float)MAX(0, MIN(1, progress));
+        self.contentView.layer.borderColor = [CIVPalette accent].CGColor;
+    } else {
+        self.shadeView.hidden = YES;
+        self.progressLabel.hidden = YES;
+        self.progressView.hidden = YES;
+        self.contentView.layer.borderColor = [CIVPalette line].CGColor;
+    }
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = text.length ? [NSString stringWithFormat:@"下载中的图片，%@", text] : @"已下载图片";
+    self.accessibilityTraits = text.length ? UIAccessibilityTraitButton : UIAccessibilityTraitImage;
+}
+
+@end
+
+@interface czzShortImageManagerCollectionViewController () <czzImageDownloaderManagerDelegate>
 @property (strong, nonatomic) czzImageViewerUtil *imageViewerUtil;
 @property (strong, nonatomic) NSArray *downloadedImages;
 @property (readonly, nonatomic) NSArray *downloaders;
+@property (strong, nonatomic) UILabel *footerLabel;
+@property (strong, nonatomic) UIButton *pauseButton;
 @end
 
 @implementation czzShortImageManagerCollectionViewController
@@ -26,267 +119,240 @@
 @synthesize placeholderView;
 @synthesize imageViewerUtil;
 
-static NSString * const reuseIdentifier = @"Cell";
-static NSString *imageCellIdentifier = @"image_cell_identifier";
-static NSString *downloadedImageCellIdentifier = @"downloaded_image_view_cell";
-
 - (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
     if (self) {
-        self.definesPresentationContext = YES;
-        self.providesPresentationContextTransitionStyle = YES;
-        self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
-        self.modalPresentationStyle = UIModalPresentationOverCurrentContext;
+        self.modalPresentationStyle = UIModalPresentationPageSheet;
     }
     return self;
 }
 
 - (void)loadView {
     UIView *rootView = [[UIView alloc] init];
-    rootView.backgroundColor = [UIColor clearColor];
+    rootView.backgroundColor = [CIVPalette surface];
     self.view = rootView;
 
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    titleLabel.font = [CIVTypography sheetTitle];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.textColor = [CIVPalette ink];
+    titleLabel.text = @"图片下载";
+    [rootView addSubview:titleLabel];
+
+    UILabel *subtitleLabel = [[UILabel alloc] init];
+    subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    subtitleLabel.font = [CIVTypography secondary];
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    subtitleLabel.textColor = [CIVPalette secondaryInk];
+    subtitleLabel.text = @"下载进度与最近完成";
+    [rootView addSubview:subtitleLabel];
+
+    UIButton *pauseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    pauseButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [pauseButton setTitle:@"全部暂停" forState:UIControlStateNormal];
+    [pauseButton setTitleColor:[CIVPalette accent] forState:UIControlStateNormal];
+    pauseButton.titleLabel.font = [CIVTypography smallButton];
+    pauseButton.accessibilityLabel = @"全部暂停";
+    [pauseButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [pauseButton addTarget:self action:@selector(pauseAllAction:) forControlEvents:UIControlEventTouchUpInside];
+    [rootView addSubview:pauseButton];
+    self.pauseButton = pauseButton;
+
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-    layout.itemSize = CGSizeMake(90, 100);
-    layout.minimumLineSpacing = 10;
-    layout.minimumInteritemSpacing = 10;
-    layout.sectionInset = UIEdgeInsetsMake(5, 5, 5, 5);
+    layout.minimumLineSpacing = 8;
+    layout.minimumInteritemSpacing = 8;
+    layout.sectionInset = UIEdgeInsetsMake(8, 16, 12, 16);
     UICollectionView *collectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
     collectionView.translatesAutoresizingMaskIntoConstraints = NO;
-    collectionView.backgroundColor = [UIColor colorWithRed:0.937 green:0.937 blue:0.957 alpha:1];
+    collectionView.backgroundColor = [CIVPalette surface];
     collectionView.dataSource = self;
     collectionView.delegate = self;
-    [collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:imageCellIdentifier];
-    [collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:downloadedImageCellIdentifier];
+    collectionView.alwaysBounceVertical = YES;
+    [collectionView registerClass:[CIVDownloadTileCell class] forCellWithReuseIdentifier:kDownloadTileIdentifier];
     [rootView addSubview:collectionView];
     self.managerCollectionView = collectionView;
 
-    UIView *emptyView = [[UIView alloc] init];
-    emptyView.translatesAutoresizingMaskIntoConstraints = NO;
-    emptyView.backgroundColor = [UIColor colorWithWhite:0.667 alpha:1];
+    CIVEmptyStateView *emptyView = [CIVEmptyStateView emptyStateWithSymbol:@"photo.stack"
+                                                                     title:@"没有下载中的图片"
+                                                                   message:@"在帖子里点开图片即可开始下载，进度会显示在这里。"
+                                                               actionTitle:@"打开图片管理器"
+                                                              actionSymbol:@"photo.on.rectangle"
+                                                                    target:self
+                                                                    action:@selector(openImageManagerAction:)];
     [rootView addSubview:emptyView];
     self.placeholderView = emptyView;
 
-    UIImageView *emptyImageView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"51.png"]];
-    emptyImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    emptyImageView.contentMode = UIViewContentModeScaleAspectFit;
-    [emptyView addSubview:emptyImageView];
-
-    UILabel *emptyLabel = [[UILabel alloc] init];
-    emptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    emptyLabel.text = @"没有下载中的图片～";
-    emptyLabel.textAlignment = NSTextAlignmentCenter;
-    emptyLabel.font = [UIFont systemFontOfSize:14];
-    emptyLabel.textColor = [UIColor colorWithRed:0.6 green:0.4 blue:0.2 alpha:1];
-    [emptyView addSubview:emptyLabel];
-
-    UITapGestureRecognizer *backgroundTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBackgroundViewAction:)];
-    backgroundTap.cancelsTouchesInView = NO;
-    [rootView addGestureRecognizer:backgroundTap];
+    UILabel *footerLabel = [[UILabel alloc] init];
+    footerLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    footerLabel.font = [CIVTypography caption];
+    footerLabel.adjustsFontForContentSizeCategory = YES;
+    footerLabel.textColor = [CIVPalette tertiaryInk];
+    footerLabel.textAlignment = NSTextAlignmentCenter;
+    footerLabel.text = @"已下载 0 张缩图";
+    [rootView addSubview:footerLabel];
+    self.footerLabel = footerLabel;
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
-    NSLayoutConstraint *collectionHeight = [collectionView.heightAnchor constraintEqualToConstant:320];
-    collectionHeight.priority = 250;
     [NSLayoutConstraint activateConstraints:@[
+        [titleLabel.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:16],
+        [titleLabel.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:20],
+        [subtitleLabel.leadingAnchor constraintEqualToAnchor:titleLabel.leadingAnchor],
+        [subtitleLabel.topAnchor constraintEqualToAnchor:titleLabel.bottomAnchor constant:2],
+        [pauseButton.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-16],
+        [pauseButton.centerYAnchor constraintEqualToAnchor:titleLabel.centerYAnchor],
+        [pauseButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleLabel.trailingAnchor constant:8],
+        [pauseButton.heightAnchor constraintEqualToConstant:44],
+
+        [collectionView.topAnchor constraintEqualToAnchor:subtitleLabel.bottomAnchor constant:8],
         [collectionView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
         [collectionView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        [collectionView.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
-        [collectionView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        collectionHeight,
-        [collectionView.topAnchor constraintGreaterThanOrEqualToAnchor:safeArea.topAnchor constant:60],
-        [safeArea.bottomAnchor constraintGreaterThanOrEqualToAnchor:collectionView.bottomAnchor constant:60],
+        [collectionView.bottomAnchor constraintEqualToAnchor:footerLabel.topAnchor constant:-8],
 
-        [emptyView.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
-        [emptyView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        [emptyView.widthAnchor constraintEqualToConstant:160],
-        [emptyView.heightAnchor constraintEqualToConstant:132],
-        [emptyImageView.centerXAnchor constraintEqualToAnchor:emptyView.centerXAnchor],
-        [emptyImageView.centerYAnchor constraintEqualToAnchor:emptyView.centerYAnchor],
-        [emptyImageView.widthAnchor constraintEqualToConstant:80],
-        [emptyImageView.heightAnchor constraintEqualToConstant:80],
-        [emptyLabel.leadingAnchor constraintEqualToAnchor:emptyView.leadingAnchor constant:8],
-        [emptyLabel.trailingAnchor constraintEqualToAnchor:emptyView.trailingAnchor constant:-8],
-        [emptyView.bottomAnchor constraintEqualToAnchor:emptyLabel.bottomAnchor]
+        [emptyView.topAnchor constraintEqualToAnchor:collectionView.topAnchor],
+        [emptyView.bottomAnchor constraintEqualToAnchor:collectionView.bottomAnchor],
+        [emptyView.leadingAnchor constraintEqualToAnchor:collectionView.leadingAnchor],
+        [emptyView.trailingAnchor constraintEqualToAnchor:collectionView.trailingAnchor],
+
+        [footerLabel.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:20],
+        [footerLabel.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-20],
+        [footerLabel.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-12]
     ]];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = settingCentre.transparentBackgroundColour;
+    self.view.backgroundColor = [CIVPalette surface];
     [[czzImageDownloaderManager sharedManager] addDelegate:self];
 }
 
--(void)viewWillAppear:(BOOL)animated {
+- (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [managerCollectionView reloadData];
-    if (self.downloadedImages.count == 0 && self.downloaders.count == 0)
-    {
-        placeholderView.hidden = NO;
-    } else {
-        placeholderView.hidden = YES;
-    }
+    [CIVSheet configure:self];
+    [self reloadState];
 }
 
-- (IBAction)tapOnBackgroundViewAction:(id)sender {
-    DDLogDebug(@"%s", __PRETTY_FUNCTION__);
-    UITapGestureRecognizer *tapSender = sender;
-    // If the tap gesture is located outside of the collection view.
-    DDLogDebug(@"");
-    if (!CGRectContainsPoint(self.managerCollectionView.frame, [tapSender locationInView:self.view])) {
-        [self dismissWithCompletionHandler:nil];
+- (void)reloadState {
+    [self.managerCollectionView reloadData];
+    NSInteger itemCount = self.downloaders.count + self.downloadedImages.count;
+    self.placeholderView.hidden = itemCount > 0;
+    self.managerCollectionView.hidden = itemCount == 0;
+    self.pauseButton.enabled = self.downloaders.count > 0;
+    self.pauseButton.alpha = self.downloaders.count > 0 ? 1 : 0.35;
+    czzImageCacheManager *cache = [czzImageCacheManager sharedInstance];
+    self.footerLabel.text = [NSString stringWithFormat:@"已下载 %ld 张缩图 · %@",
+                             (long)cache.thumbnailImages.count,
+                             [cache totalSizeForThumbnails]];
+}
+
+- (void)pauseAllAction:(id)sender {
+    for (czzImageDownloader *downloader in [self.downloaders copy]) {
+        [[czzImageDownloaderManager sharedManager] stopDownloadingImage:downloader.imageURLString.lastPathComponent];
     }
+    [self reloadState];
+}
+
+- (void)openImageManagerAction:(id)sender {
+    UIViewController *presenter = [UIApplication rootViewController];
+    [self dismissViewControllerAnimated:YES completion:^{
+        czzImageManagerViewController *manager = [czzImageManagerViewController new];
+        CustomAppearanceNavigationController *nav = [[CustomAppearanceNavigationController alloc] initWithRootViewController:manager];
+        [presenter presentViewController:nav animated:YES completion:nil];
+    }];
 }
 
 - (void)dismissWithCompletionHandler:(void(^)(void))completionHandler {
-    BOOL isModalView = [self isModal];
-    if (self.navigationController.viewControllers.count > 1) {
-        [CATransaction begin];
-        [CATransaction setCompletionBlock:^{
-            if (completionHandler) {
-                completionHandler();
-            }
-        }];
-        
-        [self.navigationController popViewControllerAnimated:YES];
-        [CATransaction commit];
-        
-    } else if (isModalView) {
-        [self dismissViewControllerAnimated:YES completion:^{
-            if (completionHandler) {
-                completionHandler();
-            }
-        }];
-    } else {
-        DDLogDebug(@"%s: cannot dismiss.", __PRETTY_FUNCTION__);
-    }
+    [self dismissViewControllerAnimated:YES completion:completionHandler];
 }
 
-#pragma mark - Getter
--(NSArray *)downloaders {
-    return [[[czzImageDownloaderManager sharedManager] imageDownloaders] allObjects];
+- (void)tapOnBackgroundViewAction:(id)sender {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
--(NSArray *)downloadedImages {
-    // Reverse the downloaded images.
-    return [[[[czzImageDownloaderManager sharedManager] downloadedImages] reverseObjectEnumerator] allObjects];
-}
+#pragma mark - Collection view
 
-#pragma mark <UICollectionViewDataSource>
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView {
+    return 1;
+}
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
-    if (section == 0)
-        return self.downloaders.count;
-    return self.downloadedImages.count;
+    return self.downloaders.count + self.downloadedImages.count;
 }
 
--(NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView {
-    return 2;
+- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
+    CGFloat width = CGRectGetWidth(collectionView.bounds) ?: CGRectGetWidth(self.view.bounds);
+    CGFloat itemWidth = floor((width - 32 - 16) / 3.0);
+    return CGSizeMake(MAX(72, itemWidth), MAX(72, itemWidth));
 }
 
-- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0) {
-        UICollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:imageCellIdentifier forIndexPath:indexPath];
-        if ([cell viewWithTag:1] == nil) {
-            UIImageView *thumbnailView = [[UIImageView alloc] init];
-            thumbnailView.translatesAutoresizingMaskIntoConstraints = NO;
-            thumbnailView.tag = 1;
-            thumbnailView.contentMode = UIViewContentModeScaleAspectFit;
-            [cell.contentView addSubview:thumbnailView];
-            UILabel *progressLabel = [[UILabel alloc] init];
-            progressLabel.translatesAutoresizingMaskIntoConstraints = NO;
-            progressLabel.tag = 2;
-            progressLabel.textAlignment = NSTextAlignmentCenter;
-            progressLabel.font = [UIFont systemFontOfSize:12];
-            progressLabel.adjustsFontSizeToFitWidth = YES;
-            progressLabel.minimumScaleFactor = 0.5;
-            [cell.contentView addSubview:progressLabel];
-            [NSLayoutConstraint activateConstraints:@[
-                [thumbnailView.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
-                [thumbnailView.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-                [thumbnailView.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
-                [cell.contentView.bottomAnchor constraintEqualToAnchor:thumbnailView.bottomAnchor constant:20],
-                [progressLabel.topAnchor constraintEqualToAnchor:thumbnailView.bottomAnchor constant:2],
-                [progressLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-                [progressLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
-                [cell.contentView.bottomAnchor constraintEqualToAnchor:progressLabel.bottomAnchor]
-            ]];
-        }
-        
-        UIImageView *downloaderThumbnailImageView = (UIImageView*) [cell viewWithTag:1];
-        UILabel *downloaderLabel = (UILabel*) [cell viewWithTag:2];
-        czzImageDownloader *currentDownloader = [self.downloaders objectAtIndex:indexPath.row];
-        //thumbnail
-        UIImage *thumbnailImage = [UIImage imageWithContentsOfFile:[[czzAppDelegate thumbnailFolder] stringByAppendingPathComponent:[[currentDownloader targetURLString] lastPathComponent]]];
-        if (thumbnailImage) {
-            downloaderThumbnailImageView.image = thumbnailImage;
-        } else {
-            downloaderThumbnailImageView.image = [UIImage imageNamed:@"icon.png"];
-        }
-        //progress label
-        NSString *progressText = [NSString stringWithFormat:@"%.1f%%", [currentDownloader progress] * 100];
-        downloaderLabel.text = progressText;
-        return cell;
+- (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    CIVDownloadTileCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:kDownloadTileIdentifier forIndexPath:indexPath];
+    if (indexPath.item < self.downloaders.count) {
+        czzImageDownloader *downloader = self.downloaders[indexPath.item];
+        NSString *name = downloader.imageURLString.lastPathComponent;
+        UIImage *thumbnail = [UIImage imageWithContentsOfFile:[[czzAppDelegate thumbnailFolder] stringByAppendingPathComponent:name]];
+        NSString *progressText = [NSString stringWithFormat:@"%.0f%%", downloader.progress * 100];
+        [cell configureImage:thumbnail progress:downloader.progress text:progressText];
     } else {
-        UICollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:downloadedImageCellIdentifier forIndexPath:indexPath];
-        if ([cell viewWithTag:1] == nil) {
-            UIImageView *thumbnailView = [[UIImageView alloc] init];
-            thumbnailView.translatesAutoresizingMaskIntoConstraints = NO;
-            thumbnailView.tag = 1;
-            thumbnailView.contentMode = UIViewContentModeScaleAspectFit;
-            [cell.contentView addSubview:thumbnailView];
-            [NSLayoutConstraint activateConstraints:@[
-                [thumbnailView.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
-                [thumbnailView.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
-                [thumbnailView.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-                [thumbnailView.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor]
-            ]];
+        NSInteger index = indexPath.item - self.downloaders.count;
+        NSString *path = self.downloadedImages[index];
+        NSString *name = path.lastPathComponent;
+        UIImage *image = [UIImage imageWithContentsOfFile:[[czzAppDelegate thumbnailFolder] stringByAppendingPathComponent:name]];
+        if (!image) {
+            image = [UIImage imageWithContentsOfFile:path];
         }
-        
-        UIImageView *thumbnailImageView = (UIImageView*) [cell viewWithTag:1];
-        NSString *imgPath = [self.downloadedImages objectAtIndex:indexPath.row];
-        UIImage *fullImg = [UIImage imageWithContentsOfFile:imgPath];
-        UIImage *thumbnailImg = [UIImage imageWithContentsOfFile:[[czzAppDelegate thumbnailFolder] stringByAppendingPathComponent:imgPath.lastPathComponent]];
-        
-        thumbnailImageView.image = thumbnailImg ? thumbnailImg : fullImg;
-        
-        return cell;
+        [cell configureImage:image progress:0 text:nil];
     }
+    return cell;
 }
 
-#pragma mark - UICollectionView delegate
--(void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 0) {
-        czzImageDownloader *imageDownloader = [self.downloaders objectAtIndex:indexPath.row];
-        [[czzImageDownloaderManager sharedManager] stopDownloadingImage:imageDownloader.imageURLString.lastPathComponent];
-        [self dismissWithCompletionHandler:nil];
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.item < self.downloaders.count) {
+        czzImageDownloader *downloader = self.downloaders[indexPath.item];
+        [[czzImageDownloaderManager sharedManager] stopDownloadingImage:downloader.imageURLString.lastPathComponent];
+        [self reloadState];
+        return;
     }
-    //downloaded image section
-    else if (indexPath.section == 1) {
-        // Dismiss then show the image.
+    NSInteger index = indexPath.item - self.downloaders.count;
+    if (self.delegate && [self.delegate respondsToSelector:@selector(shortImageManager:selectedImageWithIndex:inImages:)]) {
+        NSArray *images = [self.downloadedImages copy];
         [self dismissWithCompletionHandler:^{
-            if ([delegate respondsToSelector:@selector(shortImageManager:selectedImageWithIndex:inImages:)]) {
-                [delegate shortImageManager:self selectedImageWithIndex:indexPath.row inImages:[self.downloadedImages copy]];
-            } else {
-                imageViewerUtil = [czzImageViewerUtil new];
-                [imageViewerUtil showPhotos:self.downloadedImages withIndex:indexPath.row];
-            }
+            [self.delegate shortImageManager:self selectedImageWithIndex:index inImages:images];
         }];
+    } else {
+        self.imageViewerUtil = [czzImageViewerUtil new];
+        [self.imageViewerUtil showPhotos:self.downloadedImages withIndex:index];
     }
 }
 
-#pragma mark - czzImageDownloaderManagerDelegate
--(void)imageDownloaderManager:(czzImageDownloaderManager *)manager downloadedUpdated:(czzImageDownloader *)downloader imageName:(NSString *)imageName progress:(CGFloat)progress {
+#pragma mark - Download manager
+
+- (void)imageDownloaderManager:(czzImageDownloaderManager *)manager downloadedUpdated:(czzImageDownloader *)downloader imageName:(NSString *)imageName progress:(CGFloat)progress {
     [self.managerCollectionView reloadData];
 }
 
--(void)imageDownloaderManager:(czzImageDownloaderManager *)manager downloadedFinished:(czzImageDownloader *)downloader imageName:(NSString *)imageName wasSuccessful:(BOOL)success {
-    // This view controller cares only for the full size images.
+- (void)imageDownloaderManager:(czzImageDownloaderManager *)manager downloadedFinished:(czzImageDownloader *)downloader imageName:(NSString *)imageName wasSuccessful:(BOOL)success {
     if (!downloader.isThumbnail) {
-        [self.managerCollectionView reloadData];
+        [self reloadState];
     }
+}
+
+- (void)imageDownloaderManager:(czzImageDownloaderManager *)manager downloadedStopped:(czzImageDownloader *)downloader imageName:(NSString *)imageName {
+    [self reloadState];
+}
+
+#pragma mark - Getters
+
+- (NSArray *)downloaders {
+    return [[[czzImageDownloaderManager sharedManager] imageDownloaders] allObjects];
+}
+
+- (NSArray *)downloadedImages {
+    return [[[[czzImageDownloaderManager sharedManager] downloadedImages] reverseObjectEnumerator] allObjects];
 }
 
 + (instancetype)new {
     return [[self alloc] init];
 }
+
 @end

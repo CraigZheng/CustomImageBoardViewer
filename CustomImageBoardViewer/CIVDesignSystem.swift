@@ -430,6 +430,19 @@ final class CIVButton: UIButton {
         accessibilityLabel = title
     }
 
+    @objc func setPrimaryAppearance(_ primary: Bool) {
+        style = primary ? .primary : .secondary
+        applyStyle()
+        if !isEnabled {
+            alpha = 0.45
+        }
+    }
+
+    @objc func setSymbolName(_ systemImageName: String?) {
+        baseSymbolName = systemImageName
+        applyStyle()
+    }
+
     override var isEnabled: Bool {
         didSet {
             alpha = isEnabled ? 1 : 0.45

@@ -7,9 +7,10 @@
 //
 
 #import "czzEmojiCollectionViewCell.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 /// Insets between the label and the cell edges, matching the original nib.
-static CGFloat const kEmojiLabelInset = 1;
+static CGFloat const kEmojiLabelInset = 6;
 static CGFloat const kEmojiLabelFontSize = 14;
 static CGFloat const kEmojiLabelMinimumScaleFactor = 0.5;
 
@@ -32,7 +33,13 @@ static CGFloat const kEmojiLabelMinimumScaleFactor = 0.5;
 }
 
 - (void)commonInit {
-    self.backgroundColor = [UIColor whiteColor];
+    self.backgroundColor = [CIVPalette surface2];
+    self.contentView.backgroundColor = [CIVPalette surface2];
+    self.contentView.layer.cornerRadius = 10;
+    self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+    self.contentView.layer.borderWidth = 0.75;
+    self.contentView.layer.borderColor = [CIVPalette line].CGColor;
+    self.contentView.clipsToBounds = YES;
 
     _emojiLabel = [[UILabel alloc] init];
     _emojiLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -41,8 +48,11 @@ static CGFloat const kEmojiLabelMinimumScaleFactor = 0.5;
     _emojiLabel.baselineAdjustment = UIBaselineAdjustmentAlignBaselines;
     _emojiLabel.minimumScaleFactor = kEmojiLabelMinimumScaleFactor;
     _emojiLabel.adjustsFontSizeToFitWidth = YES;
-    _emojiLabel.font = [UIFont systemFontOfSize:kEmojiLabelFontSize];
-    _emojiLabel.backgroundColor = [UIColor groupTableViewBackgroundColor];
+    _emojiLabel.font = [CIVTypography secondary];
+    _emojiLabel.adjustsFontForContentSizeCategory = YES;
+    _emojiLabel.textColor = [CIVPalette ink];
+    _emojiLabel.textAlignment = NSTextAlignmentCenter;
+    _emojiLabel.backgroundColor = [UIColor clearColor];
     [self.contentView addSubview:_emojiLabel];
 
     [NSLayoutConstraint activateConstraints:@[

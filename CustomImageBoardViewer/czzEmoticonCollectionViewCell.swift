@@ -33,13 +33,19 @@ class czzEmoticonCollectionViewCell: UICollectionViewCell {
     }
 
     private func commonInit() {
-        backgroundColor = .white
+        backgroundColor = CIVPalette.surface2()
+        contentView.backgroundColor = CIVPalette.surface2()
+        contentView.layer.cornerRadius = 10
+        contentView.layer.cornerCurve = .continuous
+        contentView.layer.borderWidth = 0.75
+        contentView.layer.borderColor = CIVPalette.line().cgColor
+        contentView.clipsToBounds = true
         contentView.addSubview(iconView)
         NSLayoutConstraint.activate([
-            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Self.iconInset),
-            iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Self.iconInset),
-            iconView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Self.iconInset),
-            iconView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -Self.iconInset)
+            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
+            iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
+            iconView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            iconView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
         ])
     }
 }

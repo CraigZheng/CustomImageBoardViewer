@@ -41,6 +41,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UIBarButtonItem *postButton;
 @property (weak, nonatomic) UIImageView *postImageView;
 @property (strong, nonatomic) NSLayoutConstraint *postTextViewBottomConstraint;
+@property (strong, nonatomic) UIScrollView *contentScrollView;
+@property (strong, nonatomic) UIStackView *contentStack;
+@property (strong, nonatomic) UIView *contextContainer;
+@property (strong, nonatomic) UIImageView *contextIconView;
+@property (strong, nonatomic) UILabel *contextTitleLabel;
+@property (strong, nonatomic) UILabel *contextSubtitleLabel;
+@property (strong, nonatomic) UIButton *contextCloseButton;
+@property (strong, nonatomic) UIStackView *forumChipRow;
+@property (strong, nonatomic) UIStackView *reportTypeRow;
+@property (strong, nonatomic) UIView *reportTypeContainer;
+@property (strong, nonatomic) NSMutableArray<CIVButton *> *reportTypeButtons;
+@property (strong, nonatomic) NSString *selectedReportType;
+@property (strong, nonatomic) UIView *imageSlotContainer;
+@property (strong, nonatomic) UIView *previewWrapper;
+@property (strong, nonatomic) CIVButton *addImageButton;
+@property (strong, nonatomic) UIButton *removeImageButton;
+@property (strong, nonatomic) UILabel *imageTitleLabel;
+@property (strong, nonatomic) UILabel *imageSubtitleLabel;
+@property (strong, nonatomic) UILabel *composerHintLabel;
+@property (strong, nonatomic) UILabel *characterCountLabel;
 
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
@@ -80,60 +100,264 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)loadView {
     UIView *rootView = [[UIView alloc] init];
-    rootView.backgroundColor = [UIColor whiteColor];
+    rootView.backgroundColor = [CIVPalette canvas];
     self.view = rootView;
 
-    UIImageView *imageView = [[UIImageView alloc] init];
-    imageView.translatesAutoresizingMaskIntoConstraints = NO;
-    imageView.userInteractionEnabled = NO;
-    imageView.alpha = 0.3;
-    imageView.contentMode = UIViewContentModeScaleAspectFit;
-    [rootView addSubview:imageView];
-    self.postImageView = imageView;
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.alwaysBounceVertical = YES;
+    scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    [rootView addSubview:scrollView];
+    self.contentScrollView = scrollView;
 
-    UITextField *nameField = [[UITextField alloc] init];
-    nameField.borderStyle = UITextBorderStyleRoundedRect;
-    nameField.placeholder = @"名字（选填）";
-    nameField.font = [UIFont systemFontOfSize:14];
-    nameField.clearButtonMode = UITextFieldViewModeAlways;
-    nameField.keyboardAppearance = UIKeyboardAppearanceAlert;
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12;
+    [scrollView addSubview:stack];
+    self.contentStack = stack;
+
+    // Context card (reply target / forum / report target).
+    CIVCardView *contextCard = [[CIVCardView alloc] initWithCornerRadius:14];
+    contextCard.backgroundColor = [CIVPalette surface2];
+    self.contextContainer = contextCard;
+
+    UIImageView *contextIcon = [[UIImageView alloc] init];
+    contextIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    contextIcon.contentMode = UIViewContentModeScaleAspectFit;
+    contextIcon.tintColor = [CIVPalette accentInk];
+    [contextCard addSubview:contextIcon];
+    self.contextIconView = contextIcon;
+
+    UILabel *contextTitle = [[UILabel alloc] init];
+    contextTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    contextTitle.font = [CIVTypography secondaryEmphasis];
+    contextTitle.adjustsFontForContentSizeCategory = YES;
+    contextTitle.textColor = [CIVPalette ink];
+    contextTitle.numberOfLines = 0;
+    self.contextTitleLabel = contextTitle;
+    [contextCard addSubview:contextTitle];
+
+    UILabel *contextSubtitle = [[UILabel alloc] init];
+    contextSubtitle.translatesAutoresizingMaskIntoConstraints = NO;
+    contextSubtitle.font = [CIVTypography caption];
+    contextSubtitle.adjustsFontForContentSizeCategory = YES;
+    contextSubtitle.textColor = [CIVPalette secondaryInk];
+    contextSubtitle.numberOfLines = 0;
+    self.contextSubtitleLabel = contextSubtitle;
+    [contextCard addSubview:contextSubtitle];
+
+    UIButton *contextClose = [UIButton buttonWithType:UIButtonTypeSystem];
+    contextClose.translatesAutoresizingMaskIntoConstraints = NO;
+    [contextClose setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:13 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    contextClose.tintColor = [CIVPalette secondaryInk];
+    contextClose.accessibilityLabel = @"移除回复对象";
+    contextClose.hidden = YES;
+    [contextClose addTarget:self action:@selector(clearReplyContext:) forControlEvents:UIControlEventTouchUpInside];
+    [contextCard addSubview:contextClose];
+    self.contextCloseButton = contextClose;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [contextIcon.leadingAnchor constraintEqualToAnchor:contextCard.leadingAnchor constant:12],
+        [contextIcon.centerYAnchor constraintEqualToAnchor:contextCard.centerYAnchor],
+        [contextIcon.widthAnchor constraintEqualToConstant:28],
+        [contextIcon.heightAnchor constraintEqualToConstant:28],
+        [contextTitle.leadingAnchor constraintEqualToAnchor:contextIcon.trailingAnchor constant:10],
+        [contextTitle.trailingAnchor constraintLessThanOrEqualToAnchor:contextClose.leadingAnchor constant:-8],
+        [contextTitle.topAnchor constraintEqualToAnchor:contextCard.topAnchor constant:11],
+        [contextSubtitle.leadingAnchor constraintEqualToAnchor:contextTitle.leadingAnchor],
+        [contextSubtitle.trailingAnchor constraintEqualToAnchor:contextTitle.trailingAnchor],
+        [contextSubtitle.topAnchor constraintEqualToAnchor:contextTitle.bottomAnchor constant:1],
+        [contextSubtitle.bottomAnchor constraintEqualToAnchor:contextCard.bottomAnchor constant:-11],
+        [contextClose.trailingAnchor constraintEqualToAnchor:contextCard.trailingAnchor constant:-8],
+        [contextClose.centerYAnchor constraintEqualToAnchor:contextCard.centerYAnchor],
+        [contextClose.widthAnchor constraintEqualToConstant:44],
+        [contextClose.heightAnchor constraintEqualToConstant:44]
+    ]];
+    [stack addArrangedSubview:contextCard];
+
+    // Forum / draft chips for the new-thread composer.
+    UIStackView *chipRow = [[UIStackView alloc] init];
+    chipRow.axis = UILayoutConstraintAxisHorizontal;
+    chipRow.spacing = 8;
+    chipRow.alignment = UIStackViewAlignmentCenter;
+    self.forumChipRow = chipRow;
+    [stack addArrangedSubview:chipRow];
+
+    CIVTextField *nameField = [[CIVTextField alloc] initWithPlaceholder:@"名字（选填）" systemImageName:@"person"];
     nameField.textContentType = UITextContentTypeName;
+    nameField.clearButtonMode = UITextFieldViewModeAlways;
     nameField.delegate = self;
     self.nameTextField = nameField;
 
-    UITextField *emailField = [[UITextField alloc] init];
-    emailField.borderStyle = UITextBorderStyleRoundedRect;
-    emailField.placeholder = @"电邮地址（选填）";
-    emailField.font = [UIFont systemFontOfSize:14];
-    emailField.clearButtonMode = UITextFieldViewModeAlways;
-    emailField.keyboardAppearance = UIKeyboardAppearanceAlert;
+    CIVTextField *emailField = [[CIVTextField alloc] initWithPlaceholder:@"电邮（选填）" systemImageName:@"envelope"];
     emailField.textContentType = UITextContentTypeEmailAddress;
+    emailField.clearButtonMode = UITextFieldViewModeAlways;
     emailField.delegate = self;
     self.emailTextField = emailField;
 
+    UIStackView *fieldsRow = [[UIStackView alloc] initWithArrangedSubviews:@[nameField, emailField]];
+    fieldsRow.axis = UILayoutConstraintAxisHorizontal;
+    fieldsRow.spacing = 10;
+    fieldsRow.distribution = UIStackViewDistributionFillEqually;
+    [stack addArrangedSubview:fieldsRow];
+
+    // Report type chips.
+    UILabel *reportTypeLabel = [[UILabel alloc] init];
+    reportTypeLabel.font = [CIVTypography caption];
+    reportTypeLabel.adjustsFontForContentSizeCategory = YES;
+    reportTypeLabel.textColor = [CIVPalette secondaryInk];
+    reportTypeLabel.text = @"举报类型";
+
+    UIStackView *reportTypes = [[UIStackView alloc] init];
+    reportTypes.axis = UILayoutConstraintAxisHorizontal;
+    reportTypes.spacing = 6;
+    reportTypes.distribution = UIStackViewDistributionFillEqually;
+    self.reportTypeRow = reportTypes;
+    self.reportTypeButtons = [NSMutableArray new];
+    NSArray<NSString *> *titles = @[@"违规内容", @"垃圾广告", @"人身攻击", @"其他"];
+    self.selectedReportType = titles.firstObject;
+    for (NSString *reportTitle in titles) {
+        CIVButton *chip = [CIVButton secondaryButtonWithTitle:reportTitle systemImageName:nil];
+        chip.titleLabel.font = [CIVTypography smallButton];
+        chip.contentEdgeInsets = UIEdgeInsetsMake(8, 6, 8, 6);
+        [chip addTarget:self action:@selector(reportTypeSelected:) forControlEvents:UIControlEventTouchUpInside];
+        [self.reportTypeButtons addObject:chip];
+        [reportTypes addArrangedSubview:chip];
+    }
+    [self.reportTypeButtons.firstObject setPrimaryAppearance:YES];
+
+    UIStackView *reportContainer = [[UIStackView alloc] initWithArrangedSubviews:@[reportTypeLabel, reportTypes]];
+    reportContainer.axis = UILayoutConstraintAxisVertical;
+    reportContainer.spacing = 8;
+    reportContainer.hidden = YES;
+    self.reportTypeRow = reportTypes;
+    self.reportTypeContainer = reportContainer;
+    [stack addArrangedSubview:reportContainer];
+
     UITextView *textView = [[UITextView alloc] init];
-    textView.backgroundColor = [UIColor whiteColor];
-    textView.font = [UIFont systemFontOfSize:16];
-    textView.keyboardAppearance = UIKeyboardAppearanceAlert;
+    textView.translatesAutoresizingMaskIntoConstraints = NO;
+    textView.backgroundColor = [CIVPalette surface];
+    textView.font = [CIVTypography body];
+    textView.adjustsFontForContentSizeCategory = YES;
+    textView.textColor = [CIVPalette ink];
+    textView.tintColor = [CIVPalette accent];
+    textView.textContainerInset = UIEdgeInsetsMake(12, 12, 12, 12);
+    textView.textContainer.lineFragmentPadding = 0;
     textView.delegate = self;
     self.postTextView = textView;
 
-    UIStackView *stackView = [[UIStackView alloc] initWithArrangedSubviews:@[nameField, emailField, textView]];
-    stackView.translatesAutoresizingMaskIntoConstraints = NO;
-    stackView.axis = UILayoutConstraintAxisVertical;
-    [rootView addSubview:stackView];
-
-    NSLayoutConstraint *bottomConstraint = [rootView.safeAreaLayoutGuide.bottomAnchor constraintEqualToAnchor:stackView.bottomAnchor];
-    self.postTextViewBottomConstraint = bottomConstraint;
+    CIVCardView *writingSurface = [[CIVCardView alloc] initWithCornerRadius:12];
+    writingSurface.backgroundColor = [CIVPalette surface];
+    [writingSurface addSubview:textView];
     [NSLayoutConstraint activateConstraints:@[
-        [imageView.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
-        [imageView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        [imageView.widthAnchor constraintEqualToAnchor:rootView.widthAnchor multiplier:0.8],
-        [imageView.heightAnchor constraintEqualToAnchor:rootView.heightAnchor multiplier:0.5],
-        [stackView.topAnchor constraintEqualToAnchor:rootView.safeAreaLayoutGuide.topAnchor],
-        [stackView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [stackView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        bottomConstraint
+        [textView.topAnchor constraintEqualToAnchor:writingSurface.topAnchor],
+        [textView.bottomAnchor constraintEqualToAnchor:writingSurface.bottomAnchor],
+        [textView.leadingAnchor constraintEqualToAnchor:writingSurface.leadingAnchor],
+        [textView.trailingAnchor constraintEqualToAnchor:writingSurface.trailingAnchor],
+        [textView.heightAnchor constraintGreaterThanOrEqualToConstant:176]
+    ]];
+    [stack addArrangedSubview:writingSurface];
+
+    // Single-image slot: add action when empty, preview + remove when picked.
+    UIStackView *imageSlot = [[UIStackView alloc] init];
+    imageSlot.axis = UILayoutConstraintAxisHorizontal;
+    imageSlot.alignment = UIStackViewAlignmentCenter;
+    imageSlot.spacing = 12;
+    self.imageSlotContainer = imageSlot;
+
+    UIView *previewWrapper = [[UIView alloc] init];
+    previewWrapper.translatesAutoresizingMaskIntoConstraints = NO;
+    previewWrapper.hidden = YES;
+    [imageSlot addArrangedSubview:previewWrapper];
+    self.previewWrapper = previewWrapper;
+
+    UIImageView *previewImageView = [[UIImageView alloc] init];
+    previewImageView.translatesAutoresizingMaskIntoConstraints = NO;
+    previewImageView.contentMode = UIViewContentModeScaleAspectFill;
+    previewImageView.backgroundColor = [CIVPalette surface2];
+    previewImageView.layer.cornerRadius = 12;
+    previewImageView.layer.cornerCurve = kCACornerCurveContinuous;
+    previewImageView.clipsToBounds = YES;
+    [previewWrapper addSubview:previewImageView];
+    self.postImageView = previewImageView;
+
+    UIButton *removeImageButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    removeImageButton.translatesAutoresizingMaskIntoConstraints = NO;
+    removeImageButton.backgroundColor = [CIVPalette ink];
+    removeImageButton.tintColor = [CIVPalette surface];
+    removeImageButton.layer.cornerRadius = 11;
+    removeImageButton.layer.cornerCurve = kCACornerCurveContinuous;
+    [removeImageButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:10 weight:UIImageSymbolWeightBold] forState:UIControlStateNormal];
+    removeImageButton.accessibilityLabel = @"移除图片";
+    [removeImageButton addTarget:self action:@selector(removeImageAction:) forControlEvents:UIControlEventTouchUpInside];
+    [previewWrapper addSubview:removeImageButton];
+    self.removeImageButton = removeImageButton;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [previewWrapper.widthAnchor constraintEqualToConstant:74],
+        [previewWrapper.heightAnchor constraintEqualToConstant:74],
+        [previewImageView.topAnchor constraintEqualToAnchor:previewWrapper.topAnchor],
+        [previewImageView.bottomAnchor constraintEqualToAnchor:previewWrapper.bottomAnchor],
+        [previewImageView.leadingAnchor constraintEqualToAnchor:previewWrapper.leadingAnchor],
+        [previewImageView.trailingAnchor constraintEqualToAnchor:previewWrapper.trailingAnchor],
+        [removeImageButton.topAnchor constraintEqualToAnchor:previewWrapper.topAnchor constant:-6],
+        [removeImageButton.trailingAnchor constraintEqualToAnchor:previewWrapper.trailingAnchor constant:6],
+        [removeImageButton.widthAnchor constraintEqualToConstant:22],
+        [removeImageButton.heightAnchor constraintEqualToConstant:22]
+    ]];
+
+    UIStackView *imageTextStack = [[UIStackView alloc] init];
+    imageTextStack.axis = UILayoutConstraintAxisVertical;
+    imageTextStack.spacing = 4;
+    imageTextStack.alignment = UIStackViewAlignmentLeading;
+    [imageSlot addArrangedSubview:imageTextStack];
+
+    CIVButton *addImageButton = [CIVButton secondaryButtonWithTitle:@"添加图片" systemImageName:@"photo.badge.plus"];
+    [addImageButton addTarget:self action:@selector(pickImageAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.addImageButton = addImageButton;
+    [imageTextStack addArrangedSubview:addImageButton];
+
+    UILabel *imageTitle = [[UILabel alloc] init];
+    imageTitle.font = [CIVTypography secondaryEmphasis];
+    imageTitle.adjustsFontForContentSizeCategory = YES;
+    imageTitle.textColor = [CIVPalette ink];
+    imageTitle.numberOfLines = 0;
+    imageTitle.text = @"已添加 1 张图片";
+    imageTitle.hidden = YES;
+    self.imageTitleLabel = imageTitle;
+    [imageTextStack addArrangedSubview:imageTitle];
+
+    UILabel *imageSubtitle = [[UILabel alloc] init];
+    imageSubtitle.font = [CIVTypography caption];
+    imageSubtitle.adjustsFontForContentSizeCategory = YES;
+    imageSubtitle.textColor = [CIVPalette secondaryInk];
+    imageSubtitle.numberOfLines = 0;
+    imageSubtitle.text = @"仅支持 1 张；点按工具栏图片按钮可更换，点 × 可移除。";
+    imageSubtitle.hidden = YES;
+    self.imageSubtitleLabel = imageSubtitle;
+    [imageTextStack addArrangedSubview:imageSubtitle];
+    [stack addArrangedSubview:imageSlot];
+
+    UILabel *hintLabel = [[UILabel alloc] init];
+    hintLabel.font = [CIVTypography caption];
+    hintLabel.adjustsFontForContentSizeCategory = YES;
+    hintLabel.textColor = [CIVPalette tertiaryInk];
+    hintLabel.numberOfLines = 0;
+    self.composerHintLabel = hintLabel;
+    [stack addArrangedSubview:hintLabel];
+
+    UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [scrollView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:rootView.keyboardLayoutGuide.topAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:12],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32]
     ]];
 }
 
@@ -141,17 +365,18 @@ static NSString *kPostNameKey = @"kPostNameKey";
 {
     [super viewDidLoad];
     self.title = @"回复";
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancelAction:)];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"edit_file.png"] style:UIBarButtonItemStylePlain target:self action:@selector(showDraftSelector:)];
-    // observe keyboard hide and show notifications to resize the text view appropriately
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                         selector:@selector(keyboardWillShow:)
-                                                 name:UIKeyboardWillShowNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(keyboardWillHide:)
-                                                 name:UIKeyboardWillHideNotification
-                                               object:nil];
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"取消"
+                                                                             style:UIBarButtonItemStylePlain
+                                                                            target:self
+                                                                            action:@selector(cancelAction:)];
+    UIBarButtonItem *sendItem = [[UIBarButtonItem alloc] initWithTitle:@"发送"
+                                                                 style:UIBarButtonItemStyleDone
+                                                                target:self
+                                                                action:@selector(postAction:)];
+    sendItem.accessibilityLabel = @"发送";
+    self.postButton = sendItem;
+    self.navigationItem.rightBarButtonItem = sendItem;
     __weak typeof(self) weakSelf = self;
     self.observation = [[NSNotificationCenter defaultCenter] addObserverForName:settingsChangedNotification
                                                                          object:nil
@@ -159,12 +384,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
                                                                      usingBlock:^(NSNotification * _Nonnull note) {
         [weakSelf renderContent];
     }];
-    // If there're drafts available for selecting, show them here.
-    if ([DraftManager count] && settingCentre.userDefShouldShowDraft) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self showDraftSelector:nil];
-        });
-    }
+    [self installAccessoryToolbar];
     if ([NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey].length > 0) {
         self.nameTextField.text = [NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey];
     }
@@ -195,71 +415,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 #pragma mark - Prepare for segue
 
 - (void)showDraftSelector:(id)sender {
+    [self.postTextView resignFirstResponder];
     DraftSelectorTableViewController *selector = [[DraftSelectorTableViewController alloc] initWithStyle:UITableViewStyleGrouped];
     selector.delegate = self;
-    selector.modalPresentationStyle = UIModalPresentationPopover;
-    selector.preferredContentSize = CGSizeMake(120, 180);
-    selector.popoverPresentationController.delegate = self;
-    selector.popoverPresentationController.sourceView = self.view;
-    selector.popoverPresentationController.sourceRect = self.view.bounds;
-    selector.popoverPresentationController.permittedArrowDirections = UIPopoverArrowDirectionAny;
+    [CIVSheet configure:selector];
     self.draftSelectorViewController = selector;
-    [self presentViewController:selector animated:YES completion:nil];
-}
-
-#pragma marl - UIPopoverPresentationControllerDelegate.
-
-- (UIModalPresentationStyle)adaptivePresentationStyleForPresentationController:(UIPresentationController *)controller {
-    return UIModalPresentationNone;
+    [self presentViewController:selector animated:YES completion:^{
+        [self.postTextView becomeFirstResponder];
+    }];
 }
 
 - (void)renderContent {
     if (self.didLayout) {
         return;
     }
-    UIToolbar *toolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, 44)];
-    toolbar.autoresizingMask = toolbar.autoresizingMask | UIViewAutoresizingFlexibleHeight;
-    toolbar.barStyle = UIBarStyleDefault;
-    toolbar.backgroundColor = toolbar.barTintColor = [settingCentre barTintColour];
-    toolbar.tintColor = [settingCentre tintColour];
-    //assign an input accessory view to it
-    UIBarButtonItem *flexibleSpace = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
-                                                                                   target:nil
-                                                                                   action:nil];
-    UIBarButtonItem *pickEmojiButton = [UIBarButtonItem civ_itemWithImage:[UIImage imageNamed:@"lol.png"]
-                                                                   target:self
-                                                                   action:@selector(pickEmojiAction:)];
-    UIBarButtonItem *pickImgButton = [UIBarButtonItem civ_itemWithImage:[UIImage imageNamed:@"picture.png"]
-                                                                 target:self
-                                                                 action:@selector(pickImageAction:)];
-    postButton = [UIBarButtonItem civ_itemWithImage:[UIImage imageNamed:@"sent.png"]
-                                             target:self
-                                             action:@selector(postAction:)];
-    NSArray *buttons = [NSArray arrayWithObjects: flexibleSpace,
-                        pickEmojiButton,
-                        flexibleSpace,
-                        pickImgButton,
-                        flexibleSpace,
-                        self.keyboardBarButtonItem,
-                        flexibleSpace,
-                        postButton, nil];
-    toolbar.items = buttons;
-    postTextView.inputAccessoryView = toolbar;
-    // colour
-    self.view.backgroundColor = [settingCentre viewBackgroundColour];
+    self.view.backgroundColor = [CIVPalette canvas];
     postTextView.backgroundColor = [UIColor clearColor];
-    if (@available(iOS 13.0, *)) {
-        postTextView.textColor = UIColor.labelColor;
-    } else {
-        postTextView.textColor = [settingCentre contentTextColour];
-    }
+    postTextView.font = [CIVTypography body];
+    postTextView.textColor = [CIVPalette ink];
     postTextView.text = self.prefilledString;
-    // Adjust textview shadow.
-    postTextView.layer.shadowColor = [UIColor whiteColor].CGColor;
-    postTextView.layer.shadowOffset = CGSizeMake(2.0, 2.0);
-    postTextView.layer.shadowOpacity = 1.0;
-    postTextView.layer.shadowRadius = 2.0;
-    
+
     // If is display only mode, show the content and then return.
     if (postMode == postViewControllerModeDisplayOnly) {
         assert(self.displayPostSender);
@@ -267,7 +442,6 @@ static NSString *kPostNameKey = @"kPostNameKey";
             self.title = self.displayPostSender.title;
             self.postTextView.text = self.displayPostSender.content;
             self.postTextView.editable = NO; // No editable.
-            // Show the picked image.
             if (self.displayPostSender.imgData) {
                 [[AppDelegate window] makeToast:nil
                                        duration:1.5
@@ -275,23 +449,25 @@ static NSString *kPostNameKey = @"kPostNameKey";
                                           image:nil];
                 self.postImageView.image = [UIImage imageWithData:self.displayPostSender.imgData];
             }
-            for (UIBarButtonItem *button in buttons) {
-                button.enabled = NO;
-            }
+            [self setInteractionEnabled:NO];
         }
-        // Since is display only, no need to go any further.
+        self.contextContainer.hidden = YES;
+        self.forumChipRow.hidden = YES;
+        self.reportTypeContainer.hidden = YES;
+        self.composerHintLabel.text = nil;
+        [self updateImageSlotAppearance];
+        self.postButton.enabled = NO;
+        self.didLayout = YES;
         return;
     }
-    //construct the title, content and targetURLString based on selected post mode
+
     NSString *title = @"回复";
     NSString *content = @"";
     NSString *targetURLString;
 
     if (postSender) {
-        // If the post sender is ready.
         targetURLString = postSender.targetURL.absoluteString;
         content = postSender.content;
-        // The title should respond to the post sender mode.
         switch (postSender.postMode) {
             case postSenderModeNew:
                 title = @"新内容";
@@ -301,12 +477,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
                 break;
             case postSenderModeUnknown:
             default:
-                // An unconfigured sender is not a fatal state: fall back to the
-                // generic title rather than raising, which used to crash the screen.
                 break;
         }
     } else {
-        // Construct a new post sender object.
         postSender = [czzPostSender new];
         postSender.forum = self.forum;
         switch (postMode) {
@@ -347,17 +520,205 @@ static NSString *kPostNameKey = @"kPostNameKey";
             }
             case postViewControllerModeUnknown:
             default:
-                // Nothing was selected to post to, so leave the sender unconfigured
-                // and let the screen load read only rather than raising.
                 title = @"新内容";
                 break;
         }
     }
     self.title = title;
-    if (content.length)
+    if (!postTextView.text.length && content.length) {
         postTextView.text = content;
-    // Already layout contents.
+    }
+    [self configureContextForMode];
+    [self configureComposerHintForMode];
+    [self updateImageSlotAppearance];
+    [self updateCharacterCount];
     self.didLayout = YES;
+}
+
+- (void)installAccessoryToolbar {
+    UIToolbar *toolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, 48)];
+    toolbar.autoresizingMask = toolbar.autoresizingMask | UIViewAutoresizingFlexibleHeight;
+    toolbar.barTintColor = [CIVPalette barBackground];
+    toolbar.tintColor = [CIVPalette ink];
+
+    UIBarButtonItem *(^flex)(void) = ^UIBarButtonItem *(void) {
+        return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+    };
+
+    CIVToolbarButton *emojiControl = [[CIVToolbarButton alloc] initWithTitle:@"表情" systemImageName:@"face.smiling" target:self action:@selector(pickEmojiAction:)];
+    CIVToolbarButton *imageControl = [[CIVToolbarButton alloc] initWithTitle:@"图片" systemImageName:@"photo" target:self action:@selector(pickImageAction:)];
+    CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
+    CIVToolbarButton *keyboardControl = [[CIVToolbarButton alloc] initWithTitle:@"收起" systemImageName:@"keyboard.chevron.compact.down" target:self action:@selector(keyboardAction:)];
+
+    UILabel *countLabel = [[UILabel alloc] init];
+    countLabel.font = [CIVTypography caption];
+    countLabel.adjustsFontForContentSizeCategory = YES;
+    countLabel.textColor = [CIVPalette tertiaryInk];
+    countLabel.textAlignment = NSTextAlignmentRight;
+    countLabel.text = @"0 / 500";
+    self.characterCountLabel = countLabel;
+
+    toolbar.items = @[
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:emojiControl],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:imageControl],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:draftControl],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:countLabel],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:keyboardControl]
+    ];
+    self.keyboardBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
+    self.postTextView.inputAccessoryView = toolbar;
+}
+
+- (void)setInteractionEnabled:(BOOL)enabled {
+    UIToolbar *toolbar = (UIToolbar *)self.postTextView.inputAccessoryView;
+    for (UIBarButtonItem *item in toolbar.items) {
+        item.enabled = enabled;
+        if ([item.customView isKindOfClass:[UIButton class]]) {
+            ((UIButton *)item.customView).enabled = enabled;
+        }
+        item.customView.alpha = enabled ? 1 : 0.4;
+    }
+    self.characterCountLabel.alpha = enabled ? 1 : 0.4;
+}
+
+- (void)configureContextForMode {
+    NSString *forumName = self.forum.name.length ? self.forum.name : @"未选择板块";
+    if (postMode == postViewControllerModeNew) {
+        self.contextContainer.hidden = YES;
+        self.forumChipRow.hidden = NO;
+        self.reportTypeContainer.hidden = YES;
+        for (UIView *view in self.forumChipRow.arrangedSubviews) {
+            [view removeFromSuperview];
+        }
+        CIVBadgeLabel *forumBadge = [CIVBadgeLabel softBadgeWithText:forumName];
+        [self.forumChipRow addArrangedSubview:forumBadge];
+        CIVBadgeLabel *draftBadge = [CIVBadgeLabel neutralBadgeWithText:settingCentre.userDefShouldShowDraft ? @"草稿自动保存" : @"草稿已关闭"];
+        [self.forumChipRow addArrangedSubview:draftBadge];
+        UIView *spacer = [[UIView alloc] init];
+        [self.forumChipRow addArrangedSubview:spacer];
+        return;
+    }
+    self.forumChipRow.hidden = YES;
+    if (postMode == postViewControllerModeReport) {
+        self.contextContainer.hidden = NO;
+        self.contextIconView.image = [CIVIcon imageWithSystemName:@"flag.fill" pointSize:18 weight:UIImageSymbolWeightMedium];
+        NSInteger reportedID = self.blacklistEntity.threadID;
+        self.contextTitleLabel.text = reportedID > 0 ? [NSString stringWithFormat:@"举报 No.%ld", (long)reportedID] : @"举报内容";
+        self.contextSubtitleLabel.text = forumName;
+        self.contextCloseButton.hidden = YES;
+        self.reportTypeContainer.hidden = NO;
+        if (self.postTextView.text.length) {
+            [self applySelectedReportTypeToText];
+        }
+        return;
+    }
+    if (postMode == postViewControllerModeReply) {
+        self.contextContainer.hidden = NO;
+        self.contextIconView.image = [CIVIcon imageWithSystemName:@"arrowshape.turn.up.left.fill" pointSize:18 weight:UIImageSymbolWeightMedium];
+        czzThread *target = self.replyToThread ?: self.parentThread;
+        NSString *targetUID = target.UID.length ? target.UID : @"匿名";
+        self.contextTitleLabel.text = target ? [NSString stringWithFormat:@"回复 No.%ld · %@", (long)target.ID, targetUID] : @"回复";
+        self.contextSubtitleLabel.text = forumName;
+        self.contextCloseButton.hidden = NO;
+        self.reportTypeContainer.hidden = YES;
+        return;
+    }
+    self.contextContainer.hidden = YES;
+    self.reportTypeContainer.hidden = YES;
+}
+
+- (void)configureComposerHintForMode {
+    switch (self.postMode) {
+        case postViewControllerModeReport:
+            self.composerHintLabel.text = @"举报会发送到值班室，请尽量写明具体问题。";
+            break;
+        case postViewControllerModeNew:
+            self.composerHintLabel.text = @"支持引用串号、插入 1 张图片与表情。";
+            break;
+        case postViewControllerModeReply:
+            self.composerHintLabel.text = self.replyToThread ? @"支持引用串号、插入图片与表情。" : @"支持引用串号、插入图片与表情。";
+            break;
+        default:
+            self.composerHintLabel.text = nil;
+            break;
+    }
+}
+
+- (void)updateImageSlotAppearance {
+    BOOL hasImage = self.postImageView.image != nil;
+    BOOL displayOnly = self.postMode == postViewControllerModeDisplayOnly;
+    self.imageSlotContainer.hidden = displayOnly && !hasImage;
+    self.previewWrapper.hidden = !hasImage;
+    self.removeImageButton.hidden = !hasImage || displayOnly;
+    self.addImageButton.hidden = hasImage || displayOnly;
+    self.imageTitleLabel.hidden = !hasImage;
+    if (displayOnly) {
+        self.imageTitleLabel.text = hasImage ? @"附件图片" : nil;
+        self.imageSubtitleLabel.hidden = YES;
+    } else if (hasImage) {
+        self.imageTitleLabel.text = @"已添加 1 张图片";
+        self.imageSubtitleLabel.text = @"仅支持 1 张；点按工具栏图片按钮可更换，点 × 可移除。";
+        self.imageSubtitleLabel.hidden = NO;
+    } else {
+        self.imageTitleLabel.text = nil;
+        self.imageSubtitleLabel.text = @"仅支持 1 张图片";
+        self.imageSubtitleLabel.hidden = NO;
+    }
+}
+
+- (void)updateCharacterCount {
+    self.characterCountLabel.text = [NSString stringWithFormat:@"%lu / 500", (unsigned long)self.postTextView.text.length];
+}
+
+- (void)clearReplyContext:(id)sender {
+    self.replyToThread = nil;
+    NSString *text = self.postTextView.text ?: @"";
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSString *> *kept = [NSMutableArray new];
+    for (NSString *line in lines) {
+        if (![line hasPrefix:@">>No."]) {
+            [kept addObject:line];
+        }
+    }
+    self.postTextView.text = [kept componentsJoinedByString:@"\n"];
+    self.contextContainer.hidden = YES;
+    self.composerHintLabel.text = @"已移除回复对象，可直接作为普通回复发送。";
+    [self updateCharacterCount];
+}
+
+- (void)reportTypeSelected:(CIVButton *)sender {
+    NSString *title = [sender titleForState:UIControlStateNormal];
+    if (!title.length) {
+        return;
+    }
+    self.selectedReportType = title;
+    for (CIVButton *button in self.reportTypeButtons) {
+        [button setPrimaryAppearance:button == sender];
+    }
+    [self applySelectedReportTypeToText];
+}
+
+- (void)applySelectedReportTypeToText {
+    if (!self.selectedReportType.length) {
+        return;
+    }
+    NSString *text = self.postTextView.text ?: @"";
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSString *> *kept = [NSMutableArray new];
+    for (NSString *line in lines) {
+        if (![line hasPrefix:@"举报类型："]) {
+            [kept addObject:line];
+        }
+    }
+    NSString *prefix = [NSString stringWithFormat:@"举报类型：%@", self.selectedReportType];
+    NSString *remainder = [kept componentsJoinedByString:@"\n"];
+    self.postTextView.text = remainder.length ? [NSString stringWithFormat:@"%@\n%@", prefix, remainder] : prefix;
+    [self updateCharacterCount];
 }
 
 #pragma mark - UI actions.
@@ -408,13 +769,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)pickImageAction:(id)sender {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
+    [self.postTextView resignFirstResponder];
     UIImagePickerController *mediaUI = [[UIImagePickerController alloc] init];
     mediaUI.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
     mediaUI.allowsEditing = NO;
     mediaUI.delegate = self;
-    // Reset image contents.
-    self.pickedImageFormat = nil;
-    self.pickedImageData = nil;
     [self presentViewController:mediaUI animated:YES completion:nil];
 }
 
@@ -422,7 +781,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [postTextView resignFirstResponder];
     self.emojiViewController = [czzEmojiCollectionViewController new];
     self.emojiViewController.delegate = self;
-    self.emojiViewController.modalPresentationStyle = UIModalPresentationPageSheet;
+    [CIVSheet configure:self.emojiViewController];
     [self presentViewController:self.emojiViewController animated:true completion:nil];
 }
 
@@ -455,12 +814,17 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)textViewDidChange:(UITextView *)textView {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
+    [self updateCharacterCount];
 }
 
 -(void)resetContent{
     postTextView.text = @"";
     self.pickedImageData = nil;
     self.pickedImageFormat = nil;
+    if (postSender) {
+        [postSender setImgData:nil format:nil];
+    }
+    [self updateImageSlotAppearance];
     [czzBannerNotificationUtil displayMessage:@"内容和图片已清空"
                                      position:BannerNotificationPositionTop];
 }
@@ -516,8 +880,18 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [postSender setImgData:_pickedImageData format:self.pickedImageFormat];
         postSender.watermark = NO;
     }
-    // Show content on screen.
-    self.postImageView.image = [UIImage imageWithData:pickedImageData];
+    self.postImageView.image = pickedImageData.length ? [UIImage imageWithData:pickedImageData] : nil;
+    [self updateImageSlotAppearance];
+}
+
+- (void)removeImageAction:(id)sender {
+    self.pickedImageFormat = nil;
+    self.pickedImageData = nil;
+    if (postSender) {
+        [postSender setImgData:nil format:nil];
+    }
+    self.postImageView.image = nil;
+    [self updateImageSlotAppearance];
 }
 
 #pragma mark - Getters
