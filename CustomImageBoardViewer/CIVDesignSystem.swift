@@ -559,6 +559,8 @@ final class CIVToolbarButton: UIButton {
 
 @objcMembers
 final class CIVPageButton: UIButton {
+    private var widthConstraint: NSLayoutConstraint?
+
     @objc(initWithTitle:)
     init(title: String) {
         super.init(frame: .zero)
@@ -572,15 +574,22 @@ final class CIVPageButton: UIButton {
         config.imagePadding = 4
         config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         config.title = title
+        config.titleLineBreakMode = .byClipping
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
             outgoing.font = CIVTypography.smallButton()
             return outgoing
         }
         configuration = config
+        titleLabel?.numberOfLines = 1
+        titleLabel?.lineBreakMode = .byClipping
         titleLabel?.adjustsFontForContentSizeCategory = true
         tintColor = CIVPalette.accentInk()
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        // Toolbar item wrappers on iOS 26 compress configuration buttons to the
+        // minimum width, wrapping the page count. Pin an explicit compact width
+        // so the pill always stays readable inside the toolbar.
+        updateWidthConstraint(for: title)
         accessibilityLabel = title
         accessibilityTraits = .button
     }
@@ -593,8 +602,22 @@ final class CIVPageButton: UIButton {
         var updated = configuration
         updated?.title = title
         configuration = updated
+        updateWidthConstraint(for: title)
         accessibilityLabel = title
         invalidateIntrinsicContentSize()
+    }
+
+    private func updateWidthConstraint(for title: String) {
+        let titleWidth = (title as NSString).size(withAttributes: [.font: CIVTypography.smallButton()]).width
+        let imageWidth: CGFloat = configuration?.image == nil ? 0 : 15
+        let width = max(64, ceil(titleWidth + imageWidth + 24 + 8))
+        if let widthConstraint {
+            widthConstraint.constant = width
+        } else {
+            let constraint = widthAnchor.constraint(equalToConstant: width)
+            constraint.isActive = true
+            widthConstraint = constraint
+        }
     }
 
     @objc func setPage(current: Int, total: Int) {

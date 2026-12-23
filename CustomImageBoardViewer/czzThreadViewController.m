@@ -9,6 +9,8 @@
 #import "czzThreadViewController.h"
 #import "UIViewController+ChildContainer.h"
 #import "czzThread.h"
+#import "czzForum.h"
+#import "czzForumManager.h"
 #import "czzBannerNotificationUtil.h"
 #import "SMXMLDocument.h"
 #import "czzImageCacheManager.h"
@@ -292,7 +294,7 @@ static CGFloat const kDownloadBottomInset = 12;
 }
 
 - (void)commonInit {
-  self.threadViewManager = [[czzThreadViewManager alloc] initWithParentThread:self.thread andForum:nil];
+  self.threadViewManager = [[czzThreadViewManager alloc] initWithParentThread:self.thread andForum:[self resolvedForum]];
   self.threadViewManager.delegate = self;
   // Run the one-time key migration whether or not recording is on, so old defaults
   // entries are converted rather than left behind forever.
@@ -385,7 +387,10 @@ static CGFloat const kDownloadBottomInset = 12;
     if (!self.navTitleLabel) {
         return;
     }
-    NSString *forumName = self.threadViewManager.forum.name.length ? self.threadViewManager.forum.name : @"串详情";
+    NSString *forumName = [self resolvedForum].name;
+    if (!forumName.length) {
+        forumName = @"串详情";
+    }
     self.navTitleLabel.text = forumName;
     self.title = forumName;
     if (self.threadViewManager.parentThread) {
@@ -395,6 +400,22 @@ static CGFloat const kDownloadBottomInset = 12;
     } else {
         self.navSubtitleLabel.text = @"";
     }
+}
+
+- (czzForum *)resolvedForum {
+    czzForum *forum = self.threadViewManager.forum;
+    if (forum.name.length) {
+        return forum;
+    }
+    czzThread *parentThread = self.threadViewManager.parentThread ?: self.thread;
+    if (parentThread.fid > 0) {
+        for (czzForum *candidate in [czzForumManager sharedManager].forums) {
+            if (candidate.forumID == parentThread.fid) {
+                return candidate;
+            }
+        }
+    }
+    return forum;
 }
 
 #pragma mark - Getters
