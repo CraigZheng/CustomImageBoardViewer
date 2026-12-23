@@ -24,6 +24,7 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
 @property (strong, nonatomic) UIImageView *imageView;
 @property (strong, nonatomic) UIView *selectionCircle;
 @property (strong, nonatomic) UIImageView *checkView;
+@property (assign, nonatomic) BOOL selectedState;
 - (void)configureWithImage:(UIImage *)image selected:(BOOL)selected;
 @end
 
@@ -81,13 +82,28 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
 - (void)configureWithImage:(UIImage *)image selected:(BOOL)selected {
     self.imageView.image = image ?: [UIImage imageNamed:@"icon.png"];
     self.checkView.hidden = !selected;
+    self.selectedState = selected;
+    [self applySelectionAppearance];
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = selected ? @"已选择的图片" : @"缓存图片";
+    self.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
+}
+
+- (void)applySelectionAppearance {
+    BOOL selected = self.selectedState;
     self.selectionCircle.backgroundColor = selected ? [CIVPalette accent] : [[CIVPalette surface] colorWithAlphaComponent:0.88];
     self.selectionCircle.layer.borderColor = (selected ? [CIVPalette accent] : [CIVPalette lineStrong]).CGColor;
     self.contentView.layer.borderColor = (selected ? [CIVPalette accent] : [CIVPalette line]).CGColor;
     self.contentView.layer.borderWidth = selected ? 1.5 : 0.75;
-    self.isAccessibilityElement = YES;
-    self.accessibilityLabel = selected ? @"已选择的图片" : @"缓存图片";
-    self.accessibilityTraits = selected ? (UIAccessibilityTraitButton | UIAccessibilityTraitSelected) : UIAccessibilityTraitButton;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([previousTraitCollection hasDifferentColorAppearanceComparedToTraitCollection:self.traitCollection]) {
+            [self applySelectionAppearance];
+        }
+    }
 }
 
 @end

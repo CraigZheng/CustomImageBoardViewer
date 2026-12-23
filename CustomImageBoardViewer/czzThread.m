@@ -157,12 +157,6 @@
         NSArray *segments = [renderedString.string componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
         for (NSString* segment in segments) {
             if ([segment hasPrefix:@">"]) {
-                // Make green text.
-                NSRange quotedRange = [renderedString.string rangeOfString:segment];
-                if (quotedRange.location != NSNotFound && quotedRange.length) {
-                    [renderedString addAttributes:@{NSForegroundColorAttributeName: [UIColor colorWithRed:121/255.0 green:152/255.0 blue:45/255.0 alpha:1]}
-                                            range:quotedRange];
-                }
                 // Find quoted numbers.
                 if ([segment hasPrefix:@">>"]) {
                     NSInteger refNumber  = segment.numericString.integerValue;

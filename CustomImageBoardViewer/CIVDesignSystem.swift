@@ -797,7 +797,7 @@ final class CIVEmptyStateView: UIView {
 
         if let actionTitle, !actionTitle.isEmpty {
             let button = CIVButton.primary(title: actionTitle, systemImageName: actionSymbol)
-            if let target, let action {
+            if let action {
                 button.addTarget(target, action: action, for: .touchUpInside)
             }
             stack.setCustomSpacing(18, after: messageLabel)

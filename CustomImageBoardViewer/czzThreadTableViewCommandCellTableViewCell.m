@@ -8,6 +8,7 @@
 
 #import "czzThreadTableViewCommandCellTableViewCell.h"
 #import "czzSettingsCentre.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface czzThreadTableViewCommandCellTableViewCell ()
 @end
@@ -32,7 +33,7 @@
 
 - (void)commonInit {
     self.selectionStyle = UITableViewCellSelectionStyleNone;
-    self.contentView.backgroundColor = [settingCentre viewBackgroundColour];
+    self.contentView.backgroundColor = [CIVPalette surface];
     NSLayoutConstraint *minHeight = [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:44];
     minHeight.priority = UILayoutPriorityDefaultHigh;
     minHeight.active = YES;

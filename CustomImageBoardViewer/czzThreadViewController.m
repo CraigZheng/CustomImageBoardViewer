@@ -142,7 +142,6 @@ static CGFloat const kDownloadBottomInset = 12;
   UISwitch *poSwitch = [[UISwitch alloc] init];
   [poSwitch addTarget:self action:@selector(togglePOOnlyModeAction:) forControlEvents:UIControlEventValueChanged];
   poSwitch.onTintColor = [CIVPalette accent];
-  poSwitch.transform = CGAffineTransformMakeScale(0.82, 0.82);
   poSwitch.accessibilityLabel = @"只看 PO";
   self.poOnlySwitch = poSwitch;
 
@@ -151,15 +150,13 @@ static CGFloat const kDownloadBottomInset = 12;
   poLabel.font = [CIVTypography secondaryEmphasis];
   poLabel.adjustsFontForContentSizeCategory = YES;
   poLabel.textColor = [CIVPalette ink];
-  [poLabel sizeToFit];
-  poLabel.frame = CGRectMake(0, 12, CGRectGetWidth(poLabel.frame), CGRectGetHeight(poLabel.frame));
 
-  poSwitch.frame = CGRectMake(CGRectGetMaxX(poLabel.frame) + 6, 7, CGRectGetWidth(poSwitch.frame), 26);
-  UIView *switchContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0,
-      CGRectGetMaxX(poSwitch.frame), 40)];
-  poSwitch.autoresizingMask = UIViewAutoresizingFlexibleRightMargin;
-  [switchContainer addSubview:poLabel];
-  [switchContainer addSubview:poSwitch];
+  UIStackView *switchContainer = [[UIStackView alloc] initWithArrangedSubviews:@[poLabel, poSwitch]];
+  switchContainer.axis = UILayoutConstraintAxisHorizontal;
+  switchContainer.alignment = UIStackViewAlignmentCenter;
+  switchContainer.spacing = 6;
+  switchContainer.translatesAutoresizingMaskIntoConstraints = NO;
+  [switchContainer.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
   switchContainer.accessibilityLabel = @"只看 PO";
   self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:switchContainer];
 

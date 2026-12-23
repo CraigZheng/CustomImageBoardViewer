@@ -308,7 +308,7 @@ estimatedHeightForRowAtIndexPath:indexPath];
         if ([[czzMarkerManager sharedInstance] isUIDBlocked:thread.UID]) {
             cell.shouldBlock = YES;
             cell.allowImage = NO;
-            cell.highlightColour = [UIColor lightGrayColor];
+            cell.highlightColour = [CIVPalette tertiaryInk];
         } else {
             cell.shouldBlock = NO;
             cell.allowImage = [settingCentre userDefShouldDisplayThumbnail];
@@ -594,47 +594,25 @@ estimatedHeightForRowAtIndexPath:indexPath];
     
     if (self.homeViewManager.forum == nil) {
         if (!self.homeTableView.backgroundView) {
-            UIView *emptyView = [[UIView alloc] initWithFrame:self.homeTableView.bounds];
-            emptyView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            
-            UIStackView *stackView = [[UIStackView alloc] init];
-            stackView.axis = UILayoutConstraintAxisVertical;
-            stackView.alignment = UIStackViewAlignmentCenter;
-            stackView.spacing = 8.0;
-            stackView.translatesAutoresizingMaskIntoConstraints = NO;
-            
-            UILabel *titleLabel = [[UILabel alloc] init];
-            titleLabel.text = @"没有内容";
-            titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightMedium];
-            if (@available(iOS 13.0, *)) {
-                titleLabel.textColor = [UIColor secondaryLabelColor];
-            } else {
-                titleLabel.textColor = [UIColor darkGrayColor];
-            }
-            titleLabel.textAlignment = NSTextAlignmentCenter;
-            
-            UILabel *descLabel = [[UILabel alloc] init];
-            descLabel.text = @"请先选择一个板块";
-            descLabel.font = [UIFont systemFontOfSize:14];
-            if (@available(iOS 13.0, *)) {
-                descLabel.textColor = [UIColor tertiaryLabelColor];
-            } else {
-                descLabel.textColor = [UIColor grayColor];
-            }
-            descLabel.textAlignment = NSTextAlignmentCenter;
-            
-            [stackView addArrangedSubview:titleLabel];
-            [stackView addArrangedSubview:descLabel];
-            [emptyView addSubview:stackView];
-            
+            UIView *container = [[UIView alloc] initWithFrame:self.homeTableView.bounds];
+            container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            // The action travels the responder chain to the host controller's
+            // sideButtonAction:, which opens the forum drawer.
+            CIVEmptyStateView *emptyView = [CIVEmptyStateView emptyStateWithSymbol:@"tray"
+                                                                             title:@"没有内容"
+                                                                           message:@"请先选择一个板块"
+                                                                       actionTitle:@"打开板块菜单"
+                                                                      actionSymbol:@"line.3.horizontal"
+                                                                            target:nil
+                                                                            action:@selector(sideButtonAction:)];
+            [container addSubview:emptyView];
             [NSLayoutConstraint activateConstraints:@[
-                [stackView.centerXAnchor constraintEqualToAnchor:emptyView.centerXAnchor],
-                [stackView.centerYAnchor constraintEqualToAnchor:emptyView.centerYAnchor],
-                [stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:emptyView.leadingAnchor constant:20],
-                [stackView.trailingAnchor constraintLessThanOrEqualToAnchor:emptyView.trailingAnchor constant:-20]
+                [emptyView.topAnchor constraintEqualToAnchor:container.topAnchor],
+                [emptyView.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+                [emptyView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+                [emptyView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor]
             ]];
-            
-            self.homeTableView.backgroundView = emptyView;
+            self.homeTableView.backgroundView = container;
         }
     } else {
         self.homeTableView.backgroundView = nil;
