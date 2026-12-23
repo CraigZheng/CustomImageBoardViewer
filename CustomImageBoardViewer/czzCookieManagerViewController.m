@@ -118,6 +118,9 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 @property NSArray *cookiesDataSource;
 @property (strong, nonatomic) UIView *headerView;
 @property (strong, nonatomic) UIView *footerView;
+@property (strong, nonatomic) UIView *archiveRow;
+@property (strong, nonatomic) NSLayoutConstraint *archiveRowHeightConstraint;
+@property (strong, nonatomic) UILabel *archiveCountLabel;
 @property (strong, nonatomic) UILabel *countLabel;
 @end
 
@@ -195,6 +198,88 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 118)];
     footer.backgroundColor = [CIVPalette canvas];
+
+    UIView *archiveRow = [[UIView alloc] init];
+    archiveRow.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveRow.backgroundColor = [CIVPalette surface];
+    archiveRow.layer.cornerRadius = 16;
+    archiveRow.layer.cornerCurve = kCACornerCurveContinuous;
+    archiveRow.layer.borderWidth = 0.75;
+    archiveRow.layer.borderColor = [CIVPalette line].CGColor;
+    archiveRow.clipsToBounds = YES;
+    archiveRow.hidden = YES;
+    [footer addSubview:archiveRow];
+    self.archiveRow = archiveRow;
+
+    UIView *archiveIconContainer = [[UIView alloc] init];
+    archiveIconContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveIconContainer.backgroundColor = [CIVPalette surface2];
+    archiveIconContainer.layer.cornerRadius = 10;
+    archiveIconContainer.layer.cornerCurve = kCACornerCurveContinuous;
+    [archiveRow addSubview:archiveIconContainer];
+    UIImageView *archiveIcon = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"archivebox" pointSize:17 weight:UIImageSymbolWeightMedium]];
+    archiveIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveIcon.tintColor = [CIVPalette secondaryInk];
+    archiveIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [archiveIconContainer addSubview:archiveIcon];
+
+    UILabel *archiveTitle = [[UILabel alloc] init];
+    archiveTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveTitle.font = [CIVTypography secondaryEmphasis];
+    archiveTitle.adjustsFontForContentSizeCategory = YES;
+    archiveTitle.textColor = [CIVPalette ink];
+    archiveTitle.text = @"保鲜区";
+    [archiveRow addSubview:archiveTitle];
+
+    UILabel *archiveCount = [[UILabel alloc] init];
+    archiveCount.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveCount.font = [CIVTypography caption];
+    archiveCount.adjustsFontForContentSizeCategory = YES;
+    archiveCount.textColor = [CIVPalette secondaryInk];
+    [archiveRow addSubview:archiveCount];
+    self.archiveCountLabel = archiveCount;
+
+    UIImageView *archiveChevron = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"chevron.right" pointSize:13 weight:UIImageSymbolWeightSemibold]];
+    archiveChevron.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveChevron.tintColor = [CIVPalette tertiaryInk];
+    archiveChevron.contentMode = UIViewContentModeScaleAspectFit;
+    [archiveRow addSubview:archiveChevron];
+
+    UIButton *archiveButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    archiveButton.translatesAutoresizingMaskIntoConstraints = NO;
+    archiveButton.accessibilityLabel = @"查看保鲜区";
+    [archiveButton addTarget:self action:@selector(showArchiveSegmentAction:) forControlEvents:UIControlEventTouchUpInside];
+    [archiveRow addSubview:archiveButton];
+
+    self.archiveRowHeightConstraint = [archiveRow.heightAnchor constraintEqualToConstant:0];
+    [NSLayoutConstraint activateConstraints:@[
+        [archiveRow.topAnchor constraintEqualToAnchor:footer.topAnchor],
+        [archiveRow.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [archiveRow.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        self.archiveRowHeightConstraint,
+
+        [archiveIconContainer.leadingAnchor constraintEqualToAnchor:archiveRow.leadingAnchor constant:12],
+        [archiveIconContainer.centerYAnchor constraintEqualToAnchor:archiveRow.centerYAnchor],
+        [archiveIconContainer.widthAnchor constraintEqualToConstant:38],
+        [archiveIconContainer.heightAnchor constraintEqualToConstant:38],
+        [archiveIcon.centerXAnchor constraintEqualToAnchor:archiveIconContainer.centerXAnchor],
+        [archiveIcon.centerYAnchor constraintEqualToAnchor:archiveIconContainer.centerYAnchor],
+        [archiveIcon.widthAnchor constraintEqualToConstant:20],
+        [archiveIcon.heightAnchor constraintEqualToConstant:20],
+
+        [archiveTitle.leadingAnchor constraintEqualToAnchor:archiveIconContainer.trailingAnchor constant:10],
+        [archiveTitle.topAnchor constraintEqualToAnchor:archiveRow.topAnchor constant:11],
+        [archiveCount.leadingAnchor constraintEqualToAnchor:archiveTitle.leadingAnchor],
+        [archiveCount.topAnchor constraintEqualToAnchor:archiveTitle.bottomAnchor constant:2],
+        [archiveChevron.trailingAnchor constraintEqualToAnchor:archiveRow.trailingAnchor constant:-14],
+        [archiveChevron.centerYAnchor constraintEqualToAnchor:archiveRow.centerYAnchor],
+        [archiveChevron.widthAnchor constraintEqualToConstant:12],
+        [archiveButton.topAnchor constraintEqualToAnchor:archiveRow.topAnchor],
+        [archiveButton.bottomAnchor constraintEqualToAnchor:archiveRow.bottomAnchor],
+        [archiveButton.leadingAnchor constraintEqualToAnchor:archiveRow.leadingAnchor],
+        [archiveButton.trailingAnchor constraintEqualToAnchor:archiveRow.trailingAnchor]
+    ]];
+
     CIVButton *scanButton = [CIVButton primaryButtonWithTitle:@"扫描 / 导入饼干" systemImageName:@"qrcode.viewfinder"];
     [scanButton addTarget:self action:@selector(addCookieAction:) forControlEvents:UIControlEventTouchUpInside];
     [footer addSubview:scanButton];
@@ -207,7 +292,7 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     footnote.text = @"没有饼干也可以只看帖；发帖前需要先导入。";
     [footer addSubview:footnote];
     [NSLayoutConstraint activateConstraints:@[
-        [scanButton.topAnchor constraintEqualToAnchor:footer.topAnchor constant:8],
+        [scanButton.topAnchor constraintEqualToAnchor:archiveRow.bottomAnchor constant:8],
         [scanButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
         [scanButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
         [footnote.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
@@ -283,6 +368,29 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     return self.cookieManagerSegmentControl.selectedSegmentIndex == 0 ? @"当前使用" : @"保鲜区";
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view forSection:(NSInteger)section {
+    if (![view isKindOfClass:[UITableViewHeaderFooterView class]]) {
+        return;
+    }
+    UITableViewHeaderFooterView *header = (UITableViewHeaderFooterView *)view;
+    UILabel *count = [header.contentView viewWithTag:0xC1A0];
+    if (!count) {
+        count = [[UILabel alloc] init];
+        count.tag = 0xC1A0;
+        count.translatesAutoresizingMaskIntoConstraints = NO;
+        count.font = [CIVTypography caption];
+        count.adjustsFontForContentSizeCategory = YES;
+        count.textColor = [CIVPalette secondaryInk];
+        [header.contentView addSubview:count];
+        [NSLayoutConstraint activateConstraints:@[
+            [count.trailingAnchor constraintEqualToAnchor:header.contentView.trailingAnchor constant:-20],
+            [count.centerYAnchor constraintEqualToAnchor:header.contentView.centerYAnchor]
+        ]];
+    }
+    count.text = [NSString stringWithFormat:@"%lu 个", (unsigned long)self.cookiesDataSource.count];
+    count.hidden = self.cookiesDataSource.count == 0;
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     CIVCookieInfoCell *cell = [tableView dequeueReusableCellWithIdentifier:kCookieInfoCellIdentifier forIndexPath:indexPath];
     NSHTTPCookie *cookie = self.cookiesDataSource[indexPath.row];
@@ -352,6 +460,11 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     [self refreshData];
 }
 
+- (void)showArchiveSegmentAction:(id)sender {
+    self.cookieManagerSegmentControl.selectedSegmentIndex = 1;
+    [self cookieManagerSegmentControlAction:self.cookieManagerSegmentControl];
+}
+
 - (IBAction)addCookieAction:(id)sender {
     QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
     [self.navigationController pushViewController:scanner animated:YES];
@@ -366,8 +479,14 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     } else {
         self.cookiesDataSource = [cookieManager archivedCookies];
     }
+    NSUInteger archivedCount = cookieManager.archivedCookies.count;
+    BOOL showArchiveRow = self.cookieManagerSegmentControl.selectedSegmentIndex == 0 && archivedCount > 0;
+    self.archiveRow.hidden = !showArchiveRow;
+    self.archiveRowHeightConstraint.constant = showArchiveRow ? 64 : 0;
+    self.archiveCountLabel.text = [NSString stringWithFormat:@"已归档 %lu 个旧饼干", (unsigned long)archivedCount];
     [self.cookieManagerTableView reloadData];
     [self updateEmptyState];
+    [self resizeFooterView:self.footerView];
 }
 
 - (void)updateEmptyState {
@@ -375,8 +494,8 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
         self.cookieManagerTableView.backgroundView = nil;
         if (self.cookieManagerTableView.tableFooterView != self.footerView) {
             self.cookieManagerTableView.tableFooterView = self.footerView;
-            [self resizeFooterView:self.footerView];
         }
+        [self resizeFooterView:self.footerView];
         return;
     }
     // The empty state carries its own primary CTA; hide the persistent footer
