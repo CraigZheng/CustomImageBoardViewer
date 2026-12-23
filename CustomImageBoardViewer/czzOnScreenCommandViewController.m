@@ -25,6 +25,7 @@
 static CGFloat const kQuickScrollWidth = 176;
 static CGFloat const kQuickScrollHeight = 48;
 static CGFloat const kQuickScrollInset = 10;
+static CGFloat const kQuickScrollToolbarSpacing = 16;
 
 - (void)loadView {
     UIView *rootView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kQuickScrollWidth, kQuickScrollHeight)];
@@ -136,21 +137,50 @@ static CGFloat const kQuickScrollInset = 10;
 }
 
 - (void)updateVerticalFrame {
-    CGRect bounds = (self.view.superview ?: AppDelegate.window).bounds;
+    UIView *container = self.view.superview ?: AppDelegate.window;
+    CGRect bounds = container.bounds;
     UIEdgeInsets insets = [self containerInsets];
     size = CGSizeMake(kQuickScrollWidth, kQuickScrollHeight);
     CGFloat x = (CGRectGetWidth(bounds) - size.width) / 2;
-    CGFloat y = CGRectGetHeight(bounds) - size.height - insets.bottom - kQuickScrollInset;
+    CGFloat y = [self bottomYForSize:size container:container bounds:bounds insets:insets];
     self.view.frame = CGRectMake(x, y, size.width, size.height);
 }
 
 - (void)updateHorizontalFrame {
-    CGRect bounds = (self.view.superview ?: AppDelegate.window).bounds;
+    UIView *container = self.view.superview ?: AppDelegate.window;
+    CGRect bounds = container.bounds;
     UIEdgeInsets insets = [self containerInsets];
     size = CGSizeMake(kQuickScrollWidth, kQuickScrollHeight);
     CGFloat x = CGRectGetWidth(bounds) - size.width - insets.right - kQuickScrollInset;
-    CGFloat y = CGRectGetHeight(bounds) - size.height - insets.bottom - kQuickScrollInset;
+    CGFloat y = [self bottomYForSize:size container:container bounds:bounds insets:insets];
     self.view.frame = CGRectMake(x, y, size.width, size.height);
+}
+
+- (CGFloat)bottomYForSize:(CGSize)size container:(UIView *)container bounds:(CGRect)bounds insets:(UIEdgeInsets)insets {
+    CGFloat y = CGRectGetHeight(bounds) - size.height - insets.bottom - kQuickScrollInset;
+    // The root navigation toolbar floats inside the safe area, so anchoring to
+    // the safe-area bottom leaves the capsule sitting on top of the tab labels.
+    UINavigationController *nav = [self hostNavigationController];
+    if (nav && !nav.toolbarHidden && nav.toolbar && !nav.toolbar.hidden) {
+        CGRect toolbarRect = [nav.toolbar convertRect:nav.toolbar.bounds toView:nil];
+        toolbarRect = [container convertRect:toolbarRect fromView:nil];
+        if (toolbarRect.size.height > 0) {
+            y = MIN(y, CGRectGetMinY(toolbarRect) - size.height - kQuickScrollToolbarSpacing);
+        }
+    }
+    return MAX(y, insets.top);
+}
+
+- (UINavigationController *)hostNavigationController {
+    UIWindow *window = self.view.window ?: AppDelegate.window;
+    UIViewController *controller = window.rootViewController;
+    while (controller.presentedViewController) {
+        controller = controller.presentedViewController;
+    }
+    if ([controller isKindOfClass:[UINavigationController class]]) {
+        return (UINavigationController *)controller;
+    }
+    return controller.navigationController;
 }
 
 #pragma mark - setter
