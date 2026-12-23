@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X岛 4.45 — New build vs. UI uplift mock (2026-12-23)</title>
+  <style>
+    :root {
+      --canvas: #f4f2ee;
+      --surface: #ffffff;
+      --surface-2: #faf8f5;
+      --ink: #17181a;
+      --ink-2: #5e636a;
+      --ink-3: #666b73;
+      --line: #e4e0d8;
+      --accent: #c93d18;
+      --accent-soft: #fce8e1;
+      --accent-ink: #b23717;
+      --success: #187a4c;
+      --success-soft: #e6f2eb;
+      --danger: #b93024;
+      --danger-soft: #fbe9e6;
+      --amber: #875a12;
+      --amber-soft: #fbf0da;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+        "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    header.site { padding: 44px 0 28px; border-bottom: 1px solid var(--line); }
+    .eyebrow { color: var(--accent-ink); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; margin: 8px 0 10px; }
+    .lede { color: var(--ink-2); max-width: 760px; margin: 0 0 16px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; }
+    .meta span {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+      padding: 4px 10px; font-size: 12px; color: var(--ink-2);
+    }
+    section { padding: 28px 0; }
+    h2 { font-size: 22px; letter-spacing: -.01em; margin: 0 0 12px; }
+    .grid-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .tile {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+    }
+    .tile h3 { margin: 0 0 4px; font-size: 14px; }
+    .tile p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .tile.good { background: var(--success-soft); border-color: transparent; }
+    .tile.good h3 { color: var(--success); }
+    .tile.issue { background: var(--danger-soft); border-color: transparent; }
+    .tile.issue h3 { color: var(--danger); }
+    .tile.warn { background: var(--amber-soft); border-color: transparent; }
+    .tile.warn h3 { color: var(--amber); }
+    ol.findings { margin: 0; padding-left: 22px; }
+    ol.findings li { margin-bottom: 8px; }
+    ol.findings strong { color: var(--ink); }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 16px; }
+    .filters button {
+      font: inherit; font-size: 13px; border-radius: 999px; padding: 5px 12px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer;
+    }
+    .filters button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .screen {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+      margin-bottom: 18px; overflow: hidden;
+    }
+    .screen-head {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+    }
+    .screen-head .num { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: 13px; font-weight: 600; }
+    .screen-head h3 { margin: 0; font-size: 16px; letter-spacing: -.005em; }
+    .screen-head .key { color: var(--ink-3); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .badge {
+      margin-left: auto; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 650; white-space: nowrap;
+    }
+    .badge.match { background: var(--success-soft); color: var(--success); }
+    .badge.issue { background: var(--danger-soft); color: var(--danger); }
+    .badge.state { background: var(--amber-soft); color: var(--amber); }
+    .badge.minor { background: var(--accent-soft); color: var(--accent-ink); }
+    .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 14px 16px 6px; }
+    .shots figure { margin: 0; }
+    .shots figcaption { font-size: 12px; font-weight: 650; color: var(--ink-2); margin-bottom: 5px; }
+    .shots img {
+      display: block; width: 100%; height: auto; border-radius: 14px;
+      border: 1px solid var(--line); background: #fff;
+    }
+    .notes { margin: 0; padding: 8px 16px 16px; color: var(--ink-2); font-size: 13px; }
+    .notes p { margin: 0 0 4px; }
+    .notes strong { color: var(--ink); }
+    .notes code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+    footer.site { padding: 18px 0 42px; color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--line); }
+    @media (max-width: 760px) {
+      .shots { grid-template-columns: 1fr; }
+      h1 { font-size: 27px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div class="eyebrow">X岛 4.45 · build review</div>
+      <h1>New build vs. UI uplift mock</h1>
+      <p class="lede">
+        Side-by-side review of 33 screens captured from the redesigned app build and the matching
+        HTML mockups rendered from <code>ui-uplift/mockups.js</code> at the same 402 × 874 @3× size.
+        Each pair is the mock on the left and the new build on the right.
+      </p>
+      <div class="meta">
+        <span>Branch <code>feature/ui-uplift-implementation</code> @ <code>d451a7cd</code></span>
+        <span>Debug build</span>
+        <span>iPhone 17 Pro simulator · iOS 26.4.1</span>
+        <span>402 × 874 pt @3× (1206 × 2622 px)</span>
+        <span>2026-12-23</span>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="wrap">
+      <h2>Summary</h2>
+      <div class="grid-summary">
+        <div class="tile good"><h3>24 screens align with the mock</h3><p>13 are clean matches; 11 carry only minor copy or layout deltas (live content, platform rendering, wording).</p></div>
+        <div class="tile issue"><h3>7 screens show defects</h3><p>Global nav tint, clipped text-field placeholders, clipped thread page counter, wrong thread title, quick-scroll overlap, extra thread FABs, composer polish.</p></div>
+        <div class="tile warn"><h3>2 states not verified as mocked</h3><p>Cookie manager captured its empty state (seeded cookie did not appear) and Settings tools shows 0 cookies; the empty state also duplicates its primary CTA.</p></div>
+        <div class="tile"><h3>Root causes found</h3><p><code>CIVStyle</code> lookup fails (blue nav tint everywhere) and <code>CIVTextField</code> insets <code>super</code>'s text rect so placeholders clip.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Key findings</h2>
+      <ol class="findings">
+        <li><strong>F1 · Global nav appearance never applies.</strong> <code>UINavigationController+Util.m:16</code> asks for <code>NSClassFromString(@"CIVStyle")</code>, but the Swift class is only registered module-qualified. Result: system-blue bar buttons and default nav styling on every screen (Home icons, composer 发送).</li>
+        <li><strong>F2 · <code>CIVTextField</code> placeholders clip to a sliver.</strong> <code>placeholderRect/textRect</code> inset <code>super</code>'s already-tight rect vertically by 10 pt. Visible in debug-settings search, composer name/email fields and the forums drawer search.</li>
+        <li><strong>F3 · Thread page counter clipped.</strong> The trailing <code>CIVPageButton</code> in the thread toolbar is cut by the right edge in every thread state (mock shows a readable <code>1 / 7</code> pill).</li>
+        <li><strong>F4 · Thread nav title falls back to <code>串详情</code>.</strong> The manager is created with <code>andForum:nil</code>, so <code>updateNavigationTitle</code> never finds “综合版1” when the thread is opened from Home.</li>
+        <li><strong>F5 · Quick-scroll capsule overlaps the tab bar.</strong> <code>czzOnScreenCommandViewController</code>'s bottom offset puts it inside the floating 收藏/跳页/发帖/设置 bar.</li>
+        <li><strong>F6 · Cookie manager empty state + duplicate CTA.</strong> Seeded cookie did not surface in “当前使用”; when empty, both the footer and empty-state “扫描 / 导入饼干” primaries render.</li>
+        <li><strong>F7 · Thread floating controls overlap content.</strong> The image-queue FAB and one-tap download button cover replies and the load-more footer (not in mock).</li>
+        <li><strong>F8 · Composer polish.</strong> Titles differ from mock copy (<code>新内容</code>/<code>回复:…</code>, no nav subtitle), the hint is partly hidden by the keyboard accessory bar, and the captured new-thread slot is the empty “添加图片” state (mock shows picked image).</li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Side-by-side screens</h2>
+      <div class="filters" id="filters"></div>
+      <div id="list"></div>
+    </div>
+  </section>
+
+  <footer class="site">
+    <div class="wrap">
+      Captures from a temporary in-app tour harness in a <code>/tmp</code> copy (not committed) driving the real
+      view controllers; live forum/thread data from nmbxd1.com; seeded markers, drafts, favourites/history and
+      cached images. Mock PNGs rendered from <code>ui-uplift/mockups.js</code> + <code>styles.css</code> + the
+      <code>index.html</code> SVG sprite with headless Chrome. Full notes in <code>REPORT.md</code>.
+    </div>
+  </footer>
+
+  <script>
+    const SCREENS = [
+      { id: "01", key: "launch-notice", title: "启动公告 · Launch notice", status: "match",
+        notes: ["Centered card over dimmed Home: brand tile, X岛公告 eyebrow, callout, opt-out row, 我知道了 primary and close button all match.", "State difference: opt-out switch is off in the capture (mock shows on); notice copy is a synthetic test payload."] },
+      { id: "02", key: "home", title: "首页 · Home / thread list", status: "minor",
+        notes: ["Large title + host subtitle, OP tint, Admin/PO treatment, tabular IDs/times, reply-count chip, labeled bottom bar and image-queue FAB all match.", "Top bar actions render system blue instead of ink (F1); mock also shows a search action where the app keeps the page pill."] },
+      { id: "03", key: "home-quick-scroll", title: "快速滑动浮层 · Quick-scroll", status: "issue",
+        notes: ["<strong>Issue (F5):</strong> the 顶部 / 底部 capsule sits on top of the 收藏/跳页/发帖/设置 tab bar, hiding labels. Mock keeps the capsule above the bar with clear separation."] },
+      { id: "04", key: "forums-menu", title: "板块菜单 · Forum drawer", status: "minor",
+        notes: ["Brand header, purpose line, search, 全部板块/收藏 segment, section labels, accent-soft active row with check and 46 pt rhythm match.", "Rows use per-forum glyphs instead of mock chevrons; footer omits 管理自定义板块 (unreachable in 4.45). Search placeholder is clipped (F2)."] },
+      { id: "05", key: "thread-detail", title: "串详情 · Thread detail", status: "issue",
+        notes: ["<strong>Issues:</strong> nav title shows fallback 串详情 instead of 综合版1 (F4); trailing page counter is clipped off-screen (F3); two extra orange FABs float over the content (F7).", "OP tint, PO pill, rounded image, meta row, 只看 PO toggle and labeled bottom toolbar otherwise match."] },
+      { id: "06", key: "thread-replies", title: "回复列表 · Thread replies", status: "issue",
+        notes: ["<strong>Issues:</strong> same title (F4), clipped page counter (F3) and floating FABs (F7).", "Reply rhythm, hairline dividers, tabular meta and accent-soft >>No. quote tokens with tabular numerals match the mock."] },
+      { id: "07", key: "thread-load-more", title: "加载更多 · Load-more footer", status: "issue",
+        notes: ["Footer matches: full-width secondary 加载下一页 · 第 1 / 40 页 with caption 已显示 19 / 746 条回复.", "Same thread-wide issues: title fallback, clipped page counter, FABs overlapping the footer area."] },
+      { id: "08", key: "mini-thread", title: "浮层预览 · Mini thread", status: "match",
+        notes: ["Grabber bottom sheet over the dimmed thread: ID/forum/reply-count header, close, 88 pt preview, excerpt + meta, primary 打开完整串 and secondary 分享 all match."] },
+      { id: "09", key: "photo-browser", title: "图片浏览 · Photo browser", status: "match",
+        notes: ["Black stage, centered 1 / 1, share, and dark caption card (forum · poster + text) match the mock."] },
+      { id: "10", key: "post-reply", title: "回复编辑 · Reply composer", status: "issue",
+        notes: ["<strong>Issues:</strong> 发送 renders system blue (F1); name/email placeholders are clipped by the field bug (F2).", "Context chip, prefilled >>No. quote, hint, character-count accessory bar and keyboard are present. Nav copy is 回复:… rather than 回复 #…, with no subtitle."] },
+      { id: "11", key: "emoji-picker", title: "表情选择 · Emoji picker", status: "match",
+        notes: ["Bottom sheet with grabber, readable 颜文字 / 表情 / 表情包 tabs, 54 pt 4-column cells with hairline borders match. Captured over the reply composer."] },
+      { id: "12", key: "draft-selector", title: "草稿选择 · Draft selector", status: "match",
+        notes: ["Two saved-draft cards with accent-soft selected state, timestamps, hint and destructive 清空全部草稿 match. Captured over the new-thread composer (same sheet is reachable from reply)."] },
+      { id: "13", key: "post-new", title: "发新串 · New thread composer", status: "issue",
+        notes: ["<strong>Issues:</strong> blue 发送 (F1), clipped field placeholders (F2), hint partly hidden behind the keyboard accessory bar (F8).", "Forum chip + draft chip, writing surface and single-image slot match the product rule; capture shows the empty 添加图片 tile, while the mock illustrates the picked-image preview state."] },
+      { id: "14", key: "post-report", title: "举报 · Report composer", status: "minor",
+        notes: ["Context card, 举报类型 chips with selected state, 补充说明 and prefilled URL / >>No. / 理由 match.", "发送 is blue (F1), nav has no forum/thread subtitle, and the app inserts a 举报类型：… line into the text."] },
+      { id: "15", key: "favourites", title: "收藏 · Favourites", status: "minor",
+        notes: ["收藏/历史 segment, count + 左滑移除 hint, 58 pt thumbnail rows, excerpt, footer and accent star match.", "Mock's bottom note about local-only storage is not rendered."] },
+      { id: "16", key: "history", title: "历史 · History", status: "minor",
+        notes: ["Two-level segmenting, section count, 52 pt thumbnails, excerpts, chevrons and ghost destructive 清空浏览记录 match.", "Visit time sits in the row footer instead of the top-right meta line; section label uses counts instead of 最近浏览."] },
+      { id: "17", key: "settings-top", title: "设置 · Reading & display", status: "minor",
+        notes: ["Inset grouped lists, accent switches, value rows and subtitles match across 阅读与显示 / 图片 / 草稿与记录.", "A DEBUG-only nav button appears in this Debug build (hidden in Release)."] },
+      { id: "18", key: "settings-tools", title: "设置 · Tools & about", status: "state",
+        notes: ["Tools list, live counts, 清空缓存 subtitle, 作者主页, About section and footer match.", "<strong>State:</strong> 饼干管理器 shows 0 个 because the seeded cookie did not appear (F6); image and marker counts reflect live state."] },
+      { id: "19", key: "text-size", title: "字体偏好 · Text size", status: "match",
+        notes: ["Bottom sheet with radio rows, live sample text at each size and a single 完成 primary matches the mock."] },
+      { id: "20", key: "theme-selector", title: "外观 · Theme selector", status: "match",
+        notes: ["Bottom sheet, three theme cards with preview tiles and check marks, and 完成 primary match."] },
+      { id: "21", key: "image-manager", title: "图片管理器 · Image cache", status: "match",
+        notes: ["Segmented 大图/缩图/全部 in the nav, trash action, summary line (count · size · 本机), 3-column rounded grid with selection rings and hint match.", "Mock's 管理 text action is replaced by long-press selection; captured tab is 大图."] },
+      { id: "23", key: "marker-manager", title: "标记管理器 · Marker manager", status: "minor",
+        notes: ["Callout, 待定/已标记/已屏蔽 sections with counts, colored 32 pt tiles, chevrons and 编辑 match.", "Subtitle copy says 已标记 · 未设置昵称 / 已标记 · 昵称：… instead of the mock's colour names (橙旗 / 蓝色)."] },
+      { id: "24", key: "marker-colour-picker", title: "标记颜色 · Marker colour picker", status: "match",
+        notes: ["Sheet header with UID, flag preview + nickname field, swatch grid with selected ring, 取消 / 保存标记 primary match.", "App adds an eighth grey swatch and an explicit 屏蔽该用户 row."] },
+      { id: "25", key: "cookie-manager", title: "饼干管理器 · Cookie manager", status: "state",
+        notes: ["<strong>Not matched:</strong> capture shows the empty state instead of the seeded 使用中 row + 保鲜区 row, and Settings shows 0 cookies (F6).", "Independent bug: the empty state renders the 扫描 / 导入饼干 primary twice (footer + empty state). Needs a manual import/verify pass."] },
+      { id: "26", key: "cookie-detail", title: "饼干详情 · Cookie detail", status: "match",
+        notes: ["Monospace value with reveal/copy, static 主岛 + 仅支持 badge, callout, 重置 / 启用并保存, and 分享与安全 rows match the mock."] },
+      { id: "27", key: "cookie-qr-share", title: "分享饼干 · Cookie QR share", status: "match",
+        notes: ["White QR card + readable value, instructions, primary 保存到相册, secondary 系统分享 and amber/red security warning match. QR is generated live."] },
+      { id: "28", key: "qr-scanner", title: "扫描饼干二维码 · QR scanner", status: "minor",
+        notes: ["Dark camera-first stage, accent viewfinder corners, instructions and 从系统图片库中选择 secondary match the intent.", "Simulator has no camera, so the capture shows the camera-unavailable state; the viewfinder sits a little higher than the mock and the scan line is not visible in the still."] },
+      { id: "29", key: "image-downloads", title: "图片下载 · Image downloads", status: "match",
+        notes: ["Sheet over dimmed Home with grabber, 全部暂停, neutral empty-state icon, explanation, 打开图片管理器 secondary and the cached-image footer all match."] },
+      { id: "30", key: "more-info", title: "更多信息 · More info / rules", status: "minor",
+        notes: ["Modal close/share, forum hero card, native selectable rules with accent underlined links and callout match.", "No 版规与说明 heading; live rules text is longer than the mock sample and the callout sits after the body."] },
+      { id: "32", key: "debug-settings", title: "DEBUG 设置 · Debug settings", status: "minor",
+        notes: ["Warning banner, filter field, monospace key/value list and footer match the debug intent.", "Search placeholder is clipped (F2); URL values are detected as system-blue links; list shows every configuration property instead of the mock's curated set."] },
+      { id: "33", key: "add-custom-forum", title: "自定义板块管理 · Custom forums", status: "match",
+        notes: ["Close/edit bar, empty state with icon, title, message and 添加自定义板块 primary match; the 4.45 unreachable note is rendered as a top callout."] },
+      { id: "34", key: "home-dark", title: "首页 · Home (dark)", status: "minor",
+        notes: ["Layered graphite surfaces, brighter accent 发帖, readable metadata and distinct OP/feed surfaces match the dark mock.", "Top icons still render system blue (F1)."] },
+      { id: "35", key: "thread-dark", title: "串详情 · Thread (dark)", status: "issue",
+        notes: ["Dark palette, OP tint, PO badges, image cards and quote tokens hold up well.", "Same thread issues as light: title fallback (F4), clipped page counter (F3), extra FABs (F7)."] }
+    ];
+
+    const FILTERS = [
+      { key: "all", label: "All" },
+      { key: "issue", label: "Issues" },
+      { key: "state", label: "State not verified" },
+      { key: "minor", label: "Minor deltas" },
+      { key: "match", label: "Matches" }
+    ];
+    const BADGES = {
+      match: ["match", "Matches mock"],
+      minor: ["minor", "Minor deltas"],
+      issue: ["issue", "Issues found"],
+      state: ["state", "State not verified"]
+    };
+
+    const filtersEl = document.getElementById("filters");
+    const listEl = document.getElementById("list");
+    let active = "all";
+
+    function render() {
+      listEl.innerHTML = SCREENS.filter((s) => active === "all" || s.status === active).map((s) => {
+        const [cls, label] = BADGES[s.status];
+        return `<article class="screen" id="${s.key}">
+          <div class="screen-head">
+            <span class="num">${s.id}</span>
+            <h3>${s.title}</h3>
+            <span class="key">${s.key}</span>
+            <span class="badge ${cls}">${label}</span>
+          </div>
+          <div class="shots">
+            <figure><figcaption>Mock</figcaption><img loading="lazy" src="mocks/${s.key}.png" alt="Mock — ${s.title}"></figure>
+            <figure><figcaption>New build</figcaption><img loading="lazy" src="screenshots/${s.key}.png" alt="New build — ${s.title}"></figure>
+          </div>
+          <div class="notes">${s.notes.map((n) => `<p>${n}</p>`).join("")}</div>
+        </article>`;
+      }).join("");
+    }
+
+    filtersEl.innerHTML = FILTERS.map((f) => {
+      const count = f.key === "all" ? SCREENS.length : SCREENS.filter((s) => s.status === f.key).length;
+      return `<button type="button" data-key="${f.key}" aria-pressed="${f.key === active}">${f.label} <span style="opacity:.6">${count}</span></button>`;
+    }).join("");
+    filtersEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      active = btn.dataset.key;
+      filtersEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === active)));
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>
