@@ -262,6 +262,13 @@ final class MarkerColourPickerViewController: UIViewController {
         saveButton?.accessibilityLabel = isBlocked ? "保存屏蔽" : "保存标记"
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            updateSelection()
+        }
+    }
+
     @objc private func colourTapped(_ sender: UIButton) {
         guard sender.tag < palette.count else { return }
         selectedColour = palette[sender.tag]

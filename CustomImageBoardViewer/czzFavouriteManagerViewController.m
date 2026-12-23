@@ -238,7 +238,7 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 8;
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 118)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 134)];
     header.backgroundColor = [CIVPalette canvas];
     [header addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
@@ -246,8 +246,8 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
         [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
         [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4],
-        [titles.heightAnchor constraintGreaterThanOrEqualToConstant:38],
-        [historyTypes.heightAnchor constraintGreaterThanOrEqualToConstant:34]
+        [titles.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [historyTypes.heightAnchor constraintGreaterThanOrEqualToConstant:44]
     ]];
     self.segmentedHeaderView = header;
     tableView.tableHeaderView = header;
@@ -272,9 +272,13 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
     [super viewDidLayoutSubviews];
     if (self.segmentedHeaderView && CGRectGetWidth(self.tableView.bounds) > 0) {
         CGFloat width = CGRectGetWidth(self.tableView.bounds);
-        if (CGRectGetWidth(self.segmentedHeaderView.frame) != width) {
-            CGRect frame = self.segmentedHeaderView.frame;
-            frame.size.width = width;
+        CGSize fittingSize = [self.segmentedHeaderView systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                                                 withHorizontalFittingPriority:UILayoutPriorityRequired
+                                                       verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+        CGFloat height = MAX(134, ceil(fittingSize.height));
+        CGRect frame = self.segmentedHeaderView.frame;
+        if (CGRectGetWidth(frame) != width || fabs(CGRectGetHeight(frame) - height) > 0.5) {
+            frame.size = CGSizeMake(width, height);
             self.segmentedHeaderView.frame = frame;
             self.tableView.tableHeaderView = self.segmentedHeaderView;
         }

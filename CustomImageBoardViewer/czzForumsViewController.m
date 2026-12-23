@@ -230,7 +230,7 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     [closeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:15 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
     closeButton.tintColor = [CIVPalette secondaryInk];
     closeButton.backgroundColor = [CIVPalette chip];
-    closeButton.layer.cornerRadius = 18;
+    closeButton.layer.cornerRadius = 22;
     closeButton.layer.cornerCurve = kCACornerCurveContinuous;
     closeButton.accessibilityLabel = @"关闭板块菜单";
     [closeButton addTarget:self action:@selector(closeMenuAction:) forControlEvents:UIControlEventTouchUpInside];
@@ -269,8 +269,8 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
         [brandSubtitle.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-8],
         [closeButton.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
         [closeButton.centerYAnchor constraintEqualToAnchor:brandTile.centerYAnchor],
-        [closeButton.widthAnchor constraintEqualToConstant:36],
-        [closeButton.heightAnchor constraintEqualToConstant:36],
+        [closeButton.widthAnchor constraintEqualToConstant:44],
+        [closeButton.heightAnchor constraintEqualToConstant:44],
         [searchField.topAnchor constraintEqualToAnchor:brandTile.bottomAnchor constant:14],
         [searchField.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
         [searchField.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
@@ -288,6 +288,7 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     UILabel *versionLabel = [[UILabel alloc] init];
     versionLabel.translatesAutoresizingMaskIntoConstraints = NO;
     versionLabel.font = [CIVTypography caption];
+    versionLabel.adjustsFontForContentSizeCategory = YES;
     versionLabel.textColor = [CIVPalette tertiaryInk];
     versionLabel.text = @"X岛 4.45 · 本机保存";
     [footer addSubview:versionLabel];
@@ -392,6 +393,7 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
         header = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:@"forum_section_header"];
         header.contentView.backgroundColor = [CIVPalette surface];
         header.textLabel.font = [CIVTypography caption];
+        header.textLabel.adjustsFontForContentSizeCategory = YES;
         header.textLabel.textColor = [CIVPalette secondaryInk];
     }
     header.textLabel.text = self.sectionTitles[section];

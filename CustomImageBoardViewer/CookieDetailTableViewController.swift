@@ -57,11 +57,11 @@ private final class CIVCookieValueCell: UITableViewCell {
             valueLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
             eyeButton.trailingAnchor.constraint(equalTo: copyButton.leadingAnchor, constant: -2),
             eyeButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            eyeButton.widthAnchor.constraint(equalToConstant: 40),
+            eyeButton.widthAnchor.constraint(equalToConstant: 44),
             eyeButton.heightAnchor.constraint(equalToConstant: 44),
             copyButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
             copyButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            copyButton.widthAnchor.constraint(equalToConstant: 40),
+            copyButton.widthAnchor.constraint(equalToConstant: 44),
             copyButton.heightAnchor.constraint(equalToConstant: 44)
         ])
     }

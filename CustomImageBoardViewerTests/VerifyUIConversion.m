@@ -101,7 +101,8 @@
 }
 
 - (void)testCookieDetailOmitsRetiredSpareIsland {
-    Class detailClass = NSClassFromString(@"CookieDetailTableViewController");
+    // Swift classes are registered under their module-qualified runtime name.
+    Class detailClass = NSClassFromString(@"CustomImageBoardViewer.CookieDetailTableViewController");
     XCTAssertNotNil(detailClass, @"cookie detail controller must exist");
     UITableViewController *controller = [(UITableViewController *)[detailClass alloc] initWithStyle:UITableViewStylePlain];
     [self layout:controller];

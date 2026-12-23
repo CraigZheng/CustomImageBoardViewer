@@ -48,4 +48,11 @@ class czzEmoticonCollectionViewCell: UICollectionViewCell {
             iconView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8)
         ])
     }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            contentView.layer.borderColor = CIVPalette.line().cgColor
+        }
+    }
 }

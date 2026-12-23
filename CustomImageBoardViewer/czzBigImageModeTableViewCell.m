@@ -78,6 +78,7 @@ static CGFloat const kBigImageDefaultHeight = 130;
     bigImageGifLabel.translatesAutoresizingMaskIntoConstraints = NO;
     bigImageGifLabel.text = @"GIF";
     bigImageGifLabel.font = [CIVTypography badge];
+    bigImageGifLabel.adjustsFontForContentSizeCategory = YES;
     bigImageGifLabel.textColor = [CIVPalette accentInk];
     bigImageGifLabel.backgroundColor = [CIVPalette surface];
     bigImageGifLabel.textAlignment = NSTextAlignmentCenter;

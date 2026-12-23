@@ -138,7 +138,7 @@
     _headerButtonContainerViewHeightConstraint = [_headerContainerView.heightAnchor constraintEqualToConstant:0];
     _headerButtonContainerViewHeightConstraint.active = YES;
 
-    NSLayoutConstraint *buttonHeight = [_headerButton.heightAnchor constraintEqualToConstant:36];
+    NSLayoutConstraint *buttonHeight = [_headerButton.heightAnchor constraintEqualToConstant:44];
     buttonHeight.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [_headerStackView.topAnchor constraintEqualToAnchor:self.topAnchor],
@@ -168,7 +168,7 @@
 - (UILabel *)createLabelWithColor:(UIColor *)color weight:(UIFontWeight)weight size:(CGFloat)size {
     UILabel *label = [[UILabel alloc] init];
     label.translatesAutoresizingMaskIntoConstraints = NO;
-    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.font = [CIVTypography scaledFontWithBaseSize:size weight:weight textStyle:UIFontTextStyleFootnote];
     label.adjustsFontForContentSizeCategory = YES;
     label.textColor = color;
     label.backgroundColor = [UIColor clearColor];

@@ -443,6 +443,13 @@ final class CIVButton: UIButton {
         applyStyle()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            applyStyle()
+        }
+    }
+
     override var isEnabled: Bool {
         didSet {
             alpha = isEnabled ? 1 : 0.45
@@ -571,8 +578,9 @@ final class CIVPageButton: UIButton {
             return outgoing
         }
         configuration = config
+        titleLabel?.adjustsFontForContentSizeCategory = true
         tintColor = CIVPalette.accentInk()
-        heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         accessibilityLabel = title
         accessibilityTraits = .button
     }
@@ -708,6 +716,13 @@ final class CIVCardView: UIView {
         layer.borderColor = CIVPalette.line().cgColor
         clipsToBounds = true
     }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            layer.borderColor = CIVPalette.line().cgColor
+        }
+    }
 }
 
 @objcMembers
@@ -840,7 +855,7 @@ final class CIVSheetHeaderView: UIView {
         closeButton.setImage(CIVIcon.image(systemName: "xmark", pointSize: 15, weight: .semibold), for: .normal)
         closeButton.tintColor = CIVPalette.secondaryInk()
         closeButton.backgroundColor = CIVPalette.chip()
-        closeButton.layer.cornerRadius = 18
+        closeButton.layer.cornerRadius = 22
         closeButton.layer.cornerCurve = .continuous
         closeButton.accessibilityLabel = "关闭"
         closeButton.accessibilityTraits = .button
@@ -857,8 +872,8 @@ final class CIVSheetHeaderView: UIView {
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: closeButton.leadingAnchor, constant: -12),
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             closeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            closeButton.widthAnchor.constraint(equalToConstant: 36),
-            closeButton.heightAnchor.constraint(equalToConstant: 36),
+            closeButton.widthAnchor.constraint(equalToConstant: 44),
+            closeButton.heightAnchor.constraint(equalToConstant: 44),
             heightAnchor.constraint(greaterThanOrEqualToConstant: 52)
         ])
     }
@@ -938,6 +953,15 @@ final class CIVTextField: UITextField {
             layer.borderWidth = 0.75
         }
         return resigned
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            let focused = isFirstResponder
+            layer.borderColor = (focused ? CIVPalette.accent() : CIVPalette.line()).cgColor
+            layer.borderWidth = focused ? 1.25 : 0.75
+        }
     }
 }
 

@@ -91,7 +91,7 @@ static NSInteger const emoticonSegmentedControlIndex = 2;
         [selector.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:10],
         [selector.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:16],
         [selector.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-16],
-        [selector.heightAnchor constraintGreaterThanOrEqualToConstant:36],
+        [selector.heightAnchor constraintGreaterThanOrEqualToConstant:44],
 
         [pack.topAnchor constraintEqualToAnchor:selector.bottomAnchor constant:8],
         [pack.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:16],
@@ -224,7 +224,7 @@ static NSInteger const emoticonSegmentedControlIndex = 2;
     }
     BOOL isEmoticonSelected = self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex;
     if (isEmoticonSelected) {
-        self.emoPackPickerHeightConstraint.constant = 36;
+        self.emoPackPickerHeightConstraint.constant = 44;
         self.emoPackPickerSegmentedControl.hidden = NO;
     } else {
         self.emoPackPickerHeightConstraint.constant = 0;

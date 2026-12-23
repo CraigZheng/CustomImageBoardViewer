@@ -52,7 +52,8 @@ static NSString * const kDownloadTileIdentifier = @"CIVDownloadTileCell";
 
         _progressLabel = [[UILabel alloc] init];
         _progressLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _progressLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
+        _progressLabel.font = [CIVTypography monoSmall];
+        _progressLabel.adjustsFontForContentSizeCategory = YES;
         _progressLabel.textColor = [UIColor whiteColor];
         _progressLabel.textAlignment = NSTextAlignmentCenter;
         _progressLabel.backgroundColor = [UIColor clearColor];
@@ -153,6 +154,7 @@ static NSString * const kDownloadTileIdentifier = @"CIVDownloadTileCell";
     [pauseButton setTitle:@"全部暂停" forState:UIControlStateNormal];
     [pauseButton setTitleColor:[CIVPalette accent] forState:UIControlStateNormal];
     pauseButton.titleLabel.font = [CIVTypography smallButton];
+    pauseButton.titleLabel.adjustsFontForContentSizeCategory = YES;
     pauseButton.accessibilityLabel = @"全部暂停";
     [pauseButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [pauseButton addTarget:self action:@selector(pauseAllAction:) forControlEvents:UIControlEventTouchUpInside];

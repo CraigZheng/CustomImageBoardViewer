@@ -117,6 +117,7 @@ static CGFloat const kImageMinimumWidth = 36;
     gifLabel.translatesAutoresizingMaskIntoConstraints = NO;
     gifLabel.text = @"GIF";
     gifLabel.font = [CIVTypography badge];
+    gifLabel.adjustsFontForContentSizeCategory = YES;
     gifLabel.textColor = [CIVPalette accentInk];
     gifLabel.backgroundColor = [CIVPalette surface];
     gifLabel.textAlignment = NSTextAlignmentCenter;

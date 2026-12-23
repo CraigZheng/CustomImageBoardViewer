@@ -80,7 +80,7 @@
     [closeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:15 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
     closeButton.tintColor = [CIVPalette secondaryInk];
     closeButton.backgroundColor = [CIVPalette chip];
-    closeButton.layer.cornerRadius = 18;
+    closeButton.layer.cornerRadius = 22;
     closeButton.layer.cornerCurve = kCACornerCurveContinuous;
     closeButton.accessibilityLabel = @"关闭预览";
     [closeButton addTarget:self action:@selector(dismissAction:) forControlEvents:UIControlEventTouchUpInside];
@@ -89,8 +89,8 @@
     headerRow.axis = UILayoutConstraintAxisHorizontal;
     headerRow.alignment = UIStackViewAlignmentCenter;
     headerRow.spacing = 12;
-    [closeButton.widthAnchor constraintEqualToConstant:36].active = YES;
-    [closeButton.heightAnchor constraintEqualToConstant:36].active = YES;
+    [closeButton.widthAnchor constraintEqualToConstant:44].active = YES;
+    [closeButton.heightAnchor constraintEqualToConstant:44].active = YES;
     [stack addArrangedSubview:headerRow];
 
     UIImageView *previewImageView = [[UIImageView alloc] init];

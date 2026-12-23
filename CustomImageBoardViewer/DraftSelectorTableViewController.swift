@@ -19,6 +19,7 @@ private final class DraftCardCell: UITableViewCell {
     private let contentLabel = UILabel()
     private let timeLabel = UILabel()
     private let chevronView = UIImageView()
+    private var isSelectedCard = false
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -101,6 +102,7 @@ private final class DraftCardCell: UITableViewCell {
     }
 
     func configure(text: String, time: String, selected: Bool) {
+        isSelectedCard = selected
         contentLabel.text = text
         timeLabel.text = time
         cardView.backgroundColor = selected ? CIVPalette.accentSoft() : CIVPalette.surface()
@@ -109,6 +111,13 @@ private final class DraftCardCell: UITableViewCell {
         contentLabel.textColor = selected ? CIVPalette.accentInk() : CIVPalette.ink()
         accessibilityLabel = "\(text)，\(time)"
         accessibilityTraits = .button
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            cardView.layer.borderColor = (isSelectedCard ? CIVPalette.accent() : CIVPalette.line()).cgColor
+        }
     }
 }
 
@@ -186,6 +195,7 @@ final class DraftSelectorTableViewController: UITableViewController {
         doneButton.translatesAutoresizingMaskIntoConstraints = false
         doneButton.setTitle("完成", for: .normal)
         doneButton.titleLabel?.font = CIVTypography.button()
+        doneButton.titleLabel?.adjustsFontForContentSizeCategory = true
         doneButton.setTitleColor(CIVPalette.accent(), for: .normal)
         doneButton.accessibilityLabel = "完成"
         doneButton.addTarget(self, action: #selector(doneAction), for: .touchUpInside)

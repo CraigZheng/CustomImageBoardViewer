@@ -220,6 +220,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     for (NSString *reportTitle in titles) {
         CIVButton *chip = [CIVButton secondaryButtonWithTitle:reportTitle systemImageName:nil];
         chip.titleLabel.font = [CIVTypography smallButton];
+        chip.titleLabel.adjustsFontForContentSizeCategory = YES;
         chip.contentEdgeInsets = UIEdgeInsetsMake(8, 6, 8, 6);
         [chip addTarget:self action:@selector(reportTypeSelected:) forControlEvents:UIControlEventTouchUpInside];
         [self.reportTypeButtons addObject:chip];
@@ -284,11 +285,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
     UIButton *removeImageButton = [UIButton buttonWithType:UIButtonTypeSystem];
     removeImageButton.translatesAutoresizingMaskIntoConstraints = NO;
-    removeImageButton.backgroundColor = [CIVPalette ink];
-    removeImageButton.tintColor = [CIVPalette surface];
-    removeImageButton.layer.cornerRadius = 11;
-    removeImageButton.layer.cornerCurve = kCACornerCurveContinuous;
-    [removeImageButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:10 weight:UIImageSymbolWeightBold] forState:UIControlStateNormal];
+    removeImageButton.backgroundColor = [UIColor clearColor];
+    removeImageButton.tintColor = [CIVPalette ink];
+    [removeImageButton setImage:[CIVIcon imageWithSystemName:@"xmark.circle.fill" pointSize:22 weight:UIImageSymbolWeightMedium] forState:UIControlStateNormal];
     removeImageButton.accessibilityLabel = @"移除图片";
     [removeImageButton addTarget:self action:@selector(removeImageAction:) forControlEvents:UIControlEventTouchUpInside];
     [previewWrapper addSubview:removeImageButton];
@@ -301,10 +300,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [previewImageView.bottomAnchor constraintEqualToAnchor:previewWrapper.bottomAnchor],
         [previewImageView.leadingAnchor constraintEqualToAnchor:previewWrapper.leadingAnchor],
         [previewImageView.trailingAnchor constraintEqualToAnchor:previewWrapper.trailingAnchor],
-        [removeImageButton.topAnchor constraintEqualToAnchor:previewWrapper.topAnchor constant:-6],
-        [removeImageButton.trailingAnchor constraintEqualToAnchor:previewWrapper.trailingAnchor constant:6],
-        [removeImageButton.widthAnchor constraintEqualToConstant:22],
-        [removeImageButton.heightAnchor constraintEqualToConstant:22]
+        [removeImageButton.topAnchor constraintEqualToAnchor:previewWrapper.topAnchor constant:-10],
+        [removeImageButton.trailingAnchor constraintEqualToAnchor:previewWrapper.trailingAnchor constant:10],
+        [removeImageButton.widthAnchor constraintEqualToConstant:44],
+        [removeImageButton.heightAnchor constraintEqualToConstant:44]
     ]];
 
     UIStackView *imageTextStack = [[UIStackView alloc] init];
@@ -432,6 +431,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.view.backgroundColor = [CIVPalette canvas];
     postTextView.backgroundColor = [UIColor clearColor];
     postTextView.font = [CIVTypography body];
+    postTextView.adjustsFontForContentSizeCategory = YES;
     postTextView.textColor = [CIVPalette ink];
     postTextView.text = self.prefilledString;
 

@@ -49,19 +49,20 @@
     UIImage *cancelButtonImage = [[CIVIcon imageWithSystemName:@"xmark" fallbackAsset:@"delete.png"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     [self.cancelButton setImage:cancelButtonImage forState:UIControlStateNormal];
     self.cancelButton.tintColor = [CIVPalette canvas];
+    self.cancelButton.accessibilityLabel = @"关闭提示";
     [self.cancelButton addTarget:self action:@selector(cancelButtonAction:) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:self.cancelButton];
     
     [NSLayoutConstraint activateConstraints:@[
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:40],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-40],
+        [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:56],
+        [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-56],
         [self.titleLabel.topAnchor constraintEqualToAnchor:self.topAnchor],
         [self.titleLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         
         [self.cancelButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-13],
         [self.cancelButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        [self.cancelButton.widthAnchor constraintEqualToConstant:40],
-        [self.cancelButton.heightAnchor constraintEqualToConstant:40]
+        [self.cancelButton.widthAnchor constraintEqualToConstant:44],
+        [self.cancelButton.heightAnchor constraintEqualToConstant:44]
     ]];
     
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBannerViewAction:)];
@@ -77,18 +78,18 @@
 - (CGSize)intrinsicContentSize {
     CGSize intrinsicContentSize = [super intrinsicContentSize];
     if (self.title.length) {
-        CGRect titleRect = [self.title boundingRectWithSize:CGSizeMake(CGRectGetWidth(self.bounds) - 80, MAXFLOAT)
+        CGRect titleRect = [self.title boundingRectWithSize:CGSizeMake(CGRectGetWidth(self.bounds) - 112, MAXFLOAT)
                                                     options:NSStringDrawingUsesFontLeading | NSStringDrawingUsesLineFragmentOrigin
                                                  attributes:@{NSFontAttributeName: self.titleLabel.font}
                                                     context:nil];
         intrinsicContentSize.height = CGRectGetHeight(titleRect);
         if (intrinsicContentSize.height >= 120) {
             intrinsicContentSize.height = 120;
-        } else if (intrinsicContentSize.height <= 40) {
-            intrinsicContentSize.height = 40;
+        } else if (intrinsicContentSize.height <= 44) {
+            intrinsicContentSize.height = 44;
         }
     } else {
-        intrinsicContentSize.height = 40;
+        intrinsicContentSize.height = 44;
     }
     return intrinsicContentSize;
 }

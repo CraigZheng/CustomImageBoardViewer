@@ -161,6 +161,7 @@ final class QRCodeScannerViewController: UIViewController {
         settingsButton.setTitle("前往系统设置", for: .normal)
         settingsButton.setTitleColor(UIColor(red: 1.0, green: 0.42, blue: 0.27, alpha: 1), for: .normal)
         settingsButton.titleLabel?.font = CIVTypography.smallButton()
+        settingsButton.titleLabel?.adjustsFontForContentSizeCategory = true
         settingsButton.accessibilityLabel = "前往系统设置开启相机权限"
         settingsButton.isHidden = true
         settingsButton.addTarget(self, action: #selector(openSettingsAction), for: .touchUpInside)

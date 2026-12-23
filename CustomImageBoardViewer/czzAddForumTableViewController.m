@@ -135,6 +135,7 @@ static NSString * const kCustomForumCellIdentifier = @"custom_forum_cell";
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kCustomForumCellIdentifier forIndexPath:indexPath];
     cell.backgroundColor = [CIVPalette surface];
     cell.textLabel.font = [CIVTypography body];
+    cell.textLabel.adjustsFontForContentSizeCategory = YES;
     cell.textLabel.textColor = [CIVPalette ink];
     cell.accessoryType = UITableViewCellAccessoryNone;
     czzForum *forum = [czzForumManager sharedManager].customForums[indexPath.row];

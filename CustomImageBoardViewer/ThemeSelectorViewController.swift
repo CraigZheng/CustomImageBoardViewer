@@ -124,6 +124,14 @@ private final class ThemeOptionControl: UIControl {
         isSelected = selected
         accessibilityValue = selected ? "\(subtitleLabel.text ?? "")，已选中" : subtitleLabel.text
     }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 13.0, *), previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+            previewView.layer.borderColor = CIVPalette.line().cgColor
+            setSelectedAppearance(isSelected)
+        }
+    }
 }
 
 final class ThemeSelectorViewController: UIViewController {
