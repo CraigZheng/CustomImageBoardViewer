@@ -140,6 +140,15 @@
   // Cookies can also arrive for a host whose URL differs from the two island
   // defaults (for example https vs http, or a saved custom host). Fall back to
   // the shared cookie store so imported cookies are not counted as missing.
+  if (!inUseCookie && settingCentre.activeHost.length) {
+    NSURL *activeURL = [NSURL URLWithString:settingCentre.activeHost];
+    for (NSHTTPCookie *cookie in [self.cookieStorage cookiesForURL:activeURL]) {
+      if ([cookie.name.lowercaseString isEqualToString:cookieName.lowercaseString]) {
+        inUseCookie = cookie;
+        break;
+      }
+    }
+  }
   if (!inUseCookie) {
     for (NSHTTPCookie *cookie in [self.cookieStorage cookies]) {
       if ([cookie.name.lowercaseString isEqualToString:cookieName.lowercaseString]) {

@@ -127,6 +127,13 @@ final class CIVTypography: NSObject {
         scaled(baseSize: 13, weight: .semibold, textStyle: .footnote)
     }
 
+    /// Segmented controls lay out fixed-width segments, so cap their Dynamic Type
+    /// growth to keep labels readable without clipping inside compact widths.
+    @objc static func segmentedControlFont() -> UIFont {
+        let base = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        return UIFontMetrics(forTextStyle: .footnote).scaledFont(for: base, maximumPointSize: 20)
+    }
+
     @objc static func mono() -> UIFont {
         scaledMono(baseSize: 13)
     }
@@ -630,6 +637,26 @@ final class CIVPageButton: UIButton {
         }
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            refreshForContentSizeCategory()
+        }
+    }
+
+    private func refreshForContentSizeCategory() {
+        guard var updated = configuration else { return }
+        let title = updated.title ?? titleLabel?.text ?? ""
+        updated.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = CIVTypography.smallButton()
+            return outgoing
+        }
+        configuration = updated
+        updateWidthConstraint(for: title)
+        invalidateIntrinsicContentSize()
+    }
+
     @objc func setPage(current: Int, total: Int) {
         let title = total > 1 ? "\(current) / \(total)" : "\(current)"
         setTitleText(title)
@@ -1062,11 +1089,11 @@ final class CIVStyle: NSObject {
         control.backgroundColor = CIVPalette.chip()
         control.setTitleTextAttributes([
             .foregroundColor: CIVPalette.secondaryInk(),
-            .font: CIVTypography.smallButton()
+            .font: CIVTypography.segmentedControlFont()
         ], for: .normal)
         control.setTitleTextAttributes([
             .foregroundColor: CIVPalette.ink(),
-            .font: CIVTypography.smallButton()
+            .font: CIVTypography.segmentedControlFont()
         ], for: .selected)
     }
 

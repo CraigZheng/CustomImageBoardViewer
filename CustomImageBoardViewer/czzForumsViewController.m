@@ -28,7 +28,7 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 @interface CIVForumDrawerCell : UITableViewCell
 @property (strong, nonatomic) UIView *pillView;
 @property (strong, nonatomic) UILabel *titleLabel;
-@property (strong, nonatomic) UIImageView *iconView;
+@property (strong, nonatomic) UIImageView *chevronView;
 @property (strong, nonatomic) UIImageView *checkView;
 - (void)configureWithTitle:(NSString *)title
                      symbol:(NSString *)symbol
@@ -51,17 +51,19 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
         _pillView.layer.cornerCurve = kCACornerCurveContinuous;
         [self.contentView addSubview:_pillView];
 
-        _iconView = [[UIImageView alloc] init];
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
-        _iconView.contentMode = UIViewContentModeScaleAspectFit;
-        [_pillView addSubview:_iconView];
-
         _titleLabel = [[UILabel alloc] init];
         _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
         _titleLabel.font = [CIVTypography body];
         _titleLabel.adjustsFontForContentSizeCategory = YES;
         _titleLabel.numberOfLines = 1;
         [_pillView addSubview:_titleLabel];
+
+        _chevronView = [[UIImageView alloc] init];
+        _chevronView.translatesAutoresizingMaskIntoConstraints = NO;
+        _chevronView.image = [CIVIcon imageWithSystemName:@"chevron.right" pointSize:12 weight:UIImageSymbolWeightSemibold];
+        _chevronView.tintColor = [CIVPalette tertiaryInk];
+        _chevronView.contentMode = UIViewContentModeScaleAspectFit;
+        [_pillView addSubview:_chevronView];
 
         _checkView = [[UIImageView alloc] init];
         _checkView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -74,18 +76,20 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
             [_pillView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-2],
             [_pillView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:8],
             [_pillView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
-            [_iconView.leadingAnchor constraintEqualToAnchor:_pillView.leadingAnchor constant:12],
-            [_iconView.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
-            [_iconView.widthAnchor constraintEqualToConstant:18],
-            [_iconView.heightAnchor constraintEqualToConstant:18],
-            [_titleLabel.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:10],
-            [_titleLabel.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
-            [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_checkView.leadingAnchor constant:-8],
+            [_titleLabel.leadingAnchor constraintEqualToAnchor:_pillView.leadingAnchor constant:12],
+            [_titleLabel.topAnchor constraintEqualToAnchor:_pillView.topAnchor constant:10],
+            [_titleLabel.bottomAnchor constraintEqualToAnchor:_pillView.bottomAnchor constant:-10],
+            [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_chevronView.leadingAnchor constant:-8],
+            [_chevronView.trailingAnchor constraintEqualToAnchor:_pillView.trailingAnchor constant:-12],
+            [_chevronView.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
+            [_chevronView.widthAnchor constraintEqualToConstant:10],
+            [_chevronView.heightAnchor constraintEqualToConstant:16],
             [_checkView.trailingAnchor constraintEqualToAnchor:_pillView.trailingAnchor constant:-12],
             [_checkView.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
             [_checkView.widthAnchor constraintEqualToConstant:18],
             [_checkView.heightAnchor constraintEqualToConstant:18]
         ]];
+        [self.contentView.heightAnchor constraintGreaterThanOrEqualToConstant:46].active = YES;
     }
     return self;
 }
@@ -94,18 +98,19 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
                     symbol:(NSString *)symbol
                   selected:(BOOL)selected
                  favourite:(BOOL)favourite {
+    (void)symbol;
     self.titleLabel.text = title;
-    self.iconView.image = [CIVIcon imageWithSystemName:symbol pointSize:15 weight:UIImageSymbolWeightMedium];
     if (selected) {
         self.pillView.backgroundColor = [CIVPalette accentSoft];
         self.titleLabel.textColor = [CIVPalette accentInk];
-        self.iconView.tintColor = [CIVPalette accentInk];
         self.checkView.hidden = NO;
+        self.chevronView.hidden = YES;
     } else {
         self.pillView.backgroundColor = [UIColor clearColor];
         self.titleLabel.textColor = [CIVPalette ink];
-        self.iconView.tintColor = favourite ? [CIVPalette accentInk] : [CIVPalette tertiaryInk];
         self.checkView.hidden = YES;
+        self.chevronView.hidden = NO;
+        self.chevronView.tintColor = favourite ? [CIVPalette accentInk] : [CIVPalette tertiaryInk];
     }
     self.accessibilityLabel = selected ? [NSString stringWithFormat:@"%@，已选中", title] : title;
     self.accessibilityTraits = UIAccessibilityTraitButton;
@@ -146,9 +151,11 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 
 - (void)loadView {
     [super loadView];
+    self.view.backgroundColor = [CIVPalette surface];
     self.tableView.backgroundColor = [CIVPalette surface];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.rowHeight = 46;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 46;
     self.tableView.sectionHeaderHeight = 34;
     self.tableView.sectionFooterHeight = 0;
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;

@@ -109,6 +109,30 @@ private final class MarkerRowCell: UITableViewCell {
         accessibilityLabel = "\(uid)，\(subtitle)"
         accessibilityTraits = .button
     }
+
+    /// Human-readable flag colour name for the marker list subtitle, matching
+    /// the mock copy (`橙旗 · 未设置昵称`, `蓝旗 · 昵称：…`).
+    static func flagName(for color: UIColor?) -> String {
+        guard let color else { return "已标记" }
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
+            return "已标记"
+        }
+        if brightness < 0.22 { return "黑旗" }
+        if saturation < 0.18 { return "灰旗" }
+        switch hue {
+        case ..<0.025: return "红旗"
+        case 0.025..<0.09: return "橙旗"
+        case 0.09..<0.20: return "黄旗"
+        case 0.20..<0.48: return "绿旗"
+        case 0.48..<0.70: return "蓝旗"
+        case 0.70..<0.88: return "紫旗"
+        default: return "红旗"
+        }
+    }
 }
 
 class AddMarkerViewController: UITableViewController {
@@ -269,7 +293,8 @@ extension AddMarkerViewController {
             let uid = manager.highlightedUIDs[indexPath.row] as? String ?? ""
             let colour = manager.highlightColour(forUID: uid)
             let nickname = manager.nickname(forUID: uid) ?? ""
-            let subtitle = nickname.isEmpty ? "已标记 · 未设置昵称" : "已标记 · 昵称：\(nickname)"
+            let flag = MarkerRowCell.flagName(for: colour)
+            let subtitle = nickname.isEmpty ? "\(flag) · 未设置昵称" : "\(flag) · 昵称：\(nickname)"
             cell.configure(uid: uid, subtitle: subtitle, color: colour, iconName: "flag.fill", isBlocked: false)
         case .blocked:
             let uid = manager.blockedUIDs[indexPath.row] as? String ?? ""

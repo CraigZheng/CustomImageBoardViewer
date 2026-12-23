@@ -123,12 +123,14 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
         _titleLabel.font = [CIVTypography secondaryEmphasis];
         _titleLabel.adjustsFontForContentSizeCategory = YES;
         _titleLabel.textColor = [CIVPalette ink];
+        _titleLabel.numberOfLines = 1;
         [self addSubview:_titleLabel];
         _detailLabel = [[UILabel alloc] init];
         _detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
         _detailLabel.font = [CIVTypography caption];
         _detailLabel.adjustsFontForContentSizeCategory = YES;
         _detailLabel.textColor = [CIVPalette secondaryInk];
+        _detailLabel.numberOfLines = 0;
         [self addSubview:_detailLabel];
         [NSLayoutConstraint activateConstraints:@[
             [_titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16],
@@ -136,10 +138,27 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
             [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-16],
             [_detailLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
             [_detailLabel.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:2],
-            [_detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-16]
+            [_detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-16],
+            [_detailLabel.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-8]
         ]];
     }
     return self;
+}
+
++ (CGFloat)heightForTitle:(NSString *)title detail:(NSString *)detail width:(CGFloat)width {
+    CGFloat available = MAX(1, width - 32);
+    CGFloat height = 8;
+    if (title.length) {
+        height += ceil([title boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
+                                           options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+                                        attributes:@{NSFontAttributeName: [CIVTypography secondaryEmphasis]}
+                                           context:nil].size.height) + 2;
+    }
+    height += ceil([(detail ?: @"") boundingRectWithSize:CGSizeMake(available, CGFLOAT_MAX)
+                                                 options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
+                                              attributes:@{NSFontAttributeName: [CIVTypography caption]}
+                                                 context:nil].size.height);
+    return height + 8;
 }
 
 @end
@@ -301,7 +320,12 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
     if (width <= 0) {
         width = CGRectGetWidth(self.view.bounds) ?: 393;
     }
-    return CGSizeMake(width, 62);
+    NSString *title = imageCategory == FULL_SIZE_IMAGE ? @"大图缓存" : (imageCategory == THUMBNAIL ? @"缩图缓存" : @"全部缓存");
+    NSString *sizeText = imageCategory == FULL_SIZE_IMAGE ? [[czzImageCacheManager sharedInstance] totalSizeForFullSizeImages]
+        : [[czzImageCacheManager sharedInstance] totalSizeForThumbnails];
+    NSString *detail = [NSString stringWithFormat:@"%lu 张图片 · %@ · 本机", (unsigned long)Images.count, sizeText];
+    CGFloat height = [CIVImageCacheHeaderView heightForTitle:title detail:detail width:width];
+    return CGSizeMake(width, MAX(62, height));
 }
 
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout referenceSizeForFooterInSection:(NSInteger)section {
@@ -312,7 +336,9 @@ static NSString * const kImageHeaderIdentifier = @"CIVImageCacheHeaderView";
     if (width <= 0) {
         width = CGRectGetWidth(self.view.bounds) ?: 393;
     }
-    return CGSizeMake(width, 54);
+    NSString *detail = @"点按查看大图，长按选择图片。清空缩图后再次浏览会自动重新下载。";
+    CGFloat height = [CIVImageCacheHeaderView heightForTitle:nil detail:detail width:width];
+    return CGSizeMake(width, MAX(54, height));
 }
 
 - (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView

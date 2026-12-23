@@ -139,6 +139,14 @@
     rulesTextView.delegate = self;
     [rulesTextView.heightAnchor constraintGreaterThanOrEqualToConstant:120].active = YES;
     self.rulesTextView = rulesTextView;
+
+    UILabel *rulesTitleLabel = [[UILabel alloc] init];
+    rulesTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    rulesTitleLabel.font = [CIVTypography sectionTitle];
+    rulesTitleLabel.adjustsFontForContentSizeCategory = YES;
+    rulesTitleLabel.textColor = [CIVPalette ink];
+    rulesTitleLabel.text = @"版规与说明";
+    [stack addArrangedSubview:rulesTitleLabel];
     [stack addArrangedSubview:rulesTextView];
 
     CIVCalloutView *callout = [CIVCalloutView infoCalloutWithText:@"举报不良内容时，请附上串地址和发言者 ID；敏感话题请优先使用【举报】功能。"];

@@ -39,7 +39,8 @@
         CustomAppearanceNavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:forumsViewController];
         navigationController.definesPresentationContext = YES;
         navigationController.restorationIdentifier = @"left_side_view_controller";
-        navigationController.toolbarHidden = NO;
+        navigationController.toolbarHidden = YES;
+        navigationController.view.backgroundColor = [CIVPalette surface];
         navigationController.edgesForExtendedLayout = UIRectEdgeNone;
         _leftViewController = navigationController;
     }

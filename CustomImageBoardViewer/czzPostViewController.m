@@ -49,6 +49,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UILabel *contextSubtitleLabel;
 @property (strong, nonatomic) UIButton *contextCloseButton;
 @property (strong, nonatomic) UIStackView *forumChipRow;
+@property (strong, nonatomic) UIStackView *fieldsRow;
 @property (strong, nonatomic) UIStackView *reportTypeRow;
 @property (strong, nonatomic) UIView *reportTypeContainer;
 @property (strong, nonatomic) NSMutableArray<CIVButton *> *reportTypeButtons;
@@ -206,6 +207,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     fieldsRow.axis = UILayoutConstraintAxisHorizontal;
     fieldsRow.spacing = 10;
     fieldsRow.distribution = UIStackViewDistributionFillEqually;
+    self.fieldsRow = fieldsRow;
     [stack addArrangedSubview:fieldsRow];
 
     // Report type chips.
@@ -216,9 +218,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
     reportTypeLabel.text = @"举报类型";
 
     UIStackView *reportTypes = [[UIStackView alloc] init];
+    reportTypes.translatesAutoresizingMaskIntoConstraints = NO;
     reportTypes.axis = UILayoutConstraintAxisHorizontal;
     reportTypes.spacing = 6;
-    reportTypes.distribution = UIStackViewDistributionFillEqually;
+    reportTypes.alignment = UIStackViewAlignmentFill;
+    reportTypes.distribution = UIStackViewDistributionFill;
     self.reportTypeRow = reportTypes;
     self.reportTypeButtons = [NSMutableArray new];
     NSArray<NSString *> *titles = @[@"违规内容", @"垃圾广告", @"人身攻击", @"其他"];
@@ -227,6 +231,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
         CIVButton *chip = [CIVButton secondaryButtonWithTitle:reportTitle systemImageName:nil];
         chip.titleLabel.font = [CIVTypography smallButton];
         chip.titleLabel.adjustsFontForContentSizeCategory = YES;
+        chip.titleLabel.numberOfLines = 1;
+        chip.titleLabel.lineBreakMode = NSLineBreakByClipping;
         chip.contentEdgeInsets = UIEdgeInsetsMake(8, 6, 8, 6);
         [chip addTarget:self action:@selector(reportTypeSelected:) forControlEvents:UIControlEventTouchUpInside];
         [self.reportTypeButtons addObject:chip];
@@ -234,7 +240,22 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     [self.reportTypeButtons.firstObject setSoftAccentAppearance:YES];
 
-    UIStackView *reportContainer = [[UIStackView alloc] initWithArrangedSubviews:@[reportTypeLabel, reportTypes]];
+    // Natural-width chips in a horizontal scroller: a single row on normal text
+    // sizes and a readable scroll on accessibility Dynamic Type sizes.
+    UIScrollView *reportScroll = [[UIScrollView alloc] init];
+    reportScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    reportScroll.showsHorizontalScrollIndicator = NO;
+    reportScroll.alwaysBounceHorizontal = NO;
+    [reportScroll addSubview:reportTypes];
+    [NSLayoutConstraint activateConstraints:@[
+        [reportTypes.topAnchor constraintEqualToAnchor:reportScroll.contentLayoutGuide.topAnchor],
+        [reportTypes.bottomAnchor constraintEqualToAnchor:reportScroll.contentLayoutGuide.bottomAnchor],
+        [reportTypes.leadingAnchor constraintEqualToAnchor:reportScroll.contentLayoutGuide.leadingAnchor],
+        [reportTypes.trailingAnchor constraintEqualToAnchor:reportScroll.contentLayoutGuide.trailingAnchor],
+        [reportScroll.heightAnchor constraintEqualToAnchor:reportTypes.heightAnchor]
+    ]];
+
+    UIStackView *reportContainer = [[UIStackView alloc] initWithArrangedSubviews:@[reportTypeLabel, reportScroll]];
     reportContainer.axis = UILayoutConstraintAxisVertical;
     reportContainer.spacing = 8;
     reportContainer.hidden = YES;
@@ -626,6 +647,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)configureContextForMode {
     czzForum *forum = [self resolvedForum];
     NSString *forumName = forum.name.length ? forum.name : @"未选择板块";
+    // The report composer focuses on the reported target and report type; the
+    // reusable name/email fields stay for new threads and replies.
+    self.fieldsRow.hidden = postMode == postViewControllerModeReport;
     if (postMode == postViewControllerModeNew) {
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = NO;
@@ -635,7 +659,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
         CIVBadgeLabel *forumBadge = [CIVBadgeLabel softBadgeWithText:forumName];
         [self.forumChipRow addArrangedSubview:forumBadge];
-        CIVBadgeLabel *draftBadge = [CIVBadgeLabel neutralBadgeWithText:settingCentre.userDefShouldShowDraft ? @"草稿自动保存" : @"草稿已关闭"];
+        CIVBadgeLabel *draftBadge = [CIVBadgeLabel neutralBadgeWithText:settingCentre.userDefShouldShowDraft ? @"仅自己可见草稿" : @"草稿已关闭"];
         [self.forumChipRow addArrangedSubview:draftBadge];
         UIView *spacer = [[UIView alloc] init];
         [self.forumChipRow addArrangedSubview:spacer];
@@ -647,7 +671,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
         self.contextIconView.image = [CIVIcon imageWithSystemName:@"flag.fill" pointSize:18 weight:UIImageSymbolWeightMedium];
         NSInteger reportedID = self.blacklistEntity.threadID;
         self.contextTitleLabel.text = reportedID > 0 ? [NSString stringWithFormat:@"举报 No.%ld", (long)reportedID] : @"举报内容";
-        self.contextSubtitleLabel.text = forumName;
+        NSString *subtitle = forumName;
+        if (reportedID > 0 && self.parentThread.ID == reportedID && self.parentThread.UID.length) {
+            subtitle = [NSString stringWithFormat:@"%@ · %@", forumName, self.parentThread.UID];
+        }
+        self.contextSubtitleLabel.text = subtitle;
         self.contextCloseButton.hidden = YES;
         self.reportTypeContainer.hidden = NO;
         if (self.postTextView.text.length) {
@@ -737,10 +765,16 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (NSString *)composerSubtitle {
     NSString *forumName = [self resolvedForum].name;
-    if (self.postMode == postViewControllerModeReport && self.parentThread) {
-        return forumName.length
-            ? [NSString stringWithFormat:@"%@ · No.%ld", forumName, (long)self.parentThread.ID]
-            : [NSString stringWithFormat:@"No.%ld", (long)self.parentThread.ID];
+    if (self.postMode == postViewControllerModeReport) {
+        NSInteger reportedID = self.blacklistEntity.threadID;
+        if (reportedID <= 0 && self.parentThread) {
+            reportedID = self.parentThread.ID;
+        }
+        if (reportedID > 0) {
+            return forumName.length
+                ? [NSString stringWithFormat:@"%@ · No.%ld", forumName, (long)reportedID]
+                : [NSString stringWithFormat:@"No.%ld", (long)reportedID];
+        }
     }
     return forumName.length ? forumName : nil;
 }

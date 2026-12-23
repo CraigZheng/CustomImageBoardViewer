@@ -63,7 +63,7 @@ final class MarkerColourPickerViewController: UIViewController {
         let stack = UIStackView()
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
-        stack.spacing = 12
+        stack.spacing = 10
         scrollView.addSubview(stack)
 
         let header = CIVSheetHeaderView(title: "标记用户", subtitle: nil, target: self, action: #selector(cancelAction))
@@ -128,7 +128,7 @@ final class MarkerColourPickerViewController: UIViewController {
             previewText.bottomAnchor.constraint(equalTo: previewCard.bottomAnchor, constant: -10)
         ])
         stack.addArrangedSubview(previewCard)
-        stack.setCustomSpacing(16, after: previewCard)
+        stack.setCustomSpacing(12, after: previewCard)
 
         let colourLabel = UILabel()
         colourLabel.font = CIVTypography.caption()
@@ -174,7 +174,7 @@ final class MarkerColourPickerViewController: UIViewController {
         block.addTarget(self, action: #selector(blockTapped), for: .touchUpInside)
         blockButton = block
         stack.addArrangedSubview(block)
-        stack.setCustomSpacing(16, after: block)
+        stack.setCustomSpacing(12, after: block)
 
         let cancel = CIVButton.secondary(title: "取消", systemImageName: nil)
         cancel.addTarget(self, action: #selector(cancelAction), for: .touchUpInside)
@@ -197,10 +197,10 @@ final class MarkerColourPickerViewController: UIViewController {
             scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 12),
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 10),
             stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16),
             stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -40)
         ])
 

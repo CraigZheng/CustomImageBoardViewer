@@ -32,9 +32,14 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
 @interface CIVSavedThreadCell : UITableViewCell
 @property (strong, nonatomic) UIImageView *thumbView;
 @property (strong, nonatomic) UILabel *metaLabel;
+@property (strong, nonatomic) UILabel *timeLabel;
 @property (strong, nonatomic) UILabel *excerptLabel;
 @property (strong, nonatomic) UILabel *footerLabel;
 @property (strong, nonatomic) UIImageView *trailingIconView;
+@property (strong, nonatomic) NSLayoutConstraint *thumbWidthConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *thumbHeightConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *excerptBottomConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *footerBottomConstraint;
 - (void)configureWithThread:(czzThread *)thread favourite:(BOOL)favourite;
 @end
 
@@ -64,6 +69,18 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
         _metaLabel.numberOfLines = 1;
         [self.contentView addSubview:_metaLabel];
 
+        _timeLabel = [[UILabel alloc] init];
+        _timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _timeLabel.font = [CIVTypography caption];
+        _timeLabel.adjustsFontForContentSizeCategory = YES;
+        _timeLabel.textColor = [CIVPalette secondaryInk];
+        _timeLabel.textAlignment = NSTextAlignmentRight;
+        _timeLabel.numberOfLines = 1;
+        _timeLabel.hidden = YES;
+        [_timeLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_timeLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [self.contentView addSubview:_timeLabel];
+
         _excerptLabel = [[UILabel alloc] init];
         _excerptLabel.translatesAutoresizingMaskIntoConstraints = NO;
         _excerptLabel.font = [CIVTypography secondary];
@@ -86,22 +103,29 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
         _trailingIconView.contentMode = UIViewContentModeScaleAspectFit;
         [self.contentView addSubview:_trailingIconView];
 
+        _thumbWidthConstraint = [_thumbView.widthAnchor constraintEqualToConstant:58];
+        _thumbHeightConstraint = [_thumbView.heightAnchor constraintEqualToConstant:58];
+        _excerptBottomConstraint = [_excerptLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12];
+        _footerBottomConstraint = [_footerLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12];
+
         [NSLayoutConstraint activateConstraints:@[
             [_thumbView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
             [_thumbView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
             [_thumbView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-12],
-            [_thumbView.widthAnchor constraintEqualToConstant:58],
-            [_thumbView.heightAnchor constraintEqualToConstant:58],
+            _thumbWidthConstraint,
+            _thumbHeightConstraint,
             [_metaLabel.leadingAnchor constraintEqualToAnchor:_thumbView.trailingAnchor constant:12],
             [_metaLabel.topAnchor constraintEqualToAnchor:_thumbView.topAnchor],
-            [_metaLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
+            [_metaLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_timeLabel.leadingAnchor constant:-8],
+            [_timeLabel.trailingAnchor constraintEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
+            [_timeLabel.centerYAnchor constraintEqualToAnchor:_metaLabel.centerYAnchor],
             [_excerptLabel.leadingAnchor constraintEqualToAnchor:_metaLabel.leadingAnchor],
             [_excerptLabel.trailingAnchor constraintEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
             [_excerptLabel.topAnchor constraintEqualToAnchor:_metaLabel.bottomAnchor constant:2],
             [_footerLabel.leadingAnchor constraintEqualToAnchor:_metaLabel.leadingAnchor],
             [_footerLabel.topAnchor constraintEqualToAnchor:_excerptLabel.bottomAnchor constant:4],
             [_footerLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
-            [_footerLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12],
+            _footerBottomConstraint,
             [_trailingIconView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
             [_trailingIconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
             [_trailingIconView.widthAnchor constraintEqualToConstant:20],
@@ -140,16 +164,29 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.dateFormat = @"HH:mm";
     NSString *time = thread.postDateTime ? [formatter stringFromDate:thread.postDateTime] : @"";
-    self.footerLabel.text = [NSString stringWithFormat:@"%@ · %ld 条回复%@%@",
-                             forumName, (long)thread.responseCount,
-                             time.length ? @" · " : @"", time];
+    self.thumbWidthConstraint.constant = favourite ? 58 : 52;
+    self.thumbHeightConstraint.constant = favourite ? 58 : 52;
+    self.thumbView.layer.cornerRadius = favourite ? 12 : 11;
     if (favourite) {
+        self.timeLabel.hidden = YES;
+        self.timeLabel.text = nil;
+        self.footerLabel.hidden = NO;
+        self.footerLabel.text = [NSString stringWithFormat:@"%@ · %ld 条回复", forumName, (long)thread.responseCount];
+        self.excerptBottomConstraint.active = NO;
+        self.footerBottomConstraint.active = YES;
         self.trailingIconView.image = [CIVIcon imageWithSystemName:@"star.fill" pointSize:16 weight:UIImageSymbolWeightMedium];
         self.trailingIconView.tintColor = [CIVPalette accent];
     } else {
+        self.timeLabel.hidden = NO;
+        self.timeLabel.text = time;
+        self.footerLabel.hidden = YES;
+        self.footerLabel.text = nil;
+        self.excerptBottomConstraint.active = YES;
+        self.footerBottomConstraint.active = NO;
         self.trailingIconView.image = [CIVIcon imageWithSystemName:@"chevron.right" pointSize:12 weight:UIImageSymbolWeightSemibold];
         self.trailingIconView.tintColor = [CIVPalette tertiaryInk];
     }
+    [self setNeedsUpdateConstraints];
 }
 
 @end
@@ -449,7 +486,28 @@ static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
 
 - (void)updateFooterAction {
     if (self.titleSegmentedControl.selectedSegmentIndex != historyIndex) {
-        self.tableView.tableFooterView = nil;
+        if (self.threads.count == 0) {
+            self.tableView.tableFooterView = nil;
+            return;
+        }
+        UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 56)];
+        footer.backgroundColor = [CIVPalette surface];
+        footer.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        UILabel *note = [[UILabel alloc] init];
+        note.translatesAutoresizingMaskIntoConstraints = NO;
+        note.font = [CIVTypography caption];
+        note.adjustsFontForContentSizeCategory = YES;
+        note.textColor = [CIVPalette secondaryInk];
+        note.numberOfLines = 0;
+        note.text = @"收藏的串会保存在本机，换设备后不会自动同步。";
+        [footer addSubview:note];
+        [NSLayoutConstraint activateConstraints:@[
+            [note.topAnchor constraintEqualToAnchor:footer.topAnchor constant:12],
+            [note.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+            [note.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+            [note.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-8]
+        ]];
+        self.tableView.tableFooterView = footer;
         return;
     }
     UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 76)];
