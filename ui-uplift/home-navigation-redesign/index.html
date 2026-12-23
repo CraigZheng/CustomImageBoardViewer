@@ -1,0 +1,915 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X岛 — Home navigation redesign</title>
+  <style>
+    :root {
+      --canvas: #f4f2ee;
+      --surface: #ffffff;
+      --surface2: #faf8f5;
+      --chip: #f2efe9;
+      --ink: #17181a;
+      --ink2: #5e636a;
+      --ink3: #7c8087;
+      --line: #e4e0d8;
+      --accent: #c93d18;
+      --accentSoft: #fce8e1;
+      --accentInk: #b23717;
+      --green: #187a4c;
+      --greenSoft: #e6f2eb;
+      --red: #b3261e;
+      --redSoft: #fdecea;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { background: var(--canvas); }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 15px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    header.site {
+      padding: 48px 0 28px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, #fbfaf7 0%, var(--canvas) 100%);
+    }
+
+    .eyebrow {
+      color: var(--accentInk);
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 10px 0 12px;
+      font-size: 38px;
+      line-height: 1.12;
+      letter-spacing: -.03em;
+    }
+
+    .lede {
+      max-width: 760px;
+      margin: 0;
+      color: var(--ink2);
+      font-size: 17px;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    .meta span {
+      padding: 4px 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--ink2);
+      font-size: 12px;
+    }
+
+    .meta .ok {
+      border-color: transparent;
+      background: var(--greenSoft);
+      color: var(--green);
+      font-weight: 650;
+    }
+
+    section { padding: 34px 0; }
+
+    h2 {
+      margin: 0 0 6px;
+      font-size: 23px;
+      letter-spacing: -.01em;
+    }
+
+    .sub {
+      margin: 0 0 20px;
+      color: var(--ink2);
+    }
+
+    /* ---------- Before / after stage ---------- */
+
+    .stage {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    .variant {
+      position: relative;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--surface);
+      box-shadow: 0 12px 32px rgba(30, 24, 12, .05);
+    }
+
+    .variant.before { border-top: 4px solid #d7352a; }
+    .variant.after { border-top: 4px solid var(--accent); }
+
+    .variant-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+
+    .variant-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 750;
+      font-size: 17px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .before .dot { background: #d7352a; }
+    .after .dot { background: var(--accent); }
+
+    .variant-tag {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .before .variant-tag { background: var(--redSoft); color: var(--red); }
+    .after .variant-tag { background: var(--greenSoft); color: var(--green); }
+
+    .phone-wrap {
+      display: flex;
+      justify-content: center;
+      padding: 8px 0 4px;
+    }
+
+    .phone {
+      position: relative;
+      width: 350px;
+      padding: 10px;
+      border-radius: 48px;
+      background: #17181a;
+      box-shadow: 0 24px 48px rgba(20, 18, 12, .22), inset 0 0 0 1px rgba(255,255,255,.12);
+    }
+
+    .screen {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      height: 700px;
+      border-radius: 39px;
+      background: var(--canvas);
+    }
+
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 50px;
+      padding: 12px 26px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #000;
+    }
+
+    .island {
+      position: absolute;
+      top: 11px;
+      left: 50%;
+      width: 98px;
+      height: 28px;
+      border-radius: 20px;
+      background: #000;
+      transform: translateX(-50%);
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      letter-spacing: .5px;
+    }
+
+    .battery {
+      width: 22px;
+      height: 11px;
+      border: 1.5px solid #000;
+      border-radius: 3px;
+      padding: 1.5px;
+    }
+
+    .battery::before {
+      display: block;
+      width: 72%;
+      height: 100%;
+      border-radius: 1px;
+      background: #000;
+      content: "";
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 58px;
+      padding: 0 14px;
+      border-bottom: 1px solid rgba(0,0,0,.05);
+      background: var(--surface);
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 112px;
+    }
+
+    .nav-group.right { justify-content: flex-end; }
+
+    .glass-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border: 1px solid rgba(0,0,0,.06);
+      border-radius: 999px;
+      background: var(--surface);
+      box-shadow: 0 2px 6px rgba(0,0,0,.06);
+    }
+
+    .glass-btn svg { width: 19px; height: 19px; }
+
+    .page-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 34px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accentSoft);
+      color: var(--accentInk);
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+    }
+
+    .page-pill svg { width: 12px; height: 12px; }
+
+    .badge {
+      position: absolute;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 0 0 3px var(--surface);
+    }
+
+    .badge.top-pill {
+      top: 98px;
+      right: 68px;
+      background: #d7352a;
+    }
+
+    .badge.bottom-jump {
+      left: 124px;
+      bottom: 64px;
+    }
+
+    .pin-line {
+      position: absolute;
+      height: 2px;
+      background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+      opacity: .55;
+    }
+
+    .home-title {
+      padding: 14px 18px 10px;
+      background: var(--surface);
+      font-size: 29px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+    }
+
+    .host-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 18px;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface2);
+      color: var(--ink2);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .host-row svg { width: 14px; height: 14px; }
+
+    .post {
+      padding: 14px 18px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .post-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .post-id { color: var(--ink); }
+    .post-time { color: var(--ink3); font-weight: 500; }
+
+    .admin {
+      display: inline-block;
+      margin: 0 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #f6e4c8;
+      color: #855a13;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .post-op {
+      margin: 0 0 10px;
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    .post-link {
+      color: var(--accentInk);
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 2px;
+    }
+
+    .post-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--accentSoft);
+      color: var(--accentInk);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .fab {
+      position: absolute;
+      right: 16px;
+      bottom: 96px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 8px 18px rgba(180, 58, 25, .32);
+    }
+
+    .fab svg { width: 22px; height: 22px; }
+
+    .tabbar {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 10px 12px 16px;
+      border-top: 1px solid var(--line);
+      background: rgba(250, 248, 245, .96);
+    }
+
+    .tab {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 0;
+      color: var(--ink2);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .tab svg { width: 21px; height: 21px; }
+
+    .tab.primary {
+      width: 84px;
+      margin: 0 auto;
+      padding: 5px 0 4px;
+      border-radius: 22px;
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 6px 14px rgba(180, 58, 25, .28);
+    }
+
+    .tab.primary svg { width: 18px; height: 18px; }
+
+    .tab.jump-target {
+      position: relative;
+      border-radius: 14px;
+      background: var(--accentSoft);
+      color: var(--accentInk);
+    }
+
+    .tag-callout {
+      position: absolute;
+      z-index: 3;
+      max-width: 190px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 650;
+      line-height: 1.35;
+      box-shadow: 0 6px 16px rgba(0,0,0,.12);
+    }
+
+    .tag-callout.danger {
+      top: 490px;
+      left: 142px;
+      background: #d7352a;
+      color: #fff;
+    }
+
+    .tag-callout.success {
+      left: 94px;
+      bottom: 118px;
+      background: var(--green);
+      color: #fff;
+    }
+
+    .tag-callout.success::before {
+      position: absolute;
+      bottom: -44px;
+      left: 35px;
+      width: 2px;
+      height: 44px;
+      background: var(--green);
+      content: "";
+    }
+
+    .notes {
+      display: grid;
+      gap: 8px;
+      margin: 16px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .notes li {
+      display: flex;
+      gap: 9px;
+      color: var(--ink2);
+      font-size: 13px;
+    }
+
+    .notes li::before {
+      flex: 0 0 auto;
+      margin-top: 7px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+      opacity: .55;
+    }
+
+    .note-good { color: var(--green) !important; }
+    .note-bad { color: var(--red) !important; }
+
+    /* ---------- Spec cards ---------- */
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .card {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface);
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      letter-spacing: -.01em;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--ink2);
+      font-size: 13px;
+    }
+
+    .card code, .spec-table code {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--chip);
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+
+    .spec-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--surface);
+      font-size: 13px;
+    }
+
+    .spec-table th {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface2);
+      color: var(--ink2);
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: .06em;
+      text-align: left;
+      text-transform: uppercase;
+    }
+
+    .spec-table td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+
+    .spec-table tr:last-child td { border-bottom: 0; }
+
+    .pill-static {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--accentSoft);
+      color: var(--accentInk);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .pill-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--greenSoft);
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .state-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .state-sample {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--surface);
+      font-size: 12px;
+      color: var(--ink2);
+    }
+
+    .decision {
+      padding: 20px 22px;
+      border: 1px solid #efd9b4;
+      border-radius: 16px;
+      background: #fff8ea;
+    }
+
+    .decision strong { color: #6d4a10; }
+
+    .decision p {
+      margin: 6px 0 0;
+      color: #755b31;
+      font-size: 13px;
+    }
+
+    footer {
+      padding: 18px 0 44px;
+      border-top: 1px solid var(--line);
+      color: var(--ink3);
+      font-size: 12px;
+      margin-top: 18px;
+    }
+
+    @media (max-width: 920px) {
+      .stage { grid-template-columns: 1fr; }
+      .cards { grid-template-columns: 1fr; }
+      .phone { width: 330px; }
+      .tag-callout.danger { left: 150px; }
+    }
+
+    @media (max-width: 560px) {
+      .wrap { padding: 0 16px; }
+      h1 { font-size: 30px; }
+      .phone { width: 300px; }
+      .screen { height: 640px; }
+      .tag-callout { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6M12 7.5h.01" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4-6 4V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 4.2-.9L20 7.3 16.7 4 4.9 15.8zM14.8 5.9l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c2.8 2.7 4.2 5.7 4.2 9s-1.4 6.3-4.2 9c-2.8-2.7-4.2-5.7-4.2-9S9.2 5.7 12 3Z" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9.5" r="1.4" fill="currentColor"/><path d="m4.5 17 4.7-4.7 3.4 3.4 2.4-2.4 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="site">
+    <div class="wrap">
+      <div class="eyebrow">X岛 · UI design decision</div>
+      <h1>Home navigation: one page control, one action.</h1>
+      <p class="lede">
+        The Home header page pill becomes a read-only status badge. The bottom
+        <strong>跳页</strong> tab is the single place that opens the jump dialog, so the same
+        action is never offered twice on one screen.
+      </p>
+      <div class="meta">
+        <span class="ok">Decision: top pill is display-only</span>
+        <span>Home · Thread detail unchanged</span>
+        <span>Implemented in <code>a50e5186</code></span>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="wrap">
+      <h2>Before / after</h2>
+      <p class="sub">Mock is drawn at the real 402 × 874 pt proportions in the app's light palette.</p>
+
+      <div class="stage">
+        <article class="variant before">
+          <div class="variant-head">
+            <div class="variant-title"><span class="dot"></span>Before · duplicate jump</div>
+            <span class="variant-tag">repeat action</span>
+          </div>
+          <div class="phone-wrap">
+            <div class="phone">
+              <div class="screen">
+                <div class="statusbar">
+                  <span>10:55</span>
+                  <span class="island"></span>
+                  <span class="status-icons">••• &nbsp; <span class="battery"></span></span>
+                </div>
+                <div class="nav">
+                  <div class="nav-group">
+                    <span class="glass-btn"><svg><use href="#i-menu"/></svg></span>
+                    <span class="glass-btn"><svg><use href="#i-info"/></svg></span>
+                  </div>
+                  <span class="page-pill">第 1 页 <svg><use href="#i-chevron-down"/></svg></span>
+                </div>
+                <div class="home-title">综合版1</div>
+                <div class="host-row"><svg><use href="#i-globe"/></svg> X岛 · www.nmbxd1.com</div>
+                <div class="post">
+                  <div class="post-head">
+                    <span class="post-id">52752005<span class="admin">Admin</span></span>
+                    <span class="post-time">16/10/2022, 23:14</span>
+                  </div>
+                  <p class="post-op">
+                    欢迎来到X岛，一个半全新的二次元泛ACG讨论区<br>
+                    网页端地址：<span class="post-link">www.nmbxd.com</span>
+                  </p>
+                  <div class="post-card"><span>综合版 1</span><span>7 条回复</span></div>
+                </div>
+                <div class="fab"><svg><use href="#i-image"/></svg></div>
+                <div class="tabbar">
+                  <span class="tab"><svg><use href="#i-bookmark"/></svg>收藏</span>
+                  <span class="tab jump-target"><svg><use href="#i-jump"/></svg>跳页</span>
+                  <span class="tab primary"><svg><use href="#i-edit"/></svg>发帖</span>
+                  <span class="tab"><svg><use href="#i-settings"/></svg>设置</span>
+                </div>
+                <span class="badge top-pill">A</span>
+                <span class="badge bottom-jump">B</span>
+                <span class="tag-callout danger">A + B both open the same 跳页 alert</span>
+              </div>
+            </div>
+          </div>
+          <ul class="notes">
+            <li class="note-bad">Top pill has a chevron and press state, so it reads as a button.</li>
+            <li class="note-bad">Both controls call <code>jumpAction:</code>, opening the same dialog.</li>
+            <li class="note-bad">Two equal paths make the user wonder which one is “correct”.</li>
+          </ul>
+        </article>
+
+        <article class="variant after">
+          <div class="variant-head">
+            <div class="variant-title"><span class="dot"></span>After · display-only status</div>
+            <span class="variant-tag">one action</span>
+          </div>
+          <div class="phone-wrap">
+            <div class="phone">
+              <div class="screen">
+                <div class="statusbar">
+                  <span>10:55</span>
+                  <span class="island"></span>
+                  <span class="status-icons">••• &nbsp; <span class="battery"></span></span>
+                </div>
+                <div class="nav">
+                  <div class="nav-group">
+                    <span class="glass-btn"><svg><use href="#i-menu"/></svg></span>
+                    <span class="glass-btn"><svg><use href="#i-info"/></svg></span>
+                  </div>
+                  <span class="page-pill">第 1 页</span>
+                </div>
+                <div class="home-title">综合版1</div>
+                <div class="host-row"><svg><use href="#i-globe"/></svg> X岛 · www.nmbxd1.com</div>
+                <div class="post">
+                  <div class="post-head">
+                    <span class="post-id">52752005<span class="admin">Admin</span></span>
+                    <span class="post-time">16/10/2022, 23:14</span>
+                  </div>
+                  <p class="post-op">
+                    欢迎来到X岛，一个半全新的二次元泛ACG讨论区<br>
+                    网页端地址：<span class="post-link">www.nmbxd.com</span>
+                  </p>
+                  <div class="post-card"><span>综合版 1</span><span>7 条回复</span></div>
+                </div>
+                <div class="fab"><svg><use href="#i-image"/></svg></div>
+                <div class="tabbar">
+                  <span class="tab"><svg><use href="#i-bookmark"/></svg>收藏</span>
+                  <span class="tab jump-target"><svg><use href="#i-jump"/></svg>跳页</span>
+                  <span class="tab primary"><svg><use href="#i-edit"/></svg>发帖</span>
+                  <span class="tab"><svg><use href="#i-settings"/></svg>设置</span>
+                </div>
+                <span class="badge bottom-jump">A</span>
+                <span class="tag-callout success">A · 跳页 is the only jump entry point</span>
+              </div>
+            </div>
+          </div>
+          <ul class="notes">
+            <li class="note-good">Top pill keeps the same accent-soft pill shape, but drops the chevron and tap state.</li>
+            <li class="note-good">Current page stays visible at a glance while scrolling the feed.</li>
+            <li class="note-good">Bottom <strong>跳页</strong> keeps the thumb-reachable dialog, prefilled with the current page.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>State behaviour</h2>
+      <p class="sub">The badge mirrors the page state; it never owns an action.</p>
+      <table class="spec-table">
+        <thead>
+          <tr>
+            <th>Screen / state</th>
+            <th>Top-right pill</th>
+            <th>Jump action</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Home · page 1</strong></td>
+            <td><span class="pill-static">第 1 页</span> static</td>
+            <td><span class="pill-action">跳页 tab</span> opens dialog</td>
+            <td>Field is prefilled with <code>1</code>; invalid/empty input shows the existing “页码无效” banner.</td>
+          </tr>
+          <tr>
+            <td><strong>Home · page N</strong></td>
+            <td><span class="pill-static">第 N 页</span> static</td>
+            <td><span class="pill-action">跳页 tab</span> opens dialog</td>
+            <td>Pill updates in <code>updateTableView</code> as pages resolve; it stays non-interactive.</td>
+          </tr>
+          <tr>
+            <td><strong>Home · timeline</strong></td>
+            <td><span class="pill-static">第 N 页</span> static</td>
+            <td><span class="pill-action">跳页 tab</span> opens dialog</td>
+            <td>Timeline uses the same Home controller, so it inherits the single-entry rule.</td>
+          </tr>
+          <tr>
+            <td><strong>Thread detail</strong></td>
+            <td>Docked <code>1 / 7 ⌄</code> pill in the bottom toolbar</td>
+            <td><span class="pill-action">page counter pill</span> opens dialog</td>
+            <td>Unchanged: Thread detail has no separate 跳页 tab, so its page counter remains the sole jump control.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="state-strip">
+        <div class="state-sample">Page 1 <span class="pill-static">第 1 页</span> <span class="pill-action">跳页 tab</span></div>
+        <div class="state-sample">Page 12 <span class="pill-static">第 12 页</span> <span class="pill-action">跳页 tab</span></div>
+        <div class="state-sample">Thread <span class="pill-static">1 / 7 ⌄</span> <span class="pill-action">tap pill</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Visual &amp; accessibility spec</h2>
+      <div class="cards">
+        <article class="card">
+          <h3>Visual</h3>
+          <p>
+            Keep the accent-soft capsule (<code>#fce8e1</code>) with accent-ink text
+            (<code>#b23717</code>) and the same corner radius / insets. Remove only the trailing
+            chevron. No pressed, highlighted, or disabled tint is needed because the pill is not a
+            control.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Interaction</h3>
+          <p>
+            More than one page: only the toolbar <strong>跳页</strong> tab opens the alert. The pill
+            is not hit-testable and does not animate. The bottom tab keeps the same icon, label, and
+            dialog; confirming a valid page still clears the list, loads the page, and shows the
+            existing “跳到第 N 页…” banner.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Accessibility</h3>
+          <p>
+            The pill exposes <code>staticText</code> with label “第 N 页” (no button trait), so
+            VoiceOver announces the current page as status rather than an action. The toolbar item
+            exposes a button with label “跳页”.
+          </p>
+        </article>
+      </div>
+
+      <div class="decision" style="margin-top:16px">
+        <strong>Why this option?</strong>
+        <p>
+          It keeps the mock's calm header composition and page-at-a-glance value, removes the
+          false affordance (chevron + tap), and leaves the four-tab bottom bar untouched. The single
+          jump dialog stays in the thumb zone and is consistent with every screen having exactly one
+          way to change page.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      X岛 · Home navigation redesign · mock built for the 4.46.3 branch. Implementation:
+      <code>czzHomeViewController.m</code> + <code>CIVPageButton.setShowsChevron(_:)</code>.
+    </div>
+  </footer>
+</body>
+</html>

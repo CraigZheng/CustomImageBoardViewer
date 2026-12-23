@@ -221,3 +221,24 @@ and iterate.
   SDK 90725.
 - TestFlight build 4.46.3 (build 4.46.3) is processed and App Store Connect eligible. Branch includes
   `9a6a88ee`, `7e391f5b`, `1170dee5` ahead of origin (not pushed in this turn).
+
+### Step 8 — post-upload fixes: PO badge alignment + Home page pill decision (2026-12-24)
+
+- Pushed the four 4.46.3 commits to `origin/feature/ui-uplift-implementation` (`bc6fd380..24b6ee02`).
+- User reported the **PO badge drifting horizontally** between thread cells (OP vs replies). Root
+  cause: `czzThreadViewCellHeaderView` used a two-view `metaRow` stack (`idStack`, `dateLabel`) with
+  no flexible spacer, so a self-sizing pass could stretch the id stack instead of the date label.
+  Fixed in `d26099e2` by inserting a low-priority spacer view and pinning `idStack` / `dateLabel`
+  hugging at required, plus a `VerifyFrames` regression test
+  (`testPOHeaderAlignmentIsConsistentAcrossCells`) that passes for three PO cells.
+- User decided the **Home top-right page pill is display-only** (rather than another entry point).
+  Fixed in `a50e5186`: `CIVPageButton -setShowsChevron:` removes the chevron and sets the static-text
+  accessibility trait; `czzHomeViewController.m` disables interaction on the pill. The bottom
+  `跳页` tab is now the only jump action on Home; Thread detail keeps its interactive `1 / N` pill.
+- Verified with a Release simulator tour (`/tmp/civ-shots-po`): PO badges sit next to the post ID in
+  OP and replies (dates right-aligned); Home shows `第 1 页` without chevron. Evidence copied to
+  `ui-uplift/home-navigation-redesign/verification/`.
+- New design mock: `ui-uplift/home-navigation-redesign/index.html` (before/after, state matrix,
+  visual + accessibility spec; opened in Safari for review).
+- Feature review report: `ui-uplift/FEATURE-REVIEW-2026-12-24.md` — capability map from the existing
+  code, Tier A/B/C opportunity matrix, recommended sequence and risks.
