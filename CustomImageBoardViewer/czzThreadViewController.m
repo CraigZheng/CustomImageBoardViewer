@@ -275,6 +275,7 @@ static CGFloat const kDownloadBottomInset = 12;
     [super viewWillAppear:animated];
     [self civ_sanitizeBarButtonLayout];
     self.navigationController.navigationBar.prefersLargeTitles = NO;
+    self.navigationController.navigationBar.prefersLargeTitles = NO;
     // The navigation controller owns the toolbar it displays; a view controller's
     // own toolbarItems are only honoured when it hands them over.
     self.navigationController.toolbarItems = self.toolbarItems;

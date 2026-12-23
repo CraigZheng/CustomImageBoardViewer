@@ -7,7 +7,6 @@
 #import "czzHomeViewController.h"
 #import "czzThreadViewController.h"
 #import "czzSettingsViewController.h"
-#import "czzFeedbackViewController.h"
 #import "czzMoreInfoViewController.h"
 #import "czzThread.h"
 #import "czzForumsViewController.h"
@@ -48,7 +47,7 @@
     [self layout:controller];
     UITableView *table = controller.settingsTableView;
     XCTAssertNotNil(table);
-    XCTAssertEqual(table.numberOfSections, 2);
+    XCTAssertEqual(table.numberOfSections, 5);
     // Build every row to prove the cell factories never return a blank cell.
     for (NSInteger section = 0; section < table.numberOfSections; section++) {
         for (NSInteger row = 0; row < [table numberOfRowsInSection:section]; row++) {
@@ -61,23 +60,65 @@
     }
 }
 
-- (void)testFeedbackControllerLayout {
-    czzFeedbackViewController *controller = [czzFeedbackViewController new];
-    UIView *view = [self layout:controller];
-    XCTAssertNotNil(controller.contentTextView, @"text view built");
-    XCTAssertGreaterThan(CGRectGetHeight(controller.contentTextView.frame), 100);
-    XCTAssertLessThanOrEqual(CGRectGetMaxY(controller.contentTextView.frame),
-                             CGRectGetHeight(view.bounds) + 1);
-}
-
 - (void)testMoreInfoControllerLayout {
     czzMoreInfoViewController *controller = [czzMoreInfoViewController new];
     [self layout:controller];
     XCTAssertNotNil(controller.containerScrollView);
     XCTAssertNotNil(controller.coverImageView);
-    XCTAssertNotNil(controller.headerTextWebView);
+    XCTAssertNotNil(controller.rulesTextView);
     XCTAssertGreaterThan(CGRectGetHeight(controller.containerScrollView.frame), 100);
     XCTAssertNotNil(controller.moreInfoNavItem, @"navigation item must survive");
+}
+
+- (void)collectLabelsInView:(UIView *)view into:(NSMutableArray<NSString *> *)strings {
+    if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *label = (UILabel *)view;
+        if (label.text.length) {
+            [strings addObject:label.text];
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        [self collectLabelsInView:subview into:strings];
+    }
+}
+
+- (void)testSettingsOmitsRetiredFeedbackRow {
+    czzSettingsViewController *controller = [czzSettingsViewController new];
+    [self layout:controller];
+    UITableView *table = controller.settingsTableView;
+    for (NSInteger section = 0; section < table.numberOfSections; section++) {
+        for (NSInteger row = 0; row < [table numberOfRowsInSection:section]; row++) {
+            NSIndexPath *indexPath = [NSIndexPath indexPathForRow:row inSection:section];
+            UITableViewCell *cell = [controller tableView:table cellForRowAtIndexPath:indexPath];
+            NSMutableArray<NSString *> *labels = [NSMutableArray new];
+            [self collectLabelsInView:cell.contentView into:labels];
+            for (NSString *text in labels) {
+                XCTAssertFalse([text containsString:@"意见反馈"],
+                               @"retired feedback row must not appear in settings");
+            }
+        }
+    }
+}
+
+- (void)testCookieDetailOmitsRetiredSpareIsland {
+    Class detailClass = NSClassFromString(@"CookieDetailTableViewController");
+    XCTAssertNotNil(detailClass, @"cookie detail controller must exist");
+    UITableViewController *controller = [(UITableViewController *)[detailClass alloc] initWithStyle:UITableViewStylePlain];
+    [self layout:controller];
+    UITableView *table = controller.tableView;
+    XCTAssertGreaterThan(table.numberOfSections, 0);
+    for (NSInteger section = 0; section < table.numberOfSections; section++) {
+        for (NSInteger row = 0; row < [table numberOfRowsInSection:section]; row++) {
+            NSIndexPath *indexPath = [NSIndexPath indexPathForRow:row inSection:section];
+            UITableViewCell *cell = [controller tableView:table cellForRowAtIndexPath:indexPath];
+            NSMutableArray<NSString *> *labels = [NSMutableArray new];
+            [self collectLabelsInView:cell.contentView into:labels];
+            for (NSString *text in labels) {
+                XCTAssertFalse([text containsString:@"备胎岛"],
+                               @"retired spare-island host choice must not appear");
+            }
+        }
+    }
 }
 
 - (void)testHomeAndThreadControllersLayout {

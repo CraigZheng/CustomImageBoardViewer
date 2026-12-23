@@ -403,7 +403,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 -(void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
     //Register focus on text view
-    [self.postTextView becomeFirstResponder];
+    if (self.postMode != postViewControllerModeDisplayOnly) {
+        [self.postTextView becomeFirstResponder];
+    }
 }
 
 -(void)viewWillDisappear:(BOOL)animated {
@@ -420,9 +422,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     selector.delegate = self;
     [CIVSheet configure:selector];
     self.draftSelectorViewController = selector;
-    [self presentViewController:selector animated:YES completion:^{
-        [self.postTextView becomeFirstResponder];
-    }];
+    [self presentViewController:selector animated:YES completion:nil];
 }
 
 - (void)renderContent {
@@ -558,6 +558,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
     countLabel.text = @"0 / 500";
     self.characterCountLabel = countLabel;
 
+    UIBarButtonItem *keyboardItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
+    self.keyboardBarButtonItem = keyboardItem;
     toolbar.items = @[
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:emojiControl],
@@ -568,9 +570,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:countLabel],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:keyboardControl]
+        keyboardItem
     ];
-    self.keyboardBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
     self.postTextView.inputAccessoryView = toolbar;
 }
 
@@ -865,16 +866,24 @@ static NSString *kPostNameKey = @"kPostNameKey";
 #pragma mark - DraftSelectorTableViewControllerDelegate
 
 - (void)draftSelector:(DraftSelectorTableViewController *)viewController selectedContent:(NSString *)selectedContent {
-  [viewController dismissViewControllerAnimated:NO completion:nil];
-  if (selectedContent.length) {
-    [self.postTextView replaceRange:self.postTextView.selectedTextRange withText:selectedContent];
-    [DraftManager delete:selectedContent];
-  }
+  [viewController dismissViewControllerAnimated:YES completion:^{
+      if (selectedContent.length) {
+          [self.postTextView replaceRange:self.postTextView.selectedTextRange withText:selectedContent];
+          [DraftManager delete:selectedContent];
+      }
+      [self.postTextView becomeFirstResponder];
+  }];
 }
 
 #pragma mark - Setters
 
 - (void)setPickedImageData:(NSData *)pickedImageData {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self setPickedImageData:pickedImageData];
+        });
+        return;
+    }
     _pickedImageData = pickedImageData;
     if (postSender) {
         [postSender setImgData:_pickedImageData format:self.pickedImageFormat];

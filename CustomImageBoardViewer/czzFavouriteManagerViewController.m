@@ -11,16 +11,15 @@
 #import "czzAppDelegate.h"
 #import "czzThreadViewController.h"
 #import "czzHomeViewController.h"
-#import "czzTextViewHeightCalculator.h"
 #import "czzSettingsCentre.h"
 #import "czzFavouriteManager.h"
-#import "czzMenuEnabledTableViewCell.h"
-#import "czzThreadTableViewCommandCellTableViewCell.h"
 #import "czzHistoryManager.h"
-#import "czzBannerNotificationUtil.h"
-#import "czzThreadViewManager.h"
+#import "czzForum.h"
+#import "czzForumManager.h"
+#import "czzImageCacheManager.h"
 #import "czzThreadTableView.h"
-
+#import "czzBannerNotificationUtil.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 NSInteger const bookmarkIndex = 0;
 NSInteger const historyIndex = 1;
@@ -28,6 +27,132 @@ NSInteger const historyIndex = 1;
 static NSInteger const browserHistoryIndex = 0;
 static NSInteger const postsHistoryIndex = 1;
 static NSInteger const respondsHistoryIndex = 2;
+static NSString * const kSavedThreadCellIdentifier = @"saved_thread_cell";
+
+@interface CIVSavedThreadCell : UITableViewCell
+@property (strong, nonatomic) UIImageView *thumbView;
+@property (strong, nonatomic) UILabel *metaLabel;
+@property (strong, nonatomic) UILabel *excerptLabel;
+@property (strong, nonatomic) UILabel *footerLabel;
+@property (strong, nonatomic) UIImageView *trailingIconView;
+- (void)configureWithThread:(czzThread *)thread favourite:(BOOL)favourite;
+@end
+
+@implementation CIVSavedThreadCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = [CIVPalette surface];
+        self.contentView.backgroundColor = [CIVPalette surface];
+        self.selectionStyle = UITableViewCellSelectionStyleDefault;
+
+        _thumbView = [[UIImageView alloc] init];
+        _thumbView.translatesAutoresizingMaskIntoConstraints = NO;
+        _thumbView.backgroundColor = [CIVPalette surface2];
+        _thumbView.layer.cornerRadius = 12;
+        _thumbView.layer.cornerCurve = kCACornerCurveContinuous;
+        _thumbView.clipsToBounds = YES;
+        _thumbView.contentMode = UIViewContentModeScaleAspectFill;
+        [self.contentView addSubview:_thumbView];
+
+        _metaLabel = [[UILabel alloc] init];
+        _metaLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _metaLabel.font = [CIVTypography caption];
+        _metaLabel.adjustsFontForContentSizeCategory = YES;
+        _metaLabel.textColor = [CIVPalette secondaryInk];
+        _metaLabel.numberOfLines = 1;
+        [self.contentView addSubview:_metaLabel];
+
+        _excerptLabel = [[UILabel alloc] init];
+        _excerptLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _excerptLabel.font = [CIVTypography secondary];
+        _excerptLabel.adjustsFontForContentSizeCategory = YES;
+        _excerptLabel.textColor = [CIVPalette ink];
+        _excerptLabel.numberOfLines = 2;
+        _excerptLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.contentView addSubview:_excerptLabel];
+
+        _footerLabel = [[UILabel alloc] init];
+        _footerLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _footerLabel.font = [CIVTypography caption];
+        _footerLabel.adjustsFontForContentSizeCategory = YES;
+        _footerLabel.textColor = [CIVPalette secondaryInk];
+        _footerLabel.numberOfLines = 1;
+        [self.contentView addSubview:_footerLabel];
+
+        _trailingIconView = [[UIImageView alloc] init];
+        _trailingIconView.translatesAutoresizingMaskIntoConstraints = NO;
+        _trailingIconView.contentMode = UIViewContentModeScaleAspectFit;
+        [self.contentView addSubview:_trailingIconView];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_thumbView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16],
+            [_thumbView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
+            [_thumbView.bottomAnchor constraintLessThanOrEqualToAnchor:self.contentView.bottomAnchor constant:-12],
+            [_thumbView.widthAnchor constraintEqualToConstant:58],
+            [_thumbView.heightAnchor constraintEqualToConstant:58],
+            [_metaLabel.leadingAnchor constraintEqualToAnchor:_thumbView.trailingAnchor constant:12],
+            [_metaLabel.topAnchor constraintEqualToAnchor:_thumbView.topAnchor],
+            [_metaLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
+            [_excerptLabel.leadingAnchor constraintEqualToAnchor:_metaLabel.leadingAnchor],
+            [_excerptLabel.trailingAnchor constraintEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
+            [_excerptLabel.topAnchor constraintEqualToAnchor:_metaLabel.bottomAnchor constant:2],
+            [_footerLabel.leadingAnchor constraintEqualToAnchor:_metaLabel.leadingAnchor],
+            [_footerLabel.topAnchor constraintEqualToAnchor:_excerptLabel.bottomAnchor constant:4],
+            [_footerLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_trailingIconView.leadingAnchor constant:-8],
+            [_footerLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12],
+            [_trailingIconView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16],
+            [_trailingIconView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
+            [_trailingIconView.widthAnchor constraintEqualToConstant:20],
+            [_trailingIconView.heightAnchor constraintEqualToConstant:20]
+        ]];
+    }
+    return self;
+}
+
+- (void)configureWithThread:(czzThread *)thread favourite:(BOOL)favourite {
+    NSString *imageName = thread.imgSrc.lastPathComponent;
+    UIImage *image = nil;
+    if (imageName.length) {
+        NSURL *thumbURL = [[czzImageCacheManager sharedInstance] pathForThumbnailWithName:imageName];
+        if (thumbURL.path.length) {
+            image = [UIImage imageWithContentsOfFile:thumbURL.path];
+        }
+        if (!image) {
+            NSURL *fullURL = [[czzImageCacheManager sharedInstance] pathForImageWithName:imageName];
+            if (fullURL.path.length) {
+                image = [UIImage imageWithContentsOfFile:fullURL.path];
+            }
+        }
+    }
+    self.thumbView.image = image ?: [UIImage imageNamed:@"Icon.png"];
+    self.metaLabel.text = [NSString stringWithFormat:@"%ld · %@", (long)thread.ID, thread.UID.length ? thread.UID : @"匿名"];
+    self.excerptLabel.text = thread.content.string.length ? thread.content.string : @"（无正文）";
+
+    NSString *forumName = @"X岛";
+    for (czzForum *forum in [czzForumManager sharedManager].forums) {
+        if (thread.fid == forum.forumID) {
+            forumName = forum.name;
+            break;
+        }
+    }
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.dateFormat = @"HH:mm";
+    NSString *time = thread.postDateTime ? [formatter stringFromDate:thread.postDateTime] : @"";
+    self.footerLabel.text = [NSString stringWithFormat:@"%@ · %ld 条回复%@%@",
+                             forumName, (long)thread.responseCount,
+                             time.length ? @" · " : @"", time];
+    if (favourite) {
+        self.trailingIconView.image = [CIVIcon imageWithSystemName:@"star.fill" pointSize:16 weight:UIImageSymbolWeightMedium];
+        self.trailingIconView.tintColor = [CIVPalette accent];
+    } else {
+        self.trailingIconView.image = [CIVIcon imageWithSystemName:@"chevron.right" pointSize:12 weight:UIImageSymbolWeightSemibold];
+        self.trailingIconView.tintColor = [CIVPalette tertiaryInk];
+    }
+}
+
+@end
 
 @interface czzFavouriteManagerViewController () <UIStateRestoring>
 @property (nonatomic, strong) NSIndexPath *selectedIndex;
@@ -35,136 +160,224 @@ static NSInteger const respondsHistoryIndex = 2;
 @property (nonatomic, strong) czzThread *selectedThread;
 @property (weak, nonatomic) id selectedManager;
 @property (nonatomic, strong) NSArray *updatedThreads;
-
+@property (strong, nonatomic) UIView *segmentedHeaderView;
+@property (strong, nonatomic) UILabel *sectionLabel;
+@property (strong, nonatomic) UIBarButtonItem *editBarButton;
 @end
 
 @implementation czzFavouriteManagerViewController
-@synthesize title;
-@synthesize internalThreads;
-@synthesize selectedIndex;
-@synthesize threads;
 @synthesize titleSegmentedControl;
+@synthesize historyTypeSegmentedControl;
+@synthesize tableView;
+@synthesize threads;
 @synthesize selectedThread;
 @synthesize selectedManager;
 
 - (void)loadView {
     UIView *rootView = [[UIView alloc] init];
-    rootView.backgroundColor = [UIColor whiteColor];
+    rootView.backgroundColor = [CIVPalette canvas];
     self.view = rootView;
 
-    czzThreadTableView *threadTableView = [[czzThreadTableView alloc] initWithFrame:CGRectZero];
-    threadTableView.translatesAutoresizingMaskIntoConstraints = NO;
-    threadTableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    threadTableView.dataSource = self;
-    threadTableView.delegate = self;
-    [rootView addSubview:threadTableView];
-    self.tableView = threadTableView;
+    czzThreadTableView *threadView = [[czzThreadTableView alloc] initWithFrame:CGRectZero];
+    threadView.translatesAutoresizingMaskIntoConstraints = NO;
+    threadView.backgroundColor = [CIVPalette surface];
+    threadView.separatorColor = [CIVPalette line];
+    threadView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+    threadView.dataSource = self;
+    threadView.delegate = self;
+    threadView.rowHeight = UITableViewAutomaticDimension;
+    threadView.estimatedRowHeight = 84;
+    [threadView registerClass:[CIVSavedThreadCell class] forCellReuseIdentifier:kSavedThreadCellIdentifier];
+    [rootView addSubview:threadView];
+    self.tableView = threadView;
 
+    UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [threadTableView.topAnchor constraintEqualToAnchor:rootView.topAnchor],
-        [threadTableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [threadTableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        [threadTableView.bottomAnchor constraintEqualToAnchor:rootView.safeAreaLayoutGuide.bottomAnchor]
+        [threadView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [threadView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [threadView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [threadView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor]
     ]];
 }
 
-- (void)viewDidLoad
-{
+- (void)viewDidLoad {
     [super viewDidLoad];
-    UISegmentedControl *titleControl = [[UISegmentedControl alloc] initWithItems:@[@"收藏", @"历史"]];
-    titleControl.selectedSegmentIndex = 0;
-    [titleControl addTarget:self action:@selector(titleSegmentedControlAction:) forControlEvents:UIControlEventValueChanged];
-    self.navigationItem.titleView = titleControl;
-    self.titleSegmentedControl = titleControl;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"trash.png"] style:UIBarButtonItemStylePlain target:self action:@selector(editAction:)];
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationItem.title = @"收藏与历史";
 
-    UISegmentedControl *historyControl = [[UISegmentedControl alloc] initWithItems:@[@"浏览", @"发送", @"回复"]];
-    historyControl.selectedSegmentIndex = 0;
-    [historyControl addTarget:self action:@selector(historyTypeSegmentedControlAction:) forControlEvents:UIControlEventValueChanged];
-    self.historyTypeSegmentedControl = historyControl;
-    self.toolbarItems = @[
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil],
-        [[UIBarButtonItem alloc] initWithCustomView:historyControl],
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil]
-    ];
+    UIBarButtonItem *editItem = [[UIBarButtonItem alloc] initWithTitle:@"编辑"
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(editAction:)];
+    editItem.accessibilityLabel = @"编辑列表";
+    self.editBarButton = editItem;
+    self.navigationItem.rightBarButtonItem = editItem;
 
-    self.tableView.estimatedRowHeight = 44;
-    self.tableView.rowHeight = UITableViewAutomaticDimension;
-    
-    // Launch to index
+    UISegmentedControl *titles = [[UISegmentedControl alloc] initWithItems:@[@"收藏", @"历史"]];
+    titles.translatesAutoresizingMaskIntoConstraints = NO;
+    titles.selectedSegmentIndex = 0;
+    [titles addTarget:self action:@selector(titleSegmentedControlAction:) forControlEvents:UIControlEventValueChanged];
+    [CIVStyle styleSegmentedControl:titles];
+    self.titleSegmentedControl = titles;
+
+    UISegmentedControl *historyTypes = [[UISegmentedControl alloc] initWithItems:@[@"浏览", @"发送", @"回复"]];
+    historyTypes.translatesAutoresizingMaskIntoConstraints = NO;
+    historyTypes.selectedSegmentIndex = 0;
+    [historyTypes addTarget:self action:@selector(historyTypeSegmentedControlAction:) forControlEvents:UIControlEventValueChanged];
+    [CIVStyle styleSegmentedControl:historyTypes];
+    self.historyTypeSegmentedControl = historyTypes;
+
+    UILabel *sectionLabel = [[UILabel alloc] init];
+    sectionLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    sectionLabel.font = [CIVTypography caption];
+    sectionLabel.adjustsFontForContentSizeCategory = YES;
+    sectionLabel.textColor = [CIVPalette secondaryInk];
+    self.sectionLabel = sectionLabel;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titles, historyTypes, sectionLabel]];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 8;
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 118)];
+    header.backgroundColor = [CIVPalette canvas];
+    [header addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.topAnchor constraintEqualToAnchor:header.topAnchor constant:10],
+        [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4],
+        [titles.heightAnchor constraintGreaterThanOrEqualToConstant:38],
+        [historyTypes.heightAnchor constraintGreaterThanOrEqualToConstant:34]
+    ]];
+    self.segmentedHeaderView = header;
+    tableView.tableHeaderView = header;
+
     self.titleSegmentedControl.selectedSegmentIndex = self.launchToIndex;
     [self copyDataFromManager];
 }
 
--(void)viewWillAppear:(BOOL)animated{
+- (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    if (title) {
-        self.title = title;
-    }
-    self.view.backgroundColor = [settingCentre viewBackgroundColour];
-    
+    self.view.backgroundColor = [CIVPalette canvas];
+    self.tableView.backgroundColor = [CIVPalette surface];
 }
 
--(void)viewWillDisappear:(BOOL)animated{
+- (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     [historyManager saveCurrentState];
     [favouriteManager saveCurrentState];
 }
 
-#pragma UITableView datasource
--(NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section{
-    return threads.count;
-}
-
-#pragma UITableView delegate
--(UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath{
-    NSString *cell_identifier = THREAD_VIEW_CELL_IDENTIFIER;
-    czzThread *thread = [threads objectAtIndex:indexPath.row];
-
-    czzMenuEnabledTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cell_identifier forIndexPath:indexPath];
-    if (cell){
-        @try {
-            cell.shouldAllowClickOnImage= NO;
-            cell.parentThread = thread;
-            cell.thread = thread;
-            cell.nightyMode = [settingCentre userDefNightyMode];
-            [cell renderContent]; // Render content must be done manually.
-        } @catch (NSException *exception) {
-            DLog(@"%@", exception)
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.segmentedHeaderView && CGRectGetWidth(self.tableView.bounds) > 0) {
+        CGFloat width = CGRectGetWidth(self.tableView.bounds);
+        if (CGRectGetWidth(self.segmentedHeaderView.frame) != width) {
+            CGRect frame = self.segmentedHeaderView.frame;
+            frame.size.width = width;
+            self.segmentedHeaderView.frame = frame;
+            self.tableView.tableHeaderView = self.segmentedHeaderView;
         }
     }
+}
+
+#pragma mark - Table view
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.threads.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    CIVSavedThreadCell *cell = [table dequeueReusableCellWithIdentifier:kSavedThreadCellIdentifier forIndexPath:indexPath];
+    czzThread *thread = self.threads[indexPath.row];
+    [cell configureWithThread:thread favourite:self.titleSegmentedControl.selectedSegmentIndex == bookmarkIndex];
     return cell;
 }
 
--(void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath{
-    selectedIndex = indexPath;
-    if (selectedIndex.row < threads.count){
-        selectedThread = [threads objectAtIndex:selectedIndex.row];
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    self.selectedIndex = indexPath;
+    if (indexPath.row < self.threads.count) {
+        self.selectedThread = self.threads[indexPath.row];
         czzThreadViewController *threadViewController = [czzThreadViewController new];
-        threadViewController.thread = selectedThread;
+        threadViewController.thread = self.selectedThread;
         [NavigationManager pushViewController:threadViewController animated:YES];
     }
 }
 
--(void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath{
-    if (editingStyle == UITableViewCellEditingStyleDelete){
-        // The table can still hold an index that the backing store no longer has,
-        // e.g. when a second delete arrives before the first reload lands.
-        if (indexPath.row >= threads.count) {
-            [self copyDataFromManager];
-            return;
-        }
-        czzThread* threadToDelete = [threads objectAtIndex:indexPath.row];
-        if (titleSegmentedControl.selectedSegmentIndex == bookmarkIndex) {
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (editingStyle != UITableViewCellEditingStyleDelete) {
+        return;
+    }
+    if (indexPath.row >= self.threads.count) {
+        [self copyDataFromManager];
+        return;
+    }
+    czzThread *threadToDelete = self.threads[indexPath.row];
+    if (self.titleSegmentedControl.selectedSegmentIndex == bookmarkIndex) {
+        [favouriteManager removeFavourite:threadToDelete];
+    } else if (self.titleSegmentedControl.selectedSegmentIndex == historyIndex) {
+        [historyManager removeThread:threadToDelete fromList:[self selectedHistoryListType]];
+    }
+    [self copyDataFromManager];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+    return YES;
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= self.threads.count) {
+        return nil;
+    }
+    czzThread *threadToDelete = self.threads[indexPath.row];
+    UIContextualAction *deleteAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+                                                                               title:@"移除"
+                                                                             handler:^(UIContextualAction * _Nonnull action, UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+        if (self.titleSegmentedControl.selectedSegmentIndex == bookmarkIndex) {
             [favouriteManager removeFavourite:threadToDelete];
-        } else if (titleSegmentedControl.selectedSegmentIndex == historyIndex) {
-            // Only remove the entry from the list currently on screen; the same
-            // thread may also be recorded under the other history tabs.
+        } else {
             [historyManager removeThread:threadToDelete fromList:[self selectedHistoryListType]];
         }
-
         [self copyDataFromManager];
-    }
+        completionHandler(YES);
+    }];
+    return [UISwipeActionsConfiguration configurationWithActions:@[deleteAction]];
+}
+
+#pragma mark - Actions
+
+- (IBAction)editAction:(id)sender {
+    BOOL editing = !self.tableView.editing;
+    [self.tableView setEditing:editing animated:YES];
+    self.editBarButton.title = editing ? @"完成" : @"编辑";
+}
+
+- (IBAction)titleSegmentedControlAction:(id)sender {
+    [self copyDataFromManager];
+}
+
+- (void)historyTypeSegmentedControlAction:(id)sender {
+    [self copyDataFromManager];
+}
+
+- (void)clearCurrentListAction:(id)sender {
+    czzHistoryListType listType = [self selectedHistoryListType];
+    NSString *title = listType == czzHistoryListTypeBrowser ? @"清空浏览记录"
+        : (listType == czzHistoryListTypePosted ? @"清空发送记录" : @"清空回复记录");
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                   message:@"此操作不可撤销"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    [alert addAction:[UIAlertAction actionWithTitle:@"确认清空"
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction * _Nonnull action) {
+        [historyManager clearList:listType];
+        [self copyDataFromManager];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    alert.popoverPresentationController.sourceView = self.view;
+    alert.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (czzHistoryListType)selectedHistoryListType {
@@ -179,32 +392,14 @@ static NSInteger const respondsHistoryIndex = 2;
     }
 }
 
--(BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath{
-    return YES;
-}
-
-#pragma mark - UI actions
-
-- (IBAction)editAction:(id)sender {
-    [self.tableView setEditing:!self.tableView.editing animated:YES];
-}
-
-- (IBAction)titleSegmentedControlAction:(id)sender {
-    [self copyDataFromManager];
-    
-}
-
-- (void)historyTypeSegmentedControlAction:(id)sender {
-    [self copyDataFromManager];
-    
-}
-
--(void)copyDataFromManager {
-    if (titleSegmentedControl.selectedSegmentIndex == bookmarkIndex) {
+- (void)copyDataFromManager {
+    BOOL isHistory = self.titleSegmentedControl.selectedSegmentIndex == historyIndex;
+    if (!isHistory) {
         threads = [favouriteManager favouriteThreads].objectEnumerator.allObjects.mutableCopy;
         selectedManager = favouriteManager;
-    } else if (titleSegmentedControl.selectedSegmentIndex == historyIndex) {
-        // Type of history: broswer, posts, responds.
+        self.historyTypeSegmentedControl.hidden = YES;
+        self.sectionLabel.text = [NSString stringWithFormat:@"已收藏 %lu 条 · 左滑移除", (unsigned long)threads.count];
+    } else {
         NSMutableOrderedSet *historyThreads;
         if (self.historyTypeSegmentedControl.selectedSegmentIndex == browserHistoryIndex) {
             historyThreads = [historyManager browserHistory];
@@ -214,17 +409,64 @@ static NSInteger const respondsHistoryIndex = 2;
             historyThreads = historyManager.respondedThreads;
         }
         selectedManager = historyManager;
-        // Copy before reversing: assigning the manager's own set here would alias
-        // it, so deleting a row would mutate the list mid-enumeration.
-        threads = [NSMutableOrderedSet orderedSetWithArray:[[historyThreads reverseObjectEnumerator] allObjects]]; //hisotry are recorded backward
+        threads = [NSMutableOrderedSet orderedSetWithArray:[[historyThreads reverseObjectEnumerator] allObjects]];
+        self.historyTypeSegmentedControl.hidden = NO;
+        self.sectionLabel.text = [NSString stringWithFormat:@"%lu 条记录 · 自动保存 100 条",
+                                  (unsigned long)threads.count];
     }
+    self.historyTypeSegmentedControl.enabled = isHistory;
+    self.tableView.tableHeaderView = self.segmentedHeaderView;
+    [self updateEmptyState];
+    [self updateFooterAction];
     [self.tableView reloadData];
-    [self.tableView setContentOffset:CGPointZero animated:NO]; // Scroll to top.
-    // If the currently selected title segmented control is history, enable the selection for history type segmented control.
-    self.historyTypeSegmentedControl.enabled = self.titleSegmentedControl.selectedSegmentIndex == historyIndex;
+    [self.tableView setContentOffset:CGPointZero animated:NO];
 }
 
-#pragma mark - UIStateRestoring
+- (void)updateEmptyState {
+    if (self.threads.count > 0) {
+        self.tableView.backgroundView = nil;
+        return;
+    }
+    BOOL isHistory = self.titleSegmentedControl.selectedSegmentIndex == historyIndex;
+    NSString *title = isHistory ? @"还没有浏览记录" : @"还没有收藏";
+    NSString *message = isHistory ? @"打开过的帖子会按时间保存在这里。" : @"在帖子底部点按收藏，稍后可以从这里快速找回。";
+    CIVEmptyStateView *empty = [CIVEmptyStateView emptyStateWithSymbol:isHistory ? @"clock" : @"star"
+                                                                   title:title
+                                                                 message:message
+                                                             actionTitle:nil
+                                                            actionSymbol:nil
+                                                                  target:nil
+                                                                  action:nil];
+    empty.translatesAutoresizingMaskIntoConstraints = YES;
+    empty.frame = self.tableView.bounds;
+    empty.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.backgroundView = empty;
+}
+
+- (void)updateFooterAction {
+    if (self.titleSegmentedControl.selectedSegmentIndex != historyIndex) {
+        self.tableView.tableFooterView = nil;
+        return;
+    }
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetWidth(self.tableView.bounds), 76)];
+    footer.backgroundColor = [CIVPalette canvas];
+    footer.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    czzHistoryListType listType = [self selectedHistoryListType];
+    NSString *title = listType == czzHistoryListTypeBrowser ? @"清空浏览记录"
+        : (listType == czzHistoryListTypePosted ? @"清空发送记录" : @"清空回复记录");
+    CIVButton *button = [CIVButton dangerButtonWithTitle:title systemImageName:@"trash"];
+    [button addTarget:self action:@selector(clearCurrentListAction:) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.topAnchor constraintEqualToAnchor:footer.topAnchor constant:16],
+        [button.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [button.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [button.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-4]
+    ]];
+    self.tableView.tableFooterView = footer;
+}
+
+#pragma mark - State restoration
 
 - (void)encodeRestorableStateWithCoder:(NSCoder *)coder {
     [super encodeRestorableStateWithCoder:coder];
@@ -236,8 +478,8 @@ static NSInteger const respondsHistoryIndex = 2;
 - (void)decodeRestorableStateWithCoder:(NSCoder *)coder {
     self.titleSegmentedControl.selectedSegmentIndex = [coder decodeIntegerForKey:@"titleSegmentedControl"];
     self.historyTypeSegmentedControl.selectedSegmentIndex = [coder decodeIntegerForKey:@"historyTypeSegmentedControl"];
-    NSValue *contentOffsetValue;
-    if ([(contentOffsetValue = [coder decodeObjectForKey:@"TableViewContentOffset"]) isKindOfClass:[NSValue class]]) {
+    NSValue *contentOffsetValue = [coder decodeObjectForKey:@"TableViewContentOffset"];
+    if ([contentOffsetValue isKindOfClass:[NSValue class]]) {
         [self.tableView setContentOffset:contentOffsetValue.CGPointValue];
     }
     [super decodeRestorableStateWithCoder:coder];
@@ -247,11 +489,12 @@ static NSInteger const respondsHistoryIndex = 2;
     [self copyDataFromManager];
 }
 
-+(instancetype)new {
++ (instancetype)new {
     return [[self alloc] init];
 }
 
-+(UIViewController *)newInNavigationController {
++ (UIViewController *)newInNavigationController {
     return [self new];
 }
+
 @end

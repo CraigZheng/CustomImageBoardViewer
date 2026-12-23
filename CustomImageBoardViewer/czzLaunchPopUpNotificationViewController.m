@@ -16,9 +16,10 @@
 
 static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotificationKey";
 
-@interface czzLaunchPopUpNotificationViewController ()
+@interface czzLaunchPopUpNotificationViewController () <UIGestureRecognizerDelegate>
 @property (weak, nonatomic) UISwitch *confirmSwitch;
 @property (weak, nonatomic) UILabel *bodyLabel;
+@property (weak, nonatomic) UIView *cardView;
 @end
 
 @implementation czzLaunchPopUpNotificationViewController
@@ -37,9 +38,11 @@ static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotifica
     self.view = rootView;
 
     UITapGestureRecognizer *backgroundTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBackgroundAction:)];
+    backgroundTap.delegate = self;
     [rootView addGestureRecognizer:backgroundTap];
 
     CIVCardView *card = [[CIVCardView alloc] initWithCornerRadius:24];
+    self.cardView = card;
     [rootView addSubview:card];
     [CIVStyle applyCardShadow:card];
 
@@ -210,6 +213,10 @@ static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotifica
 
 - (IBAction)tapOnBackgroundAction:(id)sender {
     [self dismissViewControllerAnimated:YES completion:self.completionHandler];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    return ![touch.view isDescendantOfView:self.cardView];
 }
 
 #pragma mark - Showing - hiding.

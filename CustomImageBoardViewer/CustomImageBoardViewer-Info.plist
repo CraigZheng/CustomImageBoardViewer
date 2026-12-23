@@ -59,9 +59,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>This app wants to access your camera</string>
+	<string>用于扫描饼干二维码</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于将饼干二维码保存到相册</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app wants to access your photo library</string>
+	<string>用于从系统图片库选择二维码图片</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UINavigationBar</key>

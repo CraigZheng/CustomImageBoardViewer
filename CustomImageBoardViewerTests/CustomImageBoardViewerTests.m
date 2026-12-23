@@ -10,7 +10,6 @@
 #import "czzNotification.h"
 #import "czzNotificationDownloader.h"
 #import "SMXMLDocument.h"
-#import "czzFeedback.h"
 #import "czzSettingsCentre.h"
 #import "czzPost.h"
 #import "czzPostSender.h"
@@ -146,17 +145,6 @@
         NSObject *obj2 = [newSettings valueForKey:property];
         XCTAssertEqualObjects(obj1, obj2, @"%@ not equal!", property);
     }
-}
-
-- (void)testFeedback {
-    czzFeedback *feedback = [czzFeedback new];
-    czzNotification *notification = [czzNotification new];
-    notification.notificationID = @"IOS TEST notification ID";
-    feedback.name = @"IOS TEST";
-    feedback.title = @"IOS TEST";
-    feedback.content = @"IOS TEST";
-    XCTAssertTrue(    [feedback sendFeedback:notification], @"failed to send feedback!");
-    
 }
 
 - (void)testNotification

@@ -135,6 +135,25 @@ static NSString * const respondedHistoryFile = @"responded_history_cache.dat";
     [self saveCurrentState];
 }
 
+-(void)clearList:(czzHistoryListType)listType {
+    NSMutableOrderedSet *list = nil;
+    switch (listType) {
+        case czzHistoryListTypeBrowser:
+            list = self.browserHistory;
+            break;
+        case czzHistoryListTypePosted:
+            list = self.postedThreads;
+            break;
+        case czzHistoryListTypeResponded:
+            list = self.respondedThreads;
+            break;
+    }
+    if (list) {
+        [list removeAllObjects];
+        [self saveCurrentState];
+    }
+}
+
 -(void)restorePreviousState {
     @try {
         NSFileManager *fileManager = [NSFileManager defaultManager];

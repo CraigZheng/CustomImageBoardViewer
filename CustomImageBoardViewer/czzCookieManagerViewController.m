@@ -8,17 +8,117 @@
 
 #import "czzCookieManagerViewController.h"
 #import "czzCookieManager.h"
-#import "czzACTokenUtil.h"
 #import "czzSettingsCentre.h"
 #import "czzAppDelegate.h"
 #import "czzBannerNotificationUtil.h"
-
+#import "UIApplication+Util.h"
 #import "CustomImageBoardViewer-Swift.h"
+
+static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
+
+@interface CIVCookieInfoCell : UITableViewCell
+@property (strong, nonatomic) UILabel *nameLabel;
+@property (strong, nonatomic) CIVBadgeLabel *statusBadge;
+@property (strong, nonatomic) UIButton *duplicateButton;
+@property (strong, nonatomic) UILabel *valueLabel;
+@property (strong, nonatomic) UILabel *domainLabel;
+@property (copy, nonatomic) void (^copyActionHandler)(void);
+- (void)configureWithCookie:(NSHTTPCookie *)cookie inUse:(BOOL)inUse archived:(BOOL)archived;
+@end
+
+@implementation CIVCookieInfoCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.backgroundColor = [CIVPalette surface];
+        self.contentView.backgroundColor = [CIVPalette surface];
+        self.selectionStyle = UITableViewCellSelectionStyleDefault;
+
+        _nameLabel = [[UILabel alloc] init];
+        _nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _nameLabel.font = [CIVTypography secondaryEmphasis];
+        _nameLabel.adjustsFontForContentSizeCategory = YES;
+        _nameLabel.textColor = [CIVPalette ink];
+        [self.contentView addSubview:_nameLabel];
+
+        _statusBadge = [CIVBadgeLabel successBadgeWithText:@"使用中"];
+        [self.contentView addSubview:_statusBadge];
+
+        _duplicateButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _duplicateButton.translatesAutoresizingMaskIntoConstraints = NO;
+        [_duplicateButton setImage:[CIVIcon imageWithSystemName:@"doc.on.doc" pointSize:15 weight:UIImageSymbolWeightMedium] forState:UIControlStateNormal];
+        _duplicateButton.tintColor = [CIVPalette secondaryInk];
+        _duplicateButton.accessibilityLabel = @"复制饼干数值";
+        _duplicateButton.accessibilityTraits = UIAccessibilityTraitButton;
+        [_duplicateButton addTarget:self action:@selector(copyTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self.contentView addSubview:_duplicateButton];
+
+        _valueLabel = [[UILabel alloc] init];
+        _valueLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _valueLabel.font = [CIVTypography monoSmall];
+        _valueLabel.adjustsFontForContentSizeCategory = YES;
+        _valueLabel.textColor = [CIVPalette ink];
+        _valueLabel.numberOfLines = 1;
+        _valueLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        [self.contentView addSubview:_valueLabel];
+
+        _domainLabel = [[UILabel alloc] init];
+        _domainLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _domainLabel.font = [CIVTypography caption];
+        _domainLabel.adjustsFontForContentSizeCategory = YES;
+        _domainLabel.textColor = [CIVPalette secondaryInk];
+        _domainLabel.numberOfLines = 1;
+        [self.contentView addSubview:_domainLabel];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_nameLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:14],
+            [_nameLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12],
+            [_statusBadge.leadingAnchor constraintEqualToAnchor:_nameLabel.trailingAnchor constant:8],
+            [_statusBadge.centerYAnchor constraintEqualToAnchor:_nameLabel.centerYAnchor],
+            [_statusBadge.trailingAnchor constraintLessThanOrEqualToAnchor:_duplicateButton.leadingAnchor constant:-8],
+            [_duplicateButton.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
+            [_duplicateButton.centerYAnchor constraintEqualToAnchor:_nameLabel.centerYAnchor],
+            [_duplicateButton.widthAnchor constraintEqualToConstant:44],
+            [_duplicateButton.heightAnchor constraintEqualToConstant:44],
+            [_valueLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
+            [_valueLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+            [_valueLabel.topAnchor constraintEqualToAnchor:_nameLabel.bottomAnchor constant:7],
+            [_domainLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
+            [_domainLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.contentView.trailingAnchor constant:-14],
+            [_domainLabel.topAnchor constraintEqualToAnchor:_valueLabel.bottomAnchor constant:6],
+            [_domainLabel.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-12]
+        ]];
+    }
+    return self;
+}
+
+- (void)configureWithCookie:(NSHTTPCookie *)cookie inUse:(BOOL)inUse archived:(BOOL)archived {
+    self.nameLabel.text = cookie.name.length ? cookie.name : @"cookie";
+    self.statusBadge.hidden = !(inUse && !archived);
+    self.valueLabel.text = cookie.value;
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.dateFormat = @"dd/MMM/yyyy";
+    NSString *expiry = cookie.expiresDate ? [formatter stringFromDate:cookie.expiresDate] : @"会话饼干";
+    self.domainLabel.text = [NSString stringWithFormat:@"%@ · 有效至 %@", cookie.domain ?: @"www.nmbxd1.com", expiry];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@", self.nameLabel.text, archived ? @"保鲜区" : @"当前使用", self.valueLabel.text];
+}
+
+- (void)copyTapped {
+    if (self.copyActionHandler) {
+        self.copyActionHandler();
+    }
+}
+
+@end
 
 @interface czzCookieManagerViewController () <UITableViewDataSource, UITableViewDelegate>
 @property czzCookieManager *cookieManager;
 @property (nonatomic, strong) NSHTTPCookie *selectedCookie;
 @property NSArray *cookiesDataSource;
+@property (strong, nonatomic) UIView *headerView;
+@property (strong, nonatomic) UIView *footerView;
+@property (strong, nonatomic) UILabel *countLabel;
 @end
 
 @implementation czzCookieManagerViewController
@@ -28,238 +128,269 @@
 @synthesize cookieManagerSegmentControl;
 @synthesize saveCookieBarButtonItem;
 
-static NSString *cookie_info_tableview_cell_identifier = @"cookie_info_table_view_cell_identifier";
-
 - (void)viewDidLoad {
-  [super viewDidLoad];
-  cookieManager = CookieManager;
+    [super viewDidLoad];
+    cookieManager = CookieManager;
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 
-  UISegmentedControl *segmentControl = [[UISegmentedControl alloc] initWithItems:@[@"新鲜", @"保鲜"]];
-  segmentControl.selectedSegmentIndex = 0;
-  [segmentControl addTarget:self action:@selector(cookieManagerSegmentControlAction:) forControlEvents:UIControlEventValueChanged];
-  self.navigationItem.titleView = segmentControl;
-  self.cookieManagerSegmentControl = segmentControl;
-  self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"add_user.png"] style:UIBarButtonItemStylePlain target:self action:@selector(addCookieAction:)];
+    UISegmentedControl *segmentControl = [[UISegmentedControl alloc] initWithItems:@[@"新鲜", @"保鲜"]];
+    segmentControl.selectedSegmentIndex = 0;
+    [segmentControl addTarget:self action:@selector(cookieManagerSegmentControlAction:) forControlEvents:UIControlEventValueChanged];
+    [CIVStyle styleSegmentedControl:segmentControl];
+    self.navigationItem.titleView = segmentControl;
+    self.cookieManagerSegmentControl = segmentControl;
 
-  cookieManagerTableView.backgroundColor = [settingCentre viewBackgroundColour];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if ([cookieManager currentACCookies].count <= 0) {
-      [self addCookieAction:self];
-    }
-  });
+    UIButton *addControl = [UIButton buttonWithType:UIButtonTypeSystem];
+    addControl.frame = CGRectMake(0, 0, 36, 36);
+    [addControl setImage:[CIVIcon imageWithSystemName:@"plus" pointSize:17 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    addControl.tintColor = [CIVPalette accent];
+    addControl.accessibilityLabel = @"扫描或导入饼干";
+    addControl.accessibilityTraits = UIAccessibilityTraitButton;
+    [addControl addTarget:self action:@selector(addCookieAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:addControl];
+
+    [self buildHeaderAndFooter];
+    [self refreshData];
 }
 
 - (void)loadView {
-  UIView *rootView = [[UIView alloc] init];
-  rootView.backgroundColor = [UIColor whiteColor];
-  UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-  tableView.translatesAutoresizingMaskIntoConstraints = NO;
-  tableView.rowHeight = 60;
-  tableView.dataSource = self;
-  tableView.delegate = self;
-  tableView.backgroundColor = [UIColor whiteColor];
-  [rootView addSubview:tableView];
-  [NSLayoutConstraint activateConstraints:@[
-    [tableView.topAnchor constraintEqualToAnchor:rootView.topAnchor],
-    [tableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-    [tableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-    [tableView.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor]
-  ]];
-  self.view = rootView;
-  self.cookieManagerTableView = tableView;
+    UIView *rootView = [[UIView alloc] init];
+    rootView.backgroundColor = [CIVPalette canvas];
+    self.view = rootView;
+
+    UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    tableView.backgroundColor = [CIVPalette canvas];
+    tableView.separatorColor = [CIVPalette line];
+    tableView.rowHeight = UITableViewAutomaticDimension;
+    tableView.estimatedRowHeight = 92;
+    tableView.dataSource = self;
+    tableView.delegate = self;
+    [tableView registerClass:[CIVCookieInfoCell class] forCellReuseIdentifier:kCookieInfoCellIdentifier];
+    [rootView addSubview:tableView];
+    self.cookieManagerTableView = tableView;
+
+    UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [tableView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [tableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [tableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [tableView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor]
+    ]];
 }
 
--(void)viewWillAppear:(BOOL)animated {
-  [super viewWillAppear:animated];
-  self.selectedCookie = nil;
-  [self refreshData];
+- (void)buildHeaderAndFooter {
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 92)];
+    header.backgroundColor = [CIVPalette canvas];
+    CIVCalloutView *callout = [CIVCalloutView infoCalloutWithText:@"饼干用于识别发帖身份，相当于登录凭证。请勿把饼干或二维码分享给陌生人。"];
+    [header addSubview:callout];
+    [NSLayoutConstraint activateConstraints:@[
+        [callout.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [callout.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [callout.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [callout.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-4]
+    ]];
+    self.headerView = header;
+    self.cookieManagerTableView.tableHeaderView = header;
+
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 118)];
+    footer.backgroundColor = [CIVPalette canvas];
+    CIVButton *scanButton = [CIVButton primaryButtonWithTitle:@"扫描 / 导入饼干" systemImageName:@"qrcode.viewfinder"];
+    [scanButton addTarget:self action:@selector(addCookieAction:) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:scanButton];
+    UILabel *footnote = [[UILabel alloc] init];
+    footnote.translatesAutoresizingMaskIntoConstraints = NO;
+    footnote.font = [CIVTypography caption];
+    footnote.adjustsFontForContentSizeCategory = YES;
+    footnote.textColor = [CIVPalette tertiaryInk];
+    footnote.textAlignment = NSTextAlignmentCenter;
+    footnote.text = @"没有饼干也可以只看帖；发帖前需要先导入。";
+    [footer addSubview:footnote];
+    [NSLayoutConstraint activateConstraints:@[
+        [scanButton.topAnchor constraintEqualToAnchor:footer.topAnchor constant:8],
+        [scanButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [scanButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [footnote.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
+        [footnote.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [footnote.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [footnote.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-4]
+    ]];
+    self.footerView = footer;
+    self.cookieManagerTableView.tableFooterView = footer;
 }
 
-#pragma mark - Segue
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self resizeHeaderView:self.headerView];
+    [self resizeFooterView:self.footerView];
+}
 
--(void)showCookieDetailForCookie:(NSHTTPCookie *)cookie {
-  CookieDetailTableViewController *cookieDetailTableViewController = [[CookieDetailTableViewController alloc] initWithStyle:UITableViewStylePlain];
-  SettingsHost activeHost = SettingsHostAC;
-  if (cookie) {
-    if ([settingCentre.ac_isle_host containsString:cookie.domain]) {
-      activeHost = SettingsHostAC;
-    } else if ([settingCentre.bt_isle_host containsString:cookie.domain]) {
-      activeHost = SettingsHostBT;
+- (void)resizeHeaderView:(UIView *)view {
+    CGFloat width = CGRectGetWidth(self.cookieManagerTableView.bounds);
+    if (!view || width <= 0) return;
+    CGSize size = [view systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                         withHorizontalFittingPriority:UILayoutPriorityRequired
+                               verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (CGRectGetWidth(view.frame) != width || fabs(CGRectGetHeight(view.frame) - size.height) > 0.5) {
+        view.frame = CGRectMake(0, 0, width, size.height);
+        self.cookieManagerTableView.tableHeaderView = view;
     }
-    cookieDetailTableViewController.cookieValue = cookie.value;
-    cookieDetailTableViewController.originalCookie = cookie;
-    cookieDetailTableViewController.isOriginalCookieFromArchive = self.cookieManagerSegmentControl.selectedSegmentIndex == 1;
-  }
-  cookieDetailTableViewController.isEditable = true;
-  cookieDetailTableViewController.activeHost = activeHost;
-  [self.navigationController pushViewController:cookieDetailTableViewController animated:YES];
 }
 
-#pragma mark - UITableViewDataSource
--(NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-  return cookiesDataSource.count;
+- (void)resizeFooterView:(UIView *)view {
+    CGFloat width = CGRectGetWidth(self.cookieManagerTableView.bounds);
+    if (!view || width <= 0) return;
+    CGSize size = [view systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                         withHorizontalFittingPriority:UILayoutPriorityRequired
+                               verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (CGRectGetWidth(view.frame) != width || fabs(CGRectGetHeight(view.frame) - size.height) > 0.5) {
+        view.frame = CGRectMake(0, 0, width, size.height);
+        self.cookieManagerTableView.tableFooterView = view;
+    }
 }
 
--(UITableViewCell *)cookieInfoCellForTableView:(UITableView *)tableView {
-  UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cookie_info_tableview_cell_identifier];
-  if (cell) {
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.selectedCookie = nil;
+    [self refreshData];
+}
+
+#pragma mark - Navigation
+
+- (void)showCookieDetailForCookie:(NSHTTPCookie *)cookie {
+    CookieDetailTableViewController *detail = [[CookieDetailTableViewController alloc] initWithStyle:UITableViewStylePlain];
+    if (cookie) {
+        detail.cookieValue = cookie.value;
+        detail.originalCookie = cookie;
+        detail.isOriginalCookieFromArchive = self.cookieManagerSegmentControl.selectedSegmentIndex == 1;
+    }
+    detail.isEditable = true;
+    detail.activeHost = SettingsHostAC; // The uplift exposes only the main island.
+    [self.navigationController pushViewController:detail animated:YES];
+}
+
+#pragma mark - Table view
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return 1;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.cookiesDataSource.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return self.cookieManagerSegmentControl.selectedSegmentIndex == 0 ? @"当前使用" : @"保鲜区";
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    CIVCookieInfoCell *cell = [tableView dequeueReusableCellWithIdentifier:kCookieInfoCellIdentifier forIndexPath:indexPath];
+    NSHTTPCookie *cookie = self.cookiesDataSource[indexPath.row];
+    NSHTTPCookie *inUseCookie = [cookieManager currentInUseCookie];
+    BOOL inUse = inUseCookie &&
+        [cookie.domain isEqual:inUseCookie.domain] &&
+        [cookie.value isEqualToString:inUseCookie.value];
+    BOOL archived = self.cookieManagerSegmentControl.selectedSegmentIndex == 1;
+    [cell configureWithCookie:cookie inUse:inUse archived:archived];
+    __weak typeof(self) weakSelf = self;
+    cell.copyActionHandler = ^{
+        [[UIPasteboard generalPasteboard] setString:cookie.value ?: @""];
+        [czzBannerNotificationUtil displayMessage:@"饼干数值已复制" position:BannerNotificationPositionTop];
+        (void)weakSelf;
+    };
     return cell;
-  }
-  cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:cookie_info_tableview_cell_identifier];
-  UILabel *contentLabel = [self cookieLabelWithTag:1 font:[UIFont systemFontOfSize:14] color:[UIColor blackColor]];
-  contentLabel.numberOfLines = 0;
-  contentLabel.minimumScaleFactor = 0.5;
-  contentLabel.adjustsFontSizeToFitWidth = YES;
-  [contentLabel setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
-  UILabel *nameLabel = [self cookieLabelWithTag:2 font:[UIFont boldSystemFontOfSize:15] color:[UIColor blackColor]];
-  nameLabel.numberOfLines = 0;
-  nameLabel.minimumScaleFactor = 0.5;
-  nameLabel.adjustsFontSizeToFitWidth = YES;
-  UILabel *domainLabel = [self cookieLabelWithTag:3 font:[UIFont systemFontOfSize:15] color:[UIColor colorWithWhite:0.667 alpha:1]];
-  domainLabel.minimumScaleFactor = 0.5;
-  domainLabel.adjustsFontSizeToFitWidth = YES;
-  [domainLabel setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
-  UILabel *expiryLabel = [self cookieLabelWithTag:4 font:[UIFont systemFontOfSize:12] color:[UIColor colorWithRed:1 green:0.6795437536 blue:0.06947360188 alpha:1]];
-  expiryLabel.minimumScaleFactor = 0.5;
-  expiryLabel.adjustsFontSizeToFitWidth = YES;
-  [expiryLabel setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
-  [cell.contentView addSubview:nameLabel];
-  [cell.contentView addSubview:contentLabel];
-  [cell.contentView addSubview:domainLabel];
-  [cell.contentView addSubview:expiryLabel];
-  [NSLayoutConstraint activateConstraints:@[
-    [nameLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-    [nameLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
-    [nameLabel.widthAnchor constraintEqualToConstant:70],
-    [contentLabel.leadingAnchor constraintEqualToAnchor:nameLabel.trailingAnchor],
-    [contentLabel.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor],
-    [contentLabel.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
-    [contentLabel.bottomAnchor constraintEqualToAnchor:nameLabel.bottomAnchor],
-    [domainLabel.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
-    [domainLabel.topAnchor constraintEqualToAnchor:contentLabel.bottomAnchor],
-    [domainLabel.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
-    [expiryLabel.leadingAnchor constraintEqualToAnchor:domainLabel.trailingAnchor],
-    [expiryLabel.topAnchor constraintEqualToAnchor:domainLabel.topAnchor],
-    [expiryLabel.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
-    [cell.contentView.trailingAnchor constraintEqualToAnchor:expiryLabel.trailingAnchor constant:20]
-  ]];
-  return cell;
 }
 
-- (UILabel *)cookieLabelWithTag:(NSInteger)tag font:(UIFont *)font color:(UIColor *)color {
-  UILabel *label = [[UILabel alloc] init];
-  label.translatesAutoresizingMaskIntoConstraints = NO;
-  label.tag = tag;
-  label.font = font;
-  label.textColor = color;
-  label.textAlignment = NSTextAlignmentCenter;
-  return label;
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    self.selectedCookie = self.cookiesDataSource[indexPath.row];
+    [self showCookieDetailForCookie:self.selectedCookie];
 }
 
--(UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-  UITableViewCell *cell = [self cookieInfoCellForTableView:tableView];
-  UILabel *expiryLabel = (UILabel *)[cell viewWithTag:4];
-  UILabel *domainLabel = (UILabel*) [cell viewWithTag:3];
-  UILabel *nameLabel = (UILabel*) [cell viewWithTag:2];
-  UILabel *contentLabel = (UILabel*) [cell viewWithTag:1];
-  
-  NSHTTPCookie *cookie = [cookiesDataSource objectAtIndex:indexPath.row];
-  nameLabel.text = cookie.name;
-  contentLabel.text = cookie.value;
-  domainLabel.text = cookie.domain;
-  NSDateFormatter *dateFormatter = [NSDateFormatter new];
-  dateFormatter.dateFormat = @"dd/MMM/yyyy";
-  expiryLabel.text = [NSString stringWithFormat:@"有效期至:%@", [dateFormatter stringFromDate:cookie.expiresDate]];
-  
-  //colour for nighty mode
-  nameLabel.textColor = contentLabel.textColor = [settingCentre contentTextColour];
-  //highlight the currently in use cookie
-  NSHTTPCookie *inUseCookie = [cookieManager currentInUseCookie];
-  if ([cookie.domain isEqual:inUseCookie.domain] && [cookie.value isEqualToString:inUseCookie.value]) {
-    cell.contentView.backgroundColor = [UIColor groupTableViewBackgroundColor];
-  } else {
-    cell.contentView.backgroundColor = [settingCentre viewBackgroundColour];
-  }
-  
-  return cell;
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    __weak typeof(self) weakSelf = self;
+    UIContextualAction *deleteAction = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+                                                                               title:@"删除"
+                                                                             handler:^(UIContextualAction * _Nonnull action, UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
+        weakSelf.selectedCookie = weakSelf.cookiesDataSource[indexPath.row];
+        [weakSelf showConfirmDeleteAlertView];
+        completionHandler(YES);
+    }];
+    return [UISwipeActionsConfiguration configurationWithActions:@[deleteAction]];
 }
 
-#pragma mark - UITableViewDelegate
--(void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-  self.selectedCookie = [cookiesDataSource objectAtIndex:indexPath.row];
-  [self showCookieDetailForCookie:self.selectedCookie];
+- (void)showConfirmDeleteAlertView {
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"删除饼干"
+                                                                            message:@"这个饼干将会被删除"
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alertController addAction:[UIAlertAction actionWithTitle:@"确认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [weakSelf deleteSelectedCookie];
+    }]];
+    [self presentViewController:alertController animated:YES completion:nil];
 }
 
--(BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath{
-  return NO;
+- (void)deleteSelectedCookie {
+    if (self.cookieManagerSegmentControl.selectedSegmentIndex == 0) {
+        [cookieManager deleteCookie:self.selectedCookie];
+    } else {
+        [cookieManager deleteArchiveCookie:self.selectedCookie];
+    }
+    [czzBannerNotificationUtil displayMessage:@"饼干已删除" position:BannerNotificationPositionTop];
+    [self refreshData];
 }
 
--(void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath{
-  if (editingStyle == UITableViewCellEditingStyleDelete){
-    [self showConfirmDeleteAlertView];
-  }
-}
+#pragma mark - Actions
 
 - (IBAction)editAction:(id)sender {
-  [self refreshData];
-  [cookieManagerTableView setEditing:!cookieManagerTableView.isEditing animated:YES];
-}
-
-- (IBAction)unwindToCookieManagerViewController:(UIStoryboardSegue *)sender {
-  // Unwind segue.
-}
-
--(void)showConfirmDeleteAlertView {
-  UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"删除饼干"
-                                                                          message:@"这个饼干将会被删除"
-                                                                   preferredStyle:UIAlertControllerStyleAlert];
-  [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-  __weak typeof(self) weakSelf = self;
-  [alertController addAction:[UIAlertAction actionWithTitle:@"确认" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-    [weakSelf deleteSelectedCookie];
-  }]];
-  [self presentViewController:alertController animated:YES completion:nil];
-}
-
--(void)deleteSelectedCookie {
-  if (cookieManagerSegmentControl.selectedSegmentIndex == 0) {
-    [cookieManager deleteCookie:self.selectedCookie];
-  } else if (cookieManagerSegmentControl.selectedSegmentIndex == 1) {
-    [cookieManager deleteArchiveCookie:self.selectedCookie];
-  }
-  [czzBannerNotificationUtil displayMessage:@"饼干已删除" position:BannerNotificationPositionTop];
-  [self refreshData];
+    [self refreshData];
 }
 
 - (IBAction)cookieManagerSegmentControlAction:(id)sender {
-  self.selectedCookie = nil;
-  [self refreshData];
+    self.selectedCookie = nil;
+    [self refreshData];
 }
 
 - (IBAction)addCookieAction:(id)sender {
-  QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
-  [self.navigationController pushViewController:scanner animated:YES];
+    QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
+    [self.navigationController pushViewController:scanner animated:YES];
 }
 
--(void)refreshData {
-  switch (cookieManagerSegmentControl.selectedSegmentIndex) {
-    case 0:
-      cookiesDataSource = [cookieManager currentACCookies];
-      break;
-    case 1:
-      cookiesDataSource = [cookieManager archivedCookies];
-      break;
-    default:
-      cookiesDataSource = [cookieManager currentACCookies];
-      break;
-  }
-  
-  [cookieManagerTableView reloadData];
-  
+- (void)refreshData {
+    if (!self.cookieManagerSegmentControl) {
+        return;
+    }
+    if (self.cookieManagerSegmentControl.selectedSegmentIndex == 0) {
+        self.cookiesDataSource = [cookieManager currentACCookies];
+    } else {
+        self.cookiesDataSource = [cookieManager archivedCookies];
+    }
+    [self.cookieManagerTableView reloadData];
+    [self updateEmptyState];
 }
 
-+(instancetype)new {
-  return [[self alloc] init];
+- (void)updateEmptyState {
+    if (self.cookiesDataSource.count > 0) {
+        self.cookieManagerTableView.backgroundView = nil;
+        return;
+    }
+    BOOL archive = self.cookieManagerSegmentControl.selectedSegmentIndex == 1;
+    CIVEmptyStateView *empty = [CIVEmptyStateView emptyStateWithSymbol:@"key"
+                                                                  title:archive ? @"还没有归档饼干" : @"还没有饼干"
+                                                                message:archive ? @"用过的饼干会归档保存在这里。" : @"扫描二维码或从系统图片库导入饼干后即可发帖与回复。"
+                                                            actionTitle:archive ? nil : @"扫描 / 导入饼干"
+                                                           actionSymbol:archive ? nil : @"qrcode.viewfinder"
+                                                                 target:self
+                                                                 action:archive ? nil : @selector(addCookieAction:)];
+    empty.translatesAutoresizingMaskIntoConstraints = YES;
+    empty.frame = self.cookieManagerTableView.bounds;
+    empty.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.cookieManagerTableView.backgroundView = empty;
+}
+
++ (instancetype)new {
+    return [[self alloc] init];
 }
 
 @end

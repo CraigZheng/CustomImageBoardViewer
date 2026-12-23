@@ -7,7 +7,6 @@
 #import "czzHomeViewController.h"
 #import "czzThreadViewController.h"
 #import "czzSettingsViewController.h"
-#import "czzFeedbackViewController.h"
 #import "czzThread.h"
 
 @interface VerifyUIResizing : XCTestCase

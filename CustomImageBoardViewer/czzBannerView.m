@@ -7,6 +7,7 @@
 //
 
 #import "czzBannerView.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface czzBannerView()
 @property (strong, nonatomic) UILabel *titleLabel;
@@ -32,21 +33,22 @@
 }
 
 - (void)setupViews {
-    self.backgroundColor = [UIColor colorWithRed:255.0/255.0 green:161.0/255.0 blue:71.0/255.0 alpha:1.0];
+    self.backgroundColor = [CIVPalette ink];
     
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.numberOfLines = 0;
-    self.titleLabel.font = [UIFont systemFontOfSize:15];
-    self.titleLabel.textColor = [UIColor whiteColor];
+    self.titleLabel.font = [CIVTypography secondaryEmphasis];
+    self.titleLabel.adjustsFontForContentSizeCategory = YES;
+    self.titleLabel.textColor = [CIVPalette canvas];
     [self addSubview:self.titleLabel];
     
     self.cancelButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-    UIImage *cancelButtonImage = [[UIImage imageNamed:@"delete.png"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIImage *cancelButtonImage = [[CIVIcon imageWithSystemName:@"xmark" fallbackAsset:@"delete.png"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     [self.cancelButton setImage:cancelButtonImage forState:UIControlStateNormal];
-    self.cancelButton.tintColor = [UIColor whiteColor];
+    self.cancelButton.tintColor = [CIVPalette canvas];
     [self.cancelButton addTarget:self action:@selector(cancelButtonAction:) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:self.cancelButton];
     

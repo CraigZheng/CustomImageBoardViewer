@@ -77,7 +77,11 @@
                 self.cellType == czzThreadViewCommandStatusCellViewTypeReleaseToLoadMore) {
                 NSInteger loaded = 0;
                 for (ContentPage *page in threadManager.threads) {
-                    loaded += page.displayableThreadCount;
+                    NSInteger pageCount = page.displayableThreadCount;
+                    if (page.pageNumber == 0 && pageCount > 0) {
+                        pageCount -= 1; // Exclude the OP from the reply count.
+                    }
+                    loaded += MAX(0, pageCount);
                 }
                 NSInteger total = threadManager.parentThread.responseCount > 0 ? threadManager.parentThread.responseCount : MAX(loaded, 1);
                 detailString = [NSString stringWithFormat:@"已显示 %ld / %ld 条回复", (long)loaded, (long)total];

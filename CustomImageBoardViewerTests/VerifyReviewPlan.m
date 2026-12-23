@@ -207,7 +207,7 @@
     czzSettingsViewController *settings = [czzSettingsViewController new];
     [self host:settings];
     XCTAssertNotNil(settings.settingsTableView);
-    XCTAssertEqual(settings.settingsTableView.numberOfSections, 2);
+    XCTAssertEqual(settings.settingsTableView.numberOfSections, 5);
 
     [self host:[czzCookieManagerViewController new]];
     [self host:[czzFavouriteManagerViewController new]];

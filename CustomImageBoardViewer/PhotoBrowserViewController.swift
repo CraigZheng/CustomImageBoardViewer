@@ -76,6 +76,13 @@ import UIKit
         scheduleHideControls()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        hideControlsWorkItem?.cancel()
+        navigationController?.setNavigationBarHidden(false, animated: false)
+        navigationController?.navigationBar.tintColor = CIVPalette.accent()
+    }
+
     @objc func setCurrentPhotoIndex(_ index: Int) {
         guard sources.indices.contains(index) else { return }
         let direction: UIPageViewController.NavigationDirection = index >= currentIndex ? .forward : .reverse

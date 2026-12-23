@@ -10,7 +10,6 @@
 #import "czzAppDelegate.h"
 #import "czzNotificationDownloader.h"
 #import "czzNotificationManager.h"
-#import "czzNotificationCentreTableViewController.h"
 
 @interface czzNotificationBannerViewController ()<czzNotificationDownloaderDelegate>
 @property NSTimer *updateTextTimer;
@@ -236,14 +235,8 @@
 
 - (IBAction)tapOnViewAction:(id)sender {
     DDLogDebug(@"tap on view");
-    if (homeViewController) {
-        czzNotificationCentreTableViewController *notificationCentreViewController = [czzNotificationCentreTableViewController new];
-        notificationCentreViewController.currentNotification = currentNotification;
-        notificationCentreViewController.notifications = notifications;
-        
-        [homeViewController pushViewController:notificationCentreViewController animated:YES];
-        [self dismissAction:nil];
-    }
+    // The notification centre has been retired because the backend no longer
+    // supports notifications. The dormant banner controller is kept unreachable.
 }
 
 -(BOOL)shouldShow {

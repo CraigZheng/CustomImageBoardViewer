@@ -8,12 +8,16 @@
 
 #import "UINavigationController+Util.h"
 #import "czzSettingsCentre.h"
-#import "CustomImageBoardViewer-Swift.h"
+#import <objc/message.h>
 
 @implementation UINavigationController (Util)
 
 -(void)applyAppearance {
-    [CIVStyle configureWithLargeTitleNavigationController:self];
+    Class styleClass = NSClassFromString(@"CIVStyle");
+    SEL selector = NSSelectorFromString(@"configureWithLargeTitleNavigationController:");
+    if (styleClass && [styleClass respondsToSelector:selector]) {
+        ((void (*)(id, SEL, UINavigationController *))objc_msgSend)(styleClass, selector, self);
+    }
 }
 
 -(void)replaceLastViewControllerWithViewController:(UIViewController *)controller animated:(BOOL)animated {

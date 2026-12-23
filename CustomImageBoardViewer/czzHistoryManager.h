@@ -34,6 +34,7 @@ typedef NS_ENUM(NSInteger, czzHistoryListType) {
 /// Removes the thread from one history list only, leaving the other two intact.
 -(BOOL)removeThread:(czzThread*)thread fromList:(czzHistoryListType)listType;
 -(void)clearRecord;
+-(void)clearList:(czzHistoryListType)listType;
 -(void)saveCurrentState;
 
 +(instancetype)sharedInstance;

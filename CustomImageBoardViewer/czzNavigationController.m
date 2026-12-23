@@ -19,7 +19,6 @@
 @end
 
 @implementation czzNavigationController
-@synthesize notificationBannerViewController;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -30,13 +29,6 @@
     [SlideNavigationController sharedInstance].enableSwipeGesture = YES;
     [SlideNavigationController sharedInstance].panGestureSideOffset = 0;
     [self applyAppearance];
-
-    //notification banner view
-    notificationBannerViewController = [czzNotificationBannerViewController new];
-    CGRect frame;
-    frame = CGRectMake(0, 0, self.navigationBar.frame.size.width, self.navigationBar.frame.size.height);
-    notificationBannerViewController.view.frame = frame;
-    notificationBannerViewController.homeViewController = self;
 }
 
 #pragma mark - Getters

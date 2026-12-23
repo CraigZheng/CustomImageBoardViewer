@@ -12,247 +12,314 @@ protocol MarkerColourPickerViewControllerProtocol {
     func didFinishSelecting(colour: UIColor?, for UID: String?)
 }
 
-class MarkerColourPickerViewController: UIViewController {
+final class MarkerColourPickerViewController: UIViewController {
     var delegate: MarkerColourPickerViewControllerProtocol?
-    
     var UID: String? {
         didSet {
-            uidLabel?.text = UID
+            updateHeader()
         }
     }
     var nickname: String? {
         didSet {
-            nicknameTextField?.text = nickname
+            nicknameField?.text = nickname
         }
     }
     var selectedColour: UIColor? {
         didSet {
-            if selectedColour == lastColour {
-                flagImageView?.image = UIImage.init(named: "poison")?.withRenderingMode(.alwaysTemplate)
-                flagImageView?.tintColor = UIColor.black
-            } else {
-                flagImageView?.image = UIImage.init(named: "flag")?.withRenderingMode(.alwaysTemplate)
-                flagImageView?.tintColor = selectedColour
-            }
+            updateSelection()
         }
     }
-    
-    // RRGGBB hex colors in the same order as the image
-    private let colorArray = [ 0x000000, 0xfe0000, 0xff7900, 0xffb900, 0xffde00, 0xfcff00, 0xd2ff00, 0x05c000, 0x00c0a7, 0x0600ff, 0x6700bf, 0x9500c0, 0xbf0199, 0xffffff ]
-    private let lastColour = MarkerColourPickerViewController.uiColorFromHex(rgbValue:0xffffff)
-    
-    private var uidLabel: UILabel?
-    private var nicknameTextField: UITextField?
-    private var flagImageView: UIImageView? {
-        didSet {
-            flagImageView?.image = UIImage.init(named: "flag")?.withRenderingMode(.alwaysTemplate)
-            // The initial colour is light gray.
-            flagImageView?.tintColor = UIColor.lightGray
-        }
-    }
+
+    static let blockColour = UIColor.white
+    private let palette: [UIColor] = [
+        UIColor(red: 0.09, green: 0.094, blue: 0.102, alpha: 1),
+        UIColor(red: 0.725, green: 0.188, blue: 0.141, alpha: 1),
+        UIColor(red: 0.914, green: 0.306, blue: 0.141, alpha: 1),
+        UIColor(red: 0.851, green: 0.604, blue: 0.110, alpha: 1),
+        UIColor(red: 0.184, green: 0.490, blue: 0.310, alpha: 1),
+        UIColor(red: 0.255, green: 0.412, blue: 0.788, alpha: 1),
+        UIColor(red: 0.435, green: 0.294, blue: 0.722, alpha: 1),
+        UIColor(red: 0.561, green: 0.580, blue: 0.612, alpha: 1)
+    ]
+
+    private var subtitleLabel: UILabel?
+    private var flagTile: UIView?
+    private var flagView: UIImageView?
+    private var nicknameField: CIVTextField?
+    private var swatchButtons: [UIButton] = []
+    private var blockButton: CIVButton?
+    private var saveButton: CIVButton?
 
     override func loadView() {
         let rootView = UIView()
-        rootView.backgroundColor = UIColor(white: 0, alpha: 0.157613255)
+        rootView.backgroundColor = CIVPalette.surface()
         view = rootView
 
-        let fillerView = UIView()
-        fillerView.translatesAutoresizingMaskIntoConstraints = false
-        fillerView.backgroundColor = .clear
-        fillerView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapOnBackgroundView)))
-        rootView.addSubview(fillerView)
+        let scrollView = UIScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
+        rootView.addSubview(scrollView)
 
-        let sheetView = UIView()
-        sheetView.translatesAutoresizingMaskIntoConstraints = false
-        sheetView.backgroundColor = .white
-        rootView.addSubview(sheetView)
+        let stack = UIStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 12
+        scrollView.addSubview(stack)
 
-        let nicknameField = UITextField()
-        nicknameField.translatesAutoresizingMaskIntoConstraints = false
-        nicknameField.isUserInteractionEnabled = false
-        nicknameField.borderStyle = .roundedRect
-        nicknameField.placeholder = "昵称"
-        nicknameField.textAlignment = .center
-        nicknameField.font = .systemFont(ofSize: 14)
-        sheetView.addSubview(nicknameField)
-        nicknameTextField = nicknameField
+        let header = CIVSheetHeaderView(title: "标记用户", subtitle: nil, target: self, action: #selector(cancelAction))
+        stack.addArrangedSubview(header)
 
-        let nicknameButton = UIButton(type: .system)
-        nicknameButton.translatesAutoresizingMaskIntoConstraints = false
-        nicknameButton.addTarget(self, action: #selector(nicknameButtonAction), for: .touchUpInside)
-        sheetView.addSubview(nicknameButton)
+        let subtitle = UILabel()
+        subtitle.font = CIVTypography.secondary()
+        subtitle.adjustsFontForContentSizeCategory = true
+        subtitle.textColor = CIVPalette.secondaryInk()
+        subtitle.numberOfLines = 1
+        subtitleLabel = subtitle
+        stack.insertArrangedSubview(subtitle, at: 1)
 
-        let uid = UILabel()
-        uid.translatesAutoresizingMaskIntoConstraints = false
-        uid.font = .systemFont(ofSize: 17)
-        uid.textColor = UIColor(red: 0.6, green: 0.4, blue: 0.2, alpha: 1)
-        sheetView.addSubview(uid)
-        uidLabel = uid
+        let previewCard = CIVCardView(cornerRadius: 14)
+        previewCard.backgroundColor = CIVPalette.surface2()
+        let tile = UIView()
+        tile.translatesAutoresizingMaskIntoConstraints = false
+        tile.backgroundColor = CIVPalette.accentSoft()
+        tile.layer.cornerRadius = 12
+        tile.layer.cornerCurve = .continuous
+        previewCard.addSubview(tile)
+        flagTile = tile
 
         let flag = UIImageView()
         flag.translatesAutoresizingMaskIntoConstraints = false
-        flag.contentMode = .scaleToFill
-        sheetView.addSubview(flag)
-        flagImageView = flag
+        flag.contentMode = .scaleAspectFit
+        flag.image = CIVIcon.image(systemName: "flag.fill")
+        tile.addSubview(flag)
+        flagView = flag
 
-        let sliderBackground = UIView()
-        sliderBackground.translatesAutoresizingMaskIntoConstraints = false
-        sliderBackground.backgroundColor = UIColor(white: 0.6666666667, alpha: 1)
-        sheetView.addSubview(sliderBackground)
+        let nicknameLabel = UILabel()
+        nicknameLabel.font = CIVTypography.caption()
+        nicknameLabel.adjustsFontForContentSizeCategory = true
+        nicknameLabel.textColor = CIVPalette.secondaryInk()
+        nicknameLabel.text = "昵称"
 
-        let colorBand = UIImageView(image: UIImage(named: "colorband.png"))
-        colorBand.translatesAutoresizingMaskIntoConstraints = false
-        colorBand.contentMode = .scaleToFill
-        sliderBackground.addSubview(colorBand)
+        let field = CIVTextField(placeholder: "昵称（选填）", systemImageName: nil)
+        field.delegate = self
+        field.returnKeyType = .done
+        field.autocorrectionType = .no
+        field.text = nickname
+        nicknameField = field
 
-        let poison = UIImageView(image: UIImage(named: "poison.png"))
-        poison.translatesAutoresizingMaskIntoConstraints = false
-        poison.contentMode = .scaleAspectFit
-        sliderBackground.addSubview(poison)
-
-        let colourSlider = UISlider()
-        colourSlider.translatesAutoresizingMaskIntoConstraints = false
-        colourSlider.minimumValue = 0.5
-        colourSlider.maximumValue = 13.5
-        colourSlider.value = 7.5
-        colourSlider.tintColor = .clear
-        colourSlider.minimumTrackTintColor = .clear
-        colourSlider.maximumTrackTintColor = .clear
-        colourSlider.addTarget(self, action: #selector(colourSliderValueChanged), for: .valueChanged)
-        sliderBackground.addSubview(colourSlider)
-
+        let previewText = UIStackView(arrangedSubviews: [nicknameLabel, field])
+        previewText.translatesAutoresizingMaskIntoConstraints = false
+        previewText.axis = .vertical
+        previewText.spacing = 4
+        previewCard.addSubview(previewText)
         NSLayoutConstraint.activate([
-            fillerView.topAnchor.constraint(equalTo: rootView.safeAreaLayoutGuide.topAnchor),
-            fillerView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            fillerView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            sheetView.topAnchor.constraint(equalTo: fillerView.bottomAnchor),
-            sheetView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            sheetView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
-            rootView.safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: sheetView.bottomAnchor),
-            sheetView.heightAnchor.constraint(equalTo: rootView.heightAnchor, multiplier: 0.5),
+            tile.leadingAnchor.constraint(equalTo: previewCard.leadingAnchor, constant: 12),
+            tile.topAnchor.constraint(equalTo: previewCard.topAnchor, constant: 12),
+            tile.bottomAnchor.constraint(equalTo: previewCard.bottomAnchor, constant: -12),
+            tile.widthAnchor.constraint(equalToConstant: 42),
+            tile.heightAnchor.constraint(equalToConstant: 42),
+            flag.centerXAnchor.constraint(equalTo: tile.centerXAnchor),
+            flag.centerYAnchor.constraint(equalTo: tile.centerYAnchor),
+            flag.widthAnchor.constraint(equalToConstant: 22),
+            flag.heightAnchor.constraint(equalToConstant: 22),
+            previewText.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
+            previewText.trailingAnchor.constraint(equalTo: previewCard.trailingAnchor, constant: -12),
+            previewText.topAnchor.constraint(equalTo: previewCard.topAnchor, constant: 10),
+            previewText.bottomAnchor.constraint(equalTo: previewCard.bottomAnchor, constant: -10)
+        ])
+        stack.addArrangedSubview(previewCard)
+        stack.setCustomSpacing(16, after: previewCard)
 
-            nicknameField.topAnchor.constraint(equalTo: sheetView.topAnchor, constant: 20),
-            nicknameField.centerXAnchor.constraint(equalTo: sheetView.centerXAnchor),
-            nicknameField.widthAnchor.constraint(equalToConstant: 160),
-            nicknameButton.topAnchor.constraint(equalTo: nicknameField.topAnchor),
-            nicknameButton.leadingAnchor.constraint(equalTo: nicknameField.leadingAnchor),
-            nicknameButton.trailingAnchor.constraint(equalTo: nicknameField.trailingAnchor),
-            nicknameButton.bottomAnchor.constraint(equalTo: nicknameField.bottomAnchor),
+        let colourLabel = UILabel()
+        colourLabel.font = CIVTypography.caption()
+        colourLabel.adjustsFontForContentSizeCategory = true
+        colourLabel.textColor = CIVPalette.secondaryInk()
+        colourLabel.text = "标记颜色"
+        stack.addArrangedSubview(colourLabel)
 
-            uid.centerXAnchor.constraint(equalTo: sheetView.centerXAnchor),
-            flag.centerYAnchor.constraint(equalTo: uid.centerYAnchor),
-            flag.topAnchor.constraint(equalTo: nicknameField.bottomAnchor, constant: 8),
-            flag.leadingAnchor.constraint(equalTo: uid.trailingAnchor, constant: 8),
-            flag.widthAnchor.constraint(equalToConstant: 20),
-            flag.heightAnchor.constraint(equalTo: flag.widthAnchor),
+        var buttons: [UIButton] = []
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.spacing = 10
+        grid.alignment = .leading
+        for rowIndex in 0..<2 {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.spacing = 10
+            for columnIndex in 0..<4 {
+                let index = rowIndex * 4 + columnIndex
+                let button = UIButton(type: .custom)
+                button.translatesAutoresizingMaskIntoConstraints = false
+                button.backgroundColor = palette[index]
+                button.layer.cornerRadius = 22
+                button.layer.cornerCurve = .continuous
+                button.layer.borderWidth = 3
+                button.layer.borderColor = UIColor.clear.cgColor
+                button.tag = index
+                button.accessibilityLabel = "颜色 \(index + 1)"
+                button.addTarget(self, action: #selector(colourTapped(_:)), for: .touchUpInside)
+                NSLayoutConstraint.activate([
+                    button.widthAnchor.constraint(equalToConstant: 44),
+                    button.heightAnchor.constraint(equalToConstant: 44)
+                ])
+                buttons.append(button)
+                row.addArrangedSubview(button)
+            }
+            grid.addArrangedSubview(row)
+        }
+        swatchButtons = buttons
+        stack.addArrangedSubview(grid)
 
-            sliderBackground.topAnchor.constraint(equalTo: uid.bottomAnchor, constant: 8),
-            sliderBackground.leadingAnchor.constraint(equalTo: sheetView.leadingAnchor, constant: 20),
-            sheetView.trailingAnchor.constraint(equalTo: sliderBackground.trailingAnchor, constant: 20),
-            colorBand.leadingAnchor.constraint(equalTo: sliderBackground.leadingAnchor, constant: 4),
-            sliderBackground.trailingAnchor.constraint(equalTo: colorBand.trailingAnchor, constant: 4),
-            colorBand.topAnchor.constraint(equalTo: sliderBackground.topAnchor, constant: 2),
-            sliderBackground.bottomAnchor.constraint(equalTo: colorBand.bottomAnchor, constant: 2),
-            colorBand.heightAnchor.constraint(equalToConstant: 30),
-            colourSlider.leadingAnchor.constraint(equalTo: colorBand.leadingAnchor),
-            colourSlider.trailingAnchor.constraint(equalTo: colorBand.trailingAnchor),
-            colourSlider.centerYAnchor.constraint(equalTo: colorBand.centerYAnchor),
-            poison.topAnchor.constraint(equalTo: colorBand.topAnchor, constant: 4),
-            colorBand.bottomAnchor.constraint(equalTo: poison.bottomAnchor, constant: 4),
-            colorBand.trailingAnchor.constraint(equalTo: poison.trailingAnchor, constant: 2)
+        let block = CIVButton.secondary(title: "屏蔽该用户", systemImageName: "hand.raised.fill")
+        block.addTarget(self, action: #selector(blockTapped), for: .touchUpInside)
+        blockButton = block
+        stack.addArrangedSubview(block)
+        stack.setCustomSpacing(16, after: block)
+
+        let cancel = CIVButton.secondary(title: "取消", systemImageName: nil)
+        cancel.addTarget(self, action: #selector(cancelAction), for: .touchUpInside)
+        let save = CIVButton.primary(title: "保存标记", systemImageName: "checkmark")
+        save.addTarget(self, action: #selector(saveAction), for: .touchUpInside)
+        saveButton = save
+        let actions = UIStackView(arrangedSubviews: [cancel, save])
+        actions.axis = .horizontal
+        actions.spacing = 10
+        actions.distribution = .fillEqually
+        stack.addArrangedSubview(actions)
+
+        let remove = CIVButton.danger(title: "移除标记", systemImageName: "trash")
+        remove.addTarget(self, action: #selector(removeAction), for: .touchUpInside)
+        stack.addArrangedSubview(remove)
+
+        let safeArea = rootView.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: safeArea.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -40)
         ])
 
-        let currentUID = UID
-        let currentNickname = nickname
-        let currentColour = selectedColour
-        UID = currentUID
-        nickname = currentNickname
-        selectedColour = currentColour
+        if selectedColour == nil {
+            selectedColour = palette[2]
+        }
     }
 
-    @objc func colourSliderValueChanged(_ sender: UISlider) {
-        selectedColour = MarkerColourPickerViewController.uiColorFromHex(rgbValue: colorArray[Int(sender.value)])
-    }
-    
-    @objc func tapOnBackgroundView(_ sender: AnyObject) {
-        if let UID = self.UID {
-            // Do nickname first, since selectedColour might unhighlight this UID.
-            if let nickname = nickname {
-                czzMarkerManager.sharedInstance().highlightUID(UID, withNickname: nickname)
-                czzMarkerManager.sharedInstance().pendingHighlightUIDs.remove(UID)
-            }
-            if let selectedColour = self.selectedColour {
-                if selectedColour == lastColour {
-                    czzMarkerManager.sharedInstance().pendingHighlightUIDs.remove(UID)
-                    czzMarkerManager.sharedInstance().unHighlightUID(UID)
-                    czzMarkerManager.sharedInstance().blockUID(UID)
-                } else {
-                    czzMarkerManager.sharedInstance().unBlockUID(UID)
-                    czzMarkerManager.sharedInstance().highlightUID(UID, withColour: selectedColour)
-                }
-            }
-        }
-        _ = navigationController?.popViewController(animated: true)
-        dismiss(animated: true, completion:nil)
-    }
-    
-    @objc func nicknameButtonAction(_ sender: AnyObject) {
-        // Show a text alertview for entering nickname.
-        let textAlertView = UIAlertView(title: "",
-                                        message: "自定义一个昵称（可以留空）",
-                                        delegate: self,
-                                        cancelButtonTitle: "取消",
-                                        otherButtonTitles: "确定")
-        textAlertView.alertViewStyle = .plainTextInput
-        textAlertView.textField(at: 0)?.delegate = self
-        textAlertView.show()
-    }
-    
     override func viewDidLoad() {
         super.viewDidLoad()
-        uidLabel?.text = UID
-        nicknameTextField?.text = nickname
-        if let selectedColour = selectedColour {
-            flagImageView?.tintColor = selectedColour
+        nicknameField?.text = nickname
+        updateHeader()
+        updateSelection()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if sheetPresentationController == nil {
+            CIVSheet.configure(self)
         }
     }
-    
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         delegate?.didFinishSelecting(colour: selectedColour, for: UID)
     }
 
-    private class func uiColorFromHex(rgbValue: Int) -> UIColor {
-        
-        let red =   CGFloat((rgbValue & 0xFF0000) >> 16) / 0xFF
-        let green = CGFloat((rgbValue & 0x00FF00) >> 8) / 0xFF
-        let blue =  CGFloat(rgbValue & 0x0000FF) / 0xFF
-        let alpha = CGFloat(1.0)
-        
-        return UIColor(red: red, green: green, blue: blue, alpha: alpha)
+    private func updateHeader() {
+        subtitleLabel?.text = UID.map { "UID · \($0)" } ?? "UID"
     }
 
+    private func updateSelection() {
+        guard isViewLoaded else { return }
+        let isBlocked = selectedColour == Self.blockColour
+        if isBlocked {
+            flagTile?.backgroundColor = CIVPalette.chip()
+            flagView?.image = CIVIcon.image(systemName: "hand.raised.fill")
+            flagView?.tintColor = CIVPalette.secondaryInk()
+            blockButton?.setPrimaryAppearance(true)
+            blockButton?.setSymbolName("checkmark")
+        } else {
+            if let color = selectedColour {
+                flagTile?.backgroundColor = color
+                flagView?.tintColor = .black
+            } else {
+                flagTile?.backgroundColor = CIVPalette.accentSoft()
+                flagView?.tintColor = CIVPalette.accentInk()
+            }
+            flagView?.image = CIVIcon.image(systemName: "flag.fill")
+            blockButton?.setPrimaryAppearance(false)
+            blockButton?.setSymbolName("hand.raised.fill")
+        }
+        for button in swatchButtons {
+            let color = palette[button.tag]
+            let isSelected = !isBlocked && selectedColour == color
+            button.layer.borderColor = (isSelected ? CIVPalette.ink() : UIColor.clear).cgColor
+            button.accessibilityTraits = isSelected ? [.button, .selected] : .button
+        }
+        saveButton?.accessibilityLabel = isBlocked ? "保存屏蔽" : "保存标记"
+    }
+
+    @objc private func colourTapped(_ sender: UIButton) {
+        guard sender.tag < palette.count else { return }
+        selectedColour = palette[sender.tag]
+    }
+
+    @objc private func blockTapped() {
+        selectedColour = Self.blockColour
+    }
+
+    @objc private func cancelAction() {
+        dismiss(animated: true)
+    }
+
+    @objc private func saveAction() {
+        guard let uid = UID, !uid.isEmpty else {
+            dismiss(animated: true)
+            return
+        }
+        let manager = czzMarkerManager.sharedInstance()
+        if let nickname {
+            manager.highlightUID(uid, withNickname: nickname)
+        }
+        if selectedColour == Self.blockColour {
+            manager.unHighlightUID(uid)
+            manager.blockUID(uid)
+        } else if let color = selectedColour {
+            manager.unBlockUID(uid)
+            manager.highlightUID(uid, withColour: color)
+        }
+        dismiss(animated: true)
+    }
+
+    @objc private func removeAction() {
+        guard let uid = UID, !uid.isEmpty else {
+            dismiss(animated: true)
+            return
+        }
+        let manager = czzMarkerManager.sharedInstance()
+        manager.pendingHighlightUIDs.remove(uid)
+        manager.unHighlightUID(uid)
+        manager.unBlockUID(uid)
+        dismiss(animated: true)
+    }
 }
 
-extension MarkerColourPickerViewController: UITextFieldDelegate, UIAlertViewDelegate {
-    
-    func alertView(_ alertView: UIAlertView, didDismissWithButtonIndex buttonIndex: Int) {
-        if buttonIndex != alertView.cancelButtonIndex {
-            if let textField = alertView.textField(at: 0) {
-                nickname = textField.text ?? ""
-            }
-        }
-    }
-    
+extension MarkerColourPickerViewController: UITextFieldDelegate {
     func textField(_ textField: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
-        // Limit the length of the string.
-        var shouldChange = true
-        if let originalText = textField.text {
-            let combinedString = (originalText as NSString).replacingCharacters(in: range, with: string)
-            // Maximum allowed characters count.
-            shouldChange = combinedString.count <= 50
-        }
-        return shouldChange
+        let current = (textField.text ?? "") as NSString
+        let replacement = current.replacingCharacters(in: range, with: string)
+        return replacement.count <= 50
     }
-    
+
+    func textFieldDidChangeSelection(_ textField: UITextField) {
+        nickname = textField.text
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
 }
