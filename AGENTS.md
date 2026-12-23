@@ -20,3 +20,19 @@
   `ui-uplift/build-review-2026-12-23/` (`REPORT.md`, `index.html`, `MEMORY.md`).
 - Re-capture playbook (temporary in-app tour harness in `/tmp/civ-tour` + host watcher
   `/tmp/civ-tour-host.sh`, mock rendering via headless Chrome) is recorded in `MEMORY.md`.
+
+## Release / TestFlight build notes
+
+- App version lives in `CustomImageBoardViewer.xcodeproj` (`MARKETING_VERSION` +
+  `CURRENT_PROJECT_VERSION`, Debug + Release) and `AC-emoticon/Info.plist`. The Forums footer and
+  Settings version rows read the bundle version; keep any hard-coded release notes version-neutral.
+- For a TestFlight archive, `xcodebuild archive` uses automatic development signing
+  (`DEVELOPMENT_TEAM=9EBE9MWW9X`). For `-exportArchive` use **manual** signing with the installed
+  App Store profile `X岛匿名版 4.46 App Store` (UUID `c6899837-4bea-4a41-bf27-2b342f83420a`,
+  includes `Apple Distribution: Haozheng Zheng (9EBE9MWW9X)`); automatic export fails cloud-signing
+  and picks a team-store profile with a different certificate.
+- Upload/validate with `API_PRIVATE_KEYS_DIR="$HOME/.appstoreconnect/private_keys" xcrun altool
+  --upload-app|--validate-app -f <ipa> --type ios --apiKey 9Y482YML4Y --apiIssuer
+  69a6de76-d5dd-47e3-e053-5b8c7c11a4d1`, then `altool --build-status --delivery-id <uuid>`.
+- 4.46.2 (build 4.46.2) uploaded 2026-12-24, delivery `8be44324-2a15-4fc9-95a0-bc71d5f25f08`,
+  processing VALID. Xcode 26.5 SDK warning (90725): from April 2027 uploads require Xcode 27.

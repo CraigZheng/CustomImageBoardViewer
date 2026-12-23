@@ -134,3 +134,29 @@ and iterate.
 - `python3 api-fixtures/liveness_check.py`: **14/14 passed** (fixtures in `ab3c1e17`).
 - Review loop closed; worker session `01a2a23e-b4cc-7fc3-8451-ef96477279c1` is idle and needs no
   further messages.
+
+### Step 5 — 4.46.2 TestFlight build & upload (2026-12-24)
+
+- Version bump commit `1489f698`: `MARKETING_VERSION = 4.46.2` and
+  `CURRENT_PROJECT_VERSION = 4.46.2` (Debug + Release), `AC-emoticon/Info.plist` 4.46.2,
+  Forums drawer footer now reads the bundle short version (`X岛 4.46.2 · 本机保存`), Settings
+  fallbacks updated, custom-forum callout and debug-only callout made version-neutral.
+- Archive: `/tmp/CIVRelease/CustomImageBoardViewer-4.46.2.xcarchive` (Release, generic iOS, arm64,
+  automatic development-signed; **ARCHIVE SUCCEEDED**). The sticker extension target is not
+  embedded in the app in this project config (unchanged).
+- Export: automatic App Store export failed (`Cloud signing permission error`; Xcode picked the
+  `iOS Team Store Provisioning Profile` whose distribution cert is not in this keychain). Switched
+  to manual signing with the already-installed profile **`X岛匿名版 4.46 App Store`** (UUID
+  `c6899837-4bea-4a41-bf27-2b342f83420a`, includes `Apple Distribution: Haozheng Zheng
+  (9EBE9MWW9X)` SHA-1 `589EEE…`). `-exportArchive` → **EXPORT SUCCEEDED**:
+  `/tmp/CIVRelease/export/CustomImageBoardViewer.ipa` (4,062,143 bytes; CFBundleShortVersionString
+  4.46.2, CFBundleVersion 4.46.2, bundle id `com.craig.ac-channel-browser`).
+- `xcrun altool --validate-app`: **VERIFY SUCCEEDED** (1 warning: app built with iOS 26.5 SDK;
+  from April 2027 uploads require Xcode 27 / iOS 27 SDK — code 90725).
+- `xcrun altool --upload-app`: **UPLOAD SUCCEEDED**, delivery UUID
+  `8be44324-2a15-4fc9-95a0-bc71d5f25f08` (API key `9Y482YML4Y`, issuer
+  `69a6de76-d5dd-47e3-e053-5b8c7c11a4d1`).
+- `xcrun altool --build-status --delivery-id 8be44324-2a15-4fc9-95a0-bc71d5f25f08`:
+  `VERSION: 4.46.2`, `IMPORT-STATUS: VALID`, `PROCESSINGSTATE: VALID`,
+  `BUILD-AUDIENCE-TYPE: APP_STORE_ELIGIBLE`, min iOS 15.0, non-exempt encryption false.
+- TestFlight build 4.46.2 (4.46.2) is processed and App Store Connect eligible; no git push.
