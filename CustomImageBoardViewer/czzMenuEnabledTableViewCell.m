@@ -16,6 +16,7 @@
 #import "czzImageDownloader.h"
 #import "czzThreadViewCellHeaderView.h"
 #import "czzThreadViewCellFooterView.h"
+#import <CoreText/CoreText.h>
 #import "czzNoSelectionTextView.h"
 #import "CustomImageBoardViewer-Swift.h"
 
@@ -189,8 +190,7 @@ static CGFloat const kImageMinimumWidth = 36;
     self.contentLabel.backgroundColor = [UIColor clearColor];
     self.contentLabel.adjustsFontForContentSizeCategory = YES;
     self.contentLabel.linkTextAttributes = @{
-        NSForegroundColorAttributeName: [CIVPalette accent],
-        NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle)
+        NSForegroundColorAttributeName: [CIVPalette accentInk]
     };
     self.increasedLineSpacingParagraphStyle = [NSMutableParagraphStyle new];
     self.increasedLineSpacingParagraphStyle.lineSpacing = 4;
@@ -361,19 +361,37 @@ static CGFloat const kImageMinimumWidth = 36;
         }];
     } else {
         NSMutableAttributedString *contentAttrString = [self.threadContent mutableCopy];
+        UIFont *baseFont = settingCentre.contentFont;
         [contentAttrString addAttributes:@{
-            NSFontAttributeName: settingCentre.contentFont,
+            NSFontAttributeName: baseFont,
             NSForegroundColorAttributeName: [CIVPalette ink],
             NSParagraphStyleAttributeName: self.increasedLineSpacingParagraphStyle
         }
                                    range:NSMakeRange(0, contentAttrString.length)];
+        // Real URLs stay links with accent ink and an underline.
+        for (NSString *link in self.links) {
+            for (NSValue *rangeValue in [contentAttrString.string rangesOf:link]) {
+                [contentAttrString addAttributes:@{
+                    NSForegroundColorAttributeName: [CIVPalette accentInk],
+                    NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle)
+                }
+                                           range:rangeValue.rangeValue];
+            }
+        }
+        UIFont *tabularFont = [UIFont fontWithDescriptor:[baseFont.fontDescriptor fontDescriptorByAddingAttributes:@{
+            UIFontDescriptorFeatureSettingsAttribute: @[
+                @{UIFontFeatureTypeIdentifierKey: @(kNumberSpacingType),
+                  UIFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector)}
+            ]
+        }] size:0];
         // For quoted contents, made the responding text clickable.
         for (NSNumber *quotedNumber in self.thread.replyToList) {
             for (NSValue *rangeValue in [contentAttrString.string rangesOf:quotedNumber.stringValue]) {
                 [contentAttrString addAttributes:@{
                     NSLinkAttributeName:[NSString stringWithFormat:@"%@%@", kQuotedContent, quotedNumber.stringValue],
                     NSForegroundColorAttributeName: [CIVPalette accentInk],
-                    NSBackgroundColorAttributeName: [CIVPalette accentSoft]
+                    NSBackgroundColorAttributeName: [CIVPalette accentSoft],
+                    NSFontAttributeName: tabularFont
                 }
                                            range:rangeValue.rangeValue];
             }
