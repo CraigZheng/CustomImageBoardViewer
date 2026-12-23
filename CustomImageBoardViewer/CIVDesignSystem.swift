@@ -624,6 +624,21 @@ final class CIVPageButton: UIButton {
         invalidateIntrinsicContentSize()
     }
 
+    /// A page counter that only reports the current page stays visually calm:
+    /// no chevron and a static-text accessibility trait.
+    @objc func setShowsChevron(_ showsChevron: Bool) {
+        var updated = configuration
+        updated?.image = showsChevron
+            ? CIVIcon.image(systemName: "chevron.down", pointSize: 11, weight: .semibold)
+            : nil
+        updated?.imagePadding = showsChevron ? 4 : 0
+        configuration = updated
+        let title = updated?.title ?? titleLabel?.text ?? ""
+        updateWidthConstraint(for: title)
+        accessibilityTraits = showsChevron ? .button : .staticText
+        invalidateIntrinsicContentSize()
+    }
+
     private func updateWidthConstraint(for title: String) {
         let titleWidth = (title as NSString).size(withAttributes: [.font: CIVTypography.smallButton()]).width
         let imageWidth: CGFloat = configuration?.image == nil ? 0 : 15

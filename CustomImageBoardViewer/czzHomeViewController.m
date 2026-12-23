@@ -111,7 +111,10 @@ static CGFloat const kHomeContainerInset = 8;
 
   if (!self.numberBarButton) {
     CIVPageButton *pageButton = [[CIVPageButton alloc] initWithTitle:@"第 1 页"];
-    [pageButton addTarget:self action:@selector(jumpAction:) forControlEvents:UIControlEventTouchUpInside];
+    // Current page is a status readout on Home; the toolbar 跳页 tab is the
+    // single place that opens the jump-to-page dialog.
+    [pageButton setShowsChevron:NO];
+    pageButton.userInteractionEnabled = NO;
     self.pageButton = pageButton;
     self.numberBarButton = [[UIBarButtonItem alloc] initWithCustomView:pageButton];
   }
