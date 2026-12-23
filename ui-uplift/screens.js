@@ -281,10 +281,10 @@
       problem:
         "The new-post screen is an almost empty white page with rounded fields, no attachment preview, and no visible forum context beyond the title.",
       uplift:
-        "A structured composer with a forum chip, compact metadata fields, a clear writing surface, an image attachment tray with preview and remove, and labeled tools.",
+        "A structured composer with a forum chip, compact metadata fields, a clear writing surface, a single-image attachment slot with preview and remove, and labeled tools.",
       changes: [
         "Add a forum context chip and an explicit partial-draft chip.",
-        "Show picked image as a 74px preview with a remove action next to an add-image tile.",
+        "Respect the 1-image limit: the add tile only appears when empty; once picked it is replaced by a 74px preview, remove control and “工具栏可更换” cue.",
         "Keep the accessory bar and keyboard layout from the reply composer for consistency.",
       ],
     },
@@ -396,6 +396,7 @@
         "Show live counts for 图片管理器, 饼干管理器, 标记管理器.",
         "Separate destructive 清空缓存 from navigation rows with a subtitle.",
         "Give version and privacy their own About section.",
+        "Remove 意见反馈 because its backend is retired; restore the row and Feedback screen only if a feedback service returns.",
       ],
     },
     {
@@ -462,28 +463,6 @@
         "Add a summary line with count, size, and local-only clarity.",
         "Use 14px rounded image tiles with visible selection circles.",
         "Keep the segmented control in the navigation bar and keep the hint text below the grid.",
-      ],
-    },
-    {
-      id: "22",
-      key: "feedback",
-      title: "Feedback",
-      cn: "意见反馈",
-      group: "library",
-      existing: "existing/22-feedback.png",
-      render: "feedback",
-      tags: [
-        { label: "Live app state", cls: "live" },
-        { label: "Keyboard state", cls: "state" },
-      ],
-      problem:
-        "Feedback is one full-screen text view prefilled with “我的联系方式是：”, with no type choice, no contact field, and no privacy explanation.",
-      uplift:
-        "A guided form with a short purpose statement, feedback-type chips, a dedicated text area, an optional contact field, and a privacy note.",
-      changes: [
-        "Add 建议 / 问题 / 其他 chips to classify feedback quickly.",
-        "Separate the message from the optional contact field.",
-        "Explain that feedback goes directly to the developer and is not public.",
       ],
     },
     {
@@ -565,12 +544,12 @@
         { label: "Form", cls: "state" },
       ],
       problem:
-        "The detail screen uses stacked bordered buttons in red, orange, and grey; hierarchy is unclear and nothing explains what switching hosts will do.",
+        "The detail screen uses stacked bordered buttons in red, orange, and grey; hierarchy is unclear, nothing explains host behavior, and it still offers 备胎岛 even though that host is no longer available.",
       uplift:
-        "A focused form with a readable cookie value, 主岛 / 备胎岛 segmented choice, explanation callout, primary save action, and a separate share/delete group.",
+        "A focused form with a readable cookie value, a static 主岛-only context (no dead host choice), primary save action, and a separate share/delete group.",
       changes: [
         "Show the cookie value in a copyable field with reveal and copy icons.",
-        "Turn the host choices into a standard segmented control.",
+        "Remove 备胎岛 and replace the host picker with a static 主岛 field; restore the picker only if a second host returns.",
         "Separate save from share and delete to reduce accidental taps.",
       ],
     },
@@ -660,28 +639,6 @@
         "Replace the dark grey WebView block with native typography at 13.5px / 1.6 line height.",
         "Add a forum hero with name, type, and posting interval.",
         "Keep links in accent with underline and first-class tap targets.",
-      ],
-    },
-    {
-      id: "31",
-      key: "notification-centre",
-      title: "Notification centre",
-      cn: "通知中心",
-      group: "info",
-      existing: "existing/31-notification-centre.png",
-      render: "notificationCentre",
-      tags: [
-        { label: "Seeded notifications", cls: "live" },
-        { label: "List", cls: "state" },
-      ],
-      problem:
-        "Notification titles are tiny 10px labels above raw text views; there is no unread indicator, no time, and no grouping or filter.",
-      uplift:
-        "A native notification list with unread dots, strong titles, two-line excerpts, timestamps, an 全部 / 未读 switch, and an Edit action.",
-      changes: [
-        "Give every notification an unread dot, bold title, time, and excerpt.",
-        "Add a 全部 / 未读 filter in a standard segmented control.",
-        "Keep rows in one inset grouped surface with hairlines.",
       ],
     },
     {

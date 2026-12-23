@@ -2,7 +2,7 @@
 
 This folder contains a screen-by-screen UI audit and redesign proposal for **X岛 / CustomImageBoardViewer 4.45**:
 
-- **Existing captures:** `existing/` — 35 real simulator screenshots from the Release 4.45 build.
+- **Existing captures:** `existing/` — 33 real simulator screenshots from the Release 4.45 build.
 - **Comparison page:** `index.html` — puts every existing screen next to a high-fidelity HTML mockup, with design notes, filtering, dark-mode preview, and zoom.
 - **Mockup sources:** `mockups.js`, `screens.js`, `styles.css`, `app.js` — plain HTML/CSS/JS, no build step or network dependency.
 - **Cropped post images:** `assets/` — images cropped from the 4.45 captures so mockups use real content rather than invented illustrations.
@@ -21,9 +21,10 @@ Work is on branch `ui-uplift-4.45`, based on `fcb5496de` (`Updated to 4.45.`). T
 
 | Milestone | Commit | Contents |
 | --- | --- | --- |
-| 1 | `f0ac0025` — Capture 4.45 app screens for UI uplift | 35 existing simulator screenshots in `existing/` |
+| 1 | `f0ac0025` — Capture 4.45 app screens for UI uplift | 35 original simulator screenshots (two later removed: 22 Feedback, 31 Notification centre) |
 | 2 | `170b6a6b` — Build side-by-side UI uplift mockups and comparison page | `index.html`, `styles.css`, `mockups.js`, `screens.js`, `app.js`, `assets/` |
-| 3 | This document | README, coverage notes, QA record and next steps |
+| 3 | `56a53bb6` — Document UI uplift coverage, rationale and QA record | README, coverage notes, QA record and next steps |
+| 4 | Latest commit on `ui-uplift-4.45` — Apply product feedback | Single-image composer rule, removed Feedback and Notification centre, removed 备胎岛, added deferred-item notes |
 
 ## Screenshot capture: method and environment
 
@@ -31,15 +32,27 @@ Work is on branch `ui-uplift-4.45`, based on `fcb5496de` (`Updated to 4.45.`). T
 - **Device:** iPhone 17 Pro simulator, iOS 26.4.1, 402 × 874 pt (1206 × 2622 px).
 - **Capture method:** a temporary screenshot-tour harness in a `/tmp` copy of the repository drove the real view controllers inside the app host, signalling a host watcher for each ready screen. The watcher captured the display with `xcrun simctl io booted screenshot` and acknowledged before the next screen. The harness and `/tmp` copy were not committed.
 - **Content:** live forum list and thread data from `nmbxd1.com`, live thumbnail/full images through the `image.nmb.best` CDN, and the live launch notice from `nmb.ovear.info`.
-- **Seeded local states:** to evaluate screens that are otherwise empty in a fresh simulator, the isolated app container was seeded through the app's own managers for one cookie, four markers, three notifications, two drafts, and one favourited thread. These are called out on the relevant HTML cards.
+- **Seeded local states:** to evaluate screens that are otherwise empty in a fresh simulator, the isolated app container was seeded through the app's own managers for one cookie, four markers, two drafts, and one favourited thread. The original pass also seeded three notifications for a Notification centre capture, which has since been removed from the proposal. These are called out on the relevant HTML cards.
 - **Simulator cleanup:** the simulator was shut down and the Simulator app was quit immediately after the screenshot passes completed.
-- **Coverage:** 35 captured states = 31 reachable screens/states in Release 4.45 + 2 dark-appearance references + 1 DEBUG-only screen + 1 legacy screen that is unreachable in 4.45.
+- **Coverage:** 33 captured states = 29 reachable screens/states in Release 4.45 + 2 dark-appearance references + 1 DEBUG-only screen + 1 legacy screen that is unreachable in 4.45.
 
 ### Two screens are not reachable in Release 4.45
 
 - **Debug settings (`32-debug-settings`)** lives behind a `DEBUG` navigation item; it is not present in a Release 4.45 build. It was captured directly for completeness and is labelled accordingly.
 - **Custom forum manager (`33-add-custom-forum`)** is no longer reachable: `czzForumsViewController` returns 0 rows for its custom-forum section after the forum/custom segmented control was removed. The screenshot was captured directly and labelled as legacy.
-- The **notification banner controller** is present in source but dormant in 4.45; it is not shown as a screen. The reachable notification centre is included (`31-notification-centre`) with representative seeded notifications.
+- The **notification banner controller** is present in source but dormant in 4.45; it is not shown as a screen.
+
+### Rejected / deferred items
+
+The following rows and screens are intentionally absent from the uplift. They remain documented here so they can be restored if the underlying capability returns.
+
+| Item | Where | Why rejected now | Future condition |
+| --- | --- | --- | --- |
+| Extra image picker tile / multi-image tray | 13 New thread composer | Release 4.45 stores only one picked image (`pickedImageData` / `pickedImageFormat`); a second add tile would imply unsupported multi-image upload | If multi-image upload ships, restore a slot-based tray with add, reorder, per-image remove and a clear image-count cap |
+| 意见反馈 row | 18 Settings — tools & about | The feedback backend is retired, so the row would lead to a dead form | Restore the row if a feedback service returns |
+| 22 Feedback screen | 22 Feedback | Same backend removal; the screen and `existing/22-feedback.png` were removed from the proposal | Restore with type chips (建议 / 问题 / 其他), dedicated text area, optional contact field and privacy note; ID 22 is reserved |
+| 备胎岛 host option | 26 Cookie detail | The secondary host is no longer available; offering it would allow failed saves | Restore the 主岛 / 备胎岛 segmented picker if a second host returns, with host-specific domain explanation and save confirmation |
+| 31 Notification centre | 31 Notification centre | Notification backend is not supported; the 4.45 screen depended on legacy notification data and the banner controller is dormant | Restore with unread dots, 全部 / 未读 filter, timestamps and swipe management if a notification API returns; ID 31 is reserved |
 
 ## Screen inventory
 
@@ -68,7 +81,6 @@ All paths are relative to `ui-uplift/`. Every item has an existing capture, a mo
 | 19 | Text size selector | `text-size` | `existing/19-text-size.png` | Reachable — sheet |
 | 20 | Theme selector | `theme-selector` | `existing/20-theme-selector.png` | Reachable — sheet |
 | 21 | Image cache manager | `image-manager` | `existing/21-image-manager.png` | Reachable — grid |
-| 22 | Feedback | `feedback` | `existing/22-feedback.png` | Reachable — keyboard state |
 | 23 | Marker manager | `marker-manager` | `existing/23-marker-manager.png` | Reachable — seeded markers |
 | 24 | Marker colour picker | `marker-colour-picker` | `existing/24-marker-colour-picker.png` | Reachable — sheet |
 | 25 | Cookie manager | `cookie-manager` | `existing/25-cookie-manager.png` | Reachable — seeded cookie |
@@ -77,11 +89,12 @@ All paths are relative to `ui-uplift/`. Every item has an existing capture, a mo
 | 28 | QR scanner | `qr-scanner` | `existing/28-qr-scanner.png` | Reachable — simulator camera |
 | 29 | Image download manager | `image-downloads` | `existing/29-image-downloads.png` | Reachable — empty state |
 | 30 | More info / forum rules | `more-info` | `existing/30-more-info.png` | Reachable — live forum data |
-| 31 | Notification centre | `notification-centre` | `existing/31-notification-centre.png` | Reachable — seeded notifications |
 | 32 | Debug settings | `debug-settings` | `existing/32-debug-settings.png` | DEBUG only — not in Release 4.45 |
 | 33 | Custom forum manager | `add-custom-forum` | `existing/33-add-custom-forum.png` | Unreachable in 4.45 |
 | 34 | Home — dark appearance | `home-dark` | `existing/34-home-dark.png` | Appearance state |
 | 35 | Thread — dark appearance | `thread-dark` | `existing/35-thread-dark.png` | Appearance state |
+
+IDs **22** and **31** are intentionally omitted; they stay stable so earlier review discussion and the future-candidate notes remain traceable.
 
 ## Skills searched and applied
 
@@ -146,17 +159,18 @@ Style references also consulted: `ui-craft-minimal` and `ui-craft-editorial`. Th
 3. Rework Home and Thread around one feed component with OP tint, PO badge, tabular metadata, rounded image cards and a labeled bottom action bar.
 4. Convert Settings, text size and theme selection to inset grouped lists and bottom sheets; keep switches and segmenteds native.
 5. Adopt bottom sheets for drafts, emoji, image downloads, marker colour and launch notice; remove dark grey WKWebView blocks in favour of native styled content.
-6. Build empty/loading/error states for cache, downloads, notifications, custom forums and permissions; include a clear recovery action in each.
+6. Build empty/loading/error states for cache, downloads, custom forums and permissions; include a clear recovery action in each.
 7. Verify on device: VoiceOver order and labels, Dynamic Type XXL, Reduce Motion, keyboard and camera permission states, iPad Split View / multitasking, and both light/dark appearances.
 
 ## QA record
 
 Validated on 2026-12-23 while building the comparison page:
 
-- `node --check` passed for `mockups.js`, `screens.js`, `app.js`; all 35 screen render functions returned substantial HTML.
-- Headless Chrome rendered all 35 single-view cards (`?view=<key>`) for visual QA; layout issues found and fixed: overlapping debug-settings values, marker swatch overflow, a duplicate character counter in the reply composer, dark scanner navigation contrast, phone overflow at narrow widths, and lightbox top clipping.
+- `node --check` passed for `mockups.js`, `screens.js`, `app.js`; all 33 screen render functions returned substantial HTML.
+- Headless Chrome rendered all 33 single-view cards (`?view=<key>`) for visual QA; layout issues found and fixed: overlapping debug-settings values, marker swatch overflow, a duplicate character counter in the reply composer, dark scanner navigation contrast, phone overflow at narrow widths, and lightbox top clipping.
 - Chrome DevTools Protocol check at a true 390 × 844 mobile viewport: `innerWidth = 390`, `scrollWidth = 390`, `body.scrollWidth = 390`; both device frames sit inside the card (312px wide within the 366px card). No horizontal overflow.
-- Interaction checks via CDP: filter `compose` shows 5 cards; `all` restores 35; light/dark preview toggle updates `body.dark-preview`; zoom opens the lightbox with both devices and closes cleanly; no console errors or runtime exceptions.
+- Interaction checks via CDP: filter `compose` shows 5 cards; `all` restores 33; light/dark preview toggle updates `body.dark-preview`; zoom opens the lightbox with both devices and closes cleanly; no console errors or runtime exceptions.
+- Post-feedback revision checks via CDP: 33 cards with IDs 22 and 31 omitted; filter counts are Reading 9 / Posting 5 / Settings & tools 14 / Info 1 / Appearance 2 / Debug & legacy 2; 4 deferred items render; all images load; 390px mobile has no horizontal overflow; no console errors.
 - Desktop check at 1440 × 1080: all existing screenshots loaded (`img.complete && naturalWidth > 0`), mockups rendered, no horizontal overflow.
 - Existing capture verification: simulator was shut down and closed after both capture passes (first full tour and supplemental pass for CDN timing / keyboard tip / populated image manager).
 
@@ -164,7 +178,7 @@ Validated on 2026-12-23 while building the comparison page:
 
 - This is a design proposal and comparison artifact. **No app source files were modified**, and none of the mockups were implemented in the app.
 - The mockups are HTML/CSS approximations of iOS components (including a drawn keyboard and SF-Symbol-like inline icons). A native build should use UIKit/SwiftUI controls and SF Symbols.
-- Existing screenshots use live data that changes over time, including current thread content and images. The launch notice was the live notice at capture time. Local state for cookie, markers, notifications, drafts and favourites was seeded and is labelled on the cards.
+- Existing screenshots use live data that changes over time, including current thread content and images. The launch notice was the live notice at capture time. Local state for cookie, markers, drafts and favourites was seeded and is labelled on the cards.
 - iPad layouts, landscape, Dynamic Type runtime scaling and VoiceOver traversal were not captured; recommendations for those are included but not verified in the app.
 - The mockup dark preview switches the palette of the HTML mockups only; existing screenshots remain as captured.
 
@@ -174,10 +188,10 @@ Validated on 2026-12-23 while building the comparison page:
 ui-uplift/
 ├── index.html          comparison page (open directly in a browser)
 ├── styles.css          page theme + 402×874 mockup primitives
-├── mockups.js          35 HTML mockup renderers and shared components
-├── screens.js          35 screen records: titles, tags, problems, uplifts, changes
+├── mockups.js          33 HTML mockup renderers and shared components
+├── screens.js          33 screen records: titles, tags, problems, uplifts, changes
 ├── app.js              filtering, theme preview, deep links, lightbox
-├── existing/           35 simulator screenshots from Release 4.45
+├── existing/           33 simulator screenshots from Release 4.45
 ├── assets/             images cropped from the 4.45 captures for mockups
 └── README.md           this document
 ```

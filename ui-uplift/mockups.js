@@ -711,13 +711,15 @@
             <div class="m-field area" style="margin-top:12px;min-height:150px;color:var(--ink-3);">
               <span>说点什么…</span><span class="m-caret"></span>
             </div>
-            <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
-              <div style="position:relative;width:74px;height:74px;">
+            <div style="display:flex;gap:12px;margin-top:12px;align-items:center;">
+              <div style="position:relative;width:74px;height:74px;flex:none;">
                 <img src="assets/med-1.jpg" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:12px;">
                 <span style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--surface);display:grid;place-items:center;">${ic("close", "ic-sm")}</span>
               </div>
-              <div style="width:74px;height:74px;border-radius:12px;border:1.5px dashed var(--line-strong);display:grid;place-items:center;color:var(--ink-3);">${ic("image")}</div>
-              <div style="font-size:12px;color:var(--ink-2);line-height:1.45;padding-left:4px;">支持 JPG / PNG / GIF<br>单张图片自动压缩</div>
+              <div style="font-size:12px;color:var(--ink-2);line-height:1.45;">
+                <div style="display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:600;font-size:12.5px;">${ic("check-circle", "ic-sm")}已添加 1 张图片</div>
+                <div style="margin-top:3px;">仅支持 1 张；点按工具栏图片按钮可更换，<br>点 × 可移除。</div>
+              </div>
             </div>
           </div>
         </div>
@@ -901,7 +903,6 @@
             ${row({ icon: "cookie", title: "饼干管理器", value: "1 个", iconClass: "accent" })}
             ${row({ icon: "flag", title: "标记管理器", value: "4 个" })}
             ${row({ icon: "trash", title: "清空缓存", sub: "缩图与网络缓存", chevron: false })}
-            ${row({ icon: "message", title: "意见反馈", chevron: true })}
             ${row({ icon: "user", title: "作者主页", right: `<span class="m-row-value">${ic("external", "ic-sm")}</span>`, chevron: false })}
           </div>
           <div class="m-section-label">关于</div>
@@ -1043,42 +1044,6 @@
           </div>
           <div class="m-footer-note" style="padding-top:4px;">点按查看大图，长按选择图片。清空缩图后再次浏览会自动重新下载。</div>
         </div>
-      </div>
-      ${homeInd()}`);
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* 22 — Feedback                                                      */
-  /* ------------------------------------------------------------------ */
-
-  function feedback() {
-    return phone(`
-      ${status()}
-      ${backNav("意见反馈")}
-      <div class="m-body">
-        <div class="m-scroll">
-          <div class="m-pad" style="padding-bottom:300px;">
-            <div style="padding:8px 0 14px;">
-              <h3 style="margin:0;font-size:20px;letter-spacing:-.02em;font-weight:720;">告诉我们哪里可以做得更好</h3>
-              <p style="margin:5px 0 0;font-size:13px;line-height:1.5;color:var(--ink-2);">你的反馈会直接发送给开发者，不会公开你的联系方式。</p>
-            </div>
-            <div class="m-label">反馈类型</div>
-            <div class="m-chiprow">
-              <span class="m-chip on">建议</span>
-              <span class="m-chip">问题</span>
-              <span class="m-chip">其他</span>
-            </div>
-            <div class="m-label">内容</div>
-            <div class="m-field area" style="min-height:150px;">我的联系方式是：</div>
-            <div class="m-label">联系方式（选填）</div>
-            <div class="m-field placeholder">邮箱或其它联系方式</div>
-            <div style="margin-top:12px;display:flex;gap:8px;font-size:12px;color:var(--ink-2);align-items:flex-start;">
-              ${ic("lock", "ic-sm")}<span>反馈内容仅用于改进产品，不包含自动收集的个人信息。</span>
-            </div>
-          </div>
-        </div>
-        ${composeAccessory()}
-        ${keyboard()}
       </div>
       ${homeInd()}`);
   }
@@ -1234,8 +1199,11 @@
               <span style="display:flex;gap:6px;color:var(--ink-3);">${ic("eye", "ic-sm")}${ic("copy", "ic-sm")}</span>
             </div>
             <div class="m-label">所属岛屿</div>
-            ${segmented(["主岛", "备胎岛"], 0)}
-            <div class="m-callout" style="margin-top:12px;">${ic("info")}<span>切换岛屿后，会使用对应的域名保存并启用这个饼干。</span></div>
+            <div class="m-field" style="justify-content:space-between;">
+              <span style="display:flex;align-items:center;gap:8px;">${ic("globe", "ic-sm")}主岛</span>
+              <span class="m-badge soft">仅支持</span>
+            </div>
+            <div class="m-callout" style="margin-top:12px;">${ic("info")}<span>饼干会保存在主岛域名下；不再使用时可在下方删除。</span></div>
             <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:16px;">
               <div class="m-btn-secondary">重置</div>
               <div class="m-btn-primary">启用并保存</div>
@@ -1370,40 +1338,6 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 31 — Notification centre                                           */
-  /* ------------------------------------------------------------------ */
-
-  function notificationCentre() {
-    const notif = ({ title, body, time, unread = false }) => `
-      <div style="display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);${unread ? "background:var(--surface);" : ""}">
-        <span style="width:8px;height:8px;border-radius:50%;background:${unread ? "var(--accent)" : "transparent"};margin-top:7px;flex:none;"></span>
-        <div style="flex:1;min-width:0;">
-          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;">
-            <div style="font-size:14.5px;font-weight:${unread ? "680" : "550"};color:var(--ink);">${title}</div>
-            <span style="font-size:11px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums;">${time}</span>
-          </div>
-          <div style="font-size:13px;line-height:1.5;color:var(--ink-2);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${body}</div>
-        </div>
-      </div>`;
-    return phone(`
-      ${status()}
-      ${backNav("通知中心", `<span class="m-btn">${ic("edit")}</span>`)}
-      <div class="m-body">
-        <div class="m-scroll">
-          <div style="padding:12px 16px 10px;">${segmented(["全部", "未读 2"], 0)}</div>
-          <div class="m-section-label tight" style="display:flex;justify-content:space-between;"><span>最近通知</span><span style="font-weight:500;color:var(--ink-3);">左滑管理</span></div>
-          <div class="m-group">
-            ${notif({ title: "有人回复了你的串", body: ">>No.69968010 我也看到了，蹲一个后续。", time: "13:02", unread: true })}
-            ${notif({ title: "客户端公告", body: "近期将优化图片加载与帖子阅读体验，感谢各位岛民的支持。", time: "12:00", unread: true })}
-            ${notif({ title: "草稿提醒", body: "草稿已自动保存，可在发布前随时恢复。", time: "11:00" })}
-          </div>
-          <div class="m-footer-note" style="text-align:center;padding-top:16px;">通知会在打开应用时自动刷新</div>
-        </div>
-      </div>
-      ${homeInd()}`);
-  }
-
-  /* ------------------------------------------------------------------ */
   /* 32 — Debug settings                                                */
   /* ------------------------------------------------------------------ */
 
@@ -1497,7 +1431,6 @@
     textSize,
     themeSelector,
     imageManager,
-    feedback,
     markerManager,
     markerColour,
     cookieManager,
@@ -1506,7 +1439,6 @@
     qrScanner,
     imageDownloads,
     moreInfo,
-    notificationCentre,
     debugSettings,
     addCustomForum,
     homeDark,

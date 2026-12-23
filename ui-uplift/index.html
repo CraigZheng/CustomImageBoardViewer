@@ -49,6 +49,7 @@
         <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
         <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
         <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></symbol>
         <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21 20H3zM12 9v5M12 17h.01"/></symbol>
         <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
         <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 4v15M6 13l6 6 6-6"/></symbol>
@@ -94,7 +95,7 @@
             content and feature set.
           </p>
           <div class="meta-row">
-            <span class="meta-chip"><b>35</b> screens &amp; states</span>
+            <span class="meta-chip"><b>33</b> screens &amp; states</span>
             <span class="meta-chip"><b>iPhone 17 Pro</b> · iOS 26.4.1</span>
             <span class="meta-chip"><b>Release 4.45</b> (4.45.1)</span>
             <span class="meta-chip"><b>fcb5496d</b> · 4.45 state</span>
@@ -111,9 +112,9 @@
             <dt>Method</dt>
             <dd>Real app driven in simulator; screenshots taken with xcrun simctl io booted screenshot</dd>
             <dt>Content</dt>
-            <dd>Live nmbxd1.com threads and images; local states seeded for cookie, markers, notifications and drafts</dd>
+            <dd>Live nmbxd1.com threads and images; local states seeded for cookie, markers and drafts</dd>
             <dt>Files</dt>
-            <dd>existing/ · 35 captures · assets/ · cropped post images</dd>
+            <dd>existing/ · 33 captures · assets/ · cropped post images</dd>
           </dl>
         </aside>
       </div>
@@ -358,9 +359,10 @@
           <article class="footnote">
             <h3>Coverage</h3>
             <ul>
-              <li>35 captured states: 31 reachable screens/states in Release 4.45, 2 dark-appearance references, 1 DEBUG-only settings screen, 1 legacy custom-forum screen that is unreachable in 4.45.</li>
-              <li>Reachable coverage includes launch notice, home, quick-scroll overlay, forum drawer, thread detail/replies/load-more, mini thread, photo browser, four composer flows, emoji and draft pickers, favourites/history, settings, text-size and theme pickers, image manager, feedback, marker manager/picker, cookie manager/detail/QR/scanner, download sheet, more-info/rules, and notifications.</li>
+              <li>33 captured states: 29 reachable screens/states in Release 4.45, 2 dark-appearance references, 1 DEBUG-only settings screen, 1 legacy custom-forum screen that is unreachable in 4.45.</li>
+              <li>Reachable coverage includes launch notice, home, quick-scroll overlay, forum drawer, thread detail/replies/load-more, mini thread, photo browser, four composer flows, emoji and draft pickers, favourites/history, settings, text-size and theme pickers, image manager, marker manager/picker, cookie manager/detail/QR/scanner, download sheet, and more-info/rules.</li>
               <li>Unreachable in 4.45: custom-forum management (the section is hidden after the segmented control was removed) and DEBUG settings (only present in DEBUG builds). The dormant notification banner controller is noted in the README rather than shown as a screen.</li>
+              <li>Removed after product feedback: 22 Feedback, 31 Notification centre, the 意见反馈 row in Settings → Tools, and the 备胎岛 host in Cookie detail. The reasons and future triggers are recorded under “Rejected or deferred” below; IDs stay stable.</li>
             </ul>
           </article>
           <article class="footnote">
@@ -368,7 +370,7 @@
             <ul>
               <li>Built the Release 4.45 target (MARKETING_VERSION 4.45, CURRENT_PROJECT_VERSION 4.45.1) from commit fcb5496d at HEAD, installed on iPhone 17 Pro simulator (402 × 874 pt, iOS 26.4.1).</li>
               <li>A temporary screenshot tour drove the real view controllers with live data from nmbxd1.com and the image.nmb.best CDN, then captured each screen with <code>xcrun simctl io booted screenshot</code>.</li>
-              <li>Local-only states were seeded inside an isolated simulator container so otherwise-empty screens could be evaluated: one cookie, four markers, three notifications, two drafts, and one favourited thread. No source code in the app changed.</li>
+              <li>Local-only states were seeded inside an isolated simulator container so otherwise-empty screens could be evaluated: one cookie, four markers, two drafts, and one favourited thread. The original pass also seeded three notifications for a Notification centre capture, which has since been removed from the proposal. No source code in the app changed.</li>
               <li>The simulator was shut down and the Simulator app quit after the screenshot pass completed.</li>
             </ul>
           </article>
@@ -381,6 +383,42 @@
               <li>The mockup theme switch previews the dark palette only; the existing captures stay as captured.</li>
             </ul>
           </article>
+        </div>
+        <div class="deferred" id="deferred">
+          <div class="section-head">
+            <h2>Rejected or deferred</h2>
+            <p class="section-note">
+              Feedback from product review is applied in this revision. These rows and screens are
+              intentionally absent from the uplift, with the reason and the condition that would bring
+              each one back.
+            </p>
+          </div>
+          <div class="deferred-grid">
+            <article class="deferred-item">
+              <div class="deferred-top"><span class="tag legacy">Deferred</span><span class="deferred-ref">13 · New thread composer</span></div>
+              <h3>Extra image picker tile after one image is picked</h3>
+              <p><strong>Why rejected:</strong> Release 4.45 stores one picked image at a time (<code>pickedImageData</code> / <code>pickedImageFormat</code>). A second add tile implies multi-image upload; once a photo is picked the empty add tile is replaced by the preview, remove control and a “工具栏可更换” cue, while the toolbar image button remains the replace action.</p>
+              <p><strong>Future trigger:</strong> If multi-image upload ships, restore a slot-based tray with add, reorder and per-image remove, plus a clear image-count cap.</p>
+            </article>
+            <article class="deferred-item">
+              <div class="deferred-top"><span class="tag legacy">Rejected</span><span class="deferred-ref">18 · Settings → Tools / 22 · Feedback</span></div>
+              <h3>意见反馈 row and the Feedback screen</h3>
+              <p><strong>Why rejected:</strong> The feedback backend is no longer available, so a row that opens a dead form would be misleading. Both the Settings row and the standalone Feedback screen were removed; <code>existing/22-feedback.png</code> was deleted from this proposal.</p>
+              <p><strong>Future trigger:</strong> If a feedback endpoint returns, restore the row and screen with type chips (建议 / 问题 / 其他), a dedicated text area, optional contact field and privacy note. ID 22 is reserved for it.</p>
+            </article>
+            <article class="deferred-item">
+              <div class="deferred-top"><span class="tag legacy">Rejected</span><span class="deferred-ref">26 · Cookie detail</span></div>
+              <h3>备胎岛 host option</h3>
+              <p><strong>Why rejected:</strong> The secondary host is no longer available. Offering a dead host choice would lead to failed cookie saves, so the 主岛 / 备胎岛 picker was replaced by a static 主岛-only context with a “仅支持” badge and updated help text.</p>
+              <p><strong>Future trigger:</strong> If a second host returns, restore a two-option segmented picker with host-specific domain explanation and save confirmation.</p>
+            </article>
+            <article class="deferred-item">
+              <div class="deferred-top"><span class="tag legacy">Rejected</span><span class="deferred-ref">31 · Notification centre</span></div>
+              <h3>Notification centre screen</h3>
+              <p><strong>Why rejected:</strong> The backend does not support notifications; the reachable 4.45 flow depended on legacy notification data and the banner controller is already dormant. <code>existing/31-notification-centre.png</code> was deleted from this proposal.</p>
+              <p><strong>Future trigger:</strong> If a notification API returns, restore the centre with unread dots, a 全部 / 未读 filter, timestamps and swipe management. ID 31 is reserved for it.</p>
+            </article>
+          </div>
         </div>
       </section>
     </main>
