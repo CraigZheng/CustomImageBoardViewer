@@ -160,3 +160,41 @@ and iterate.
   `VERSION: 4.46.2`, `IMPORT-STATUS: VALID`, `PROCESSINGSTATE: VALID`,
   `BUILD-AUDIENCE-TYPE: APP_STORE_ELIGIBLE`, min iOS 15.0, non-exempt encryption false.
 - TestFlight build 4.46.2 (4.46.2) is processed and App Store Connect eligible; no git push.
+
+### Step 6 — round 4 visual fidelity + Dynamic Type pass (2026-12-24)
+
+- Round-4 source commit `9a6a88ee` ("Refine visual fidelity and Dynamic Type layout against the
+  mock") changed 10 files:
+  - `czzForumsViewController.m` / `czzNavigationController.m`: chevron drawer rows with selected
+    check, automatic row height, hidden unused drawer toolbar (`toolbarHidden = YES`) and surface
+    background — fixed the black band at the bottom of the drawer.
+  - `czzFavouriteManagerViewController.m`: favourites 58 pt thumb / radius 12, history 52 pt /
+    radius 11, history time top-right, favourites local-only footer note, footer hidden when empty.
+  - `czzPostViewController.m`: report mode hides name/email fields, report-type chips scroll
+    horizontally, nav subtitle shows reported thread number (`blacklistEntity.threadID`), context
+    subtitle appends author UID when reporting the parent thread; draft chip `仅自己可见草稿`.
+  - `czzMoreInfoViewController.m`: `版规与说明` section heading.
+  - `AddMarkerViewController.swift`: flag-colour subtitle names (`橙旗 · 未设置昵称`, etc.).
+  - `MarkerColourPickerViewController.swift`: tightened stack spacing so `屏蔽该用户` / actions /
+    `移除标记` all fit inside the medium sheet (fixed clipped remove action).
+  - `czzCookieManager.m`: active-host cookie store lookup before the global fallback.
+  - `CIVDesignSystem.swift`: `CIVPageButton` refreshes font/width on Dynamic Type changes;
+    segmented-control font capped at 20 pt; `czzImageManagerViewController.m` measures dynamic
+    header/footer heights and multiline labels.
+- Capture/build: temporary `/tmp/civ-tour` harness synced and built for Release simulator; 34
+  states captured in light (warm `/tmp/civ-shots-r4-light4`), dark (`/tmp/civ-shots-r4-dark4`) and
+  XXXL accessibility (`/tmp/civ-shots-r4-xxl4`). Evidence saved under `round-4/`:
+  `screenshots/` (34 light PNGs), `dark/` and `accessibility/` contact sheets, `REVIEW.md`,
+  `index.html`.
+- Findings fixed during round 4 after inspecting first captures: forums drawer black band from the
+  empty toolbar, clipped `移除标记` in the marker picker, XXL rows/segmented labels/report chips/
+  image-manager header/footer overflow, report subtitle missing thread number.
+- Verification: `xcodebuild test` on iPhone 17 Pro simulator (iOS 26.4.1) → **68/72 passed** (same
+  4 pre-existing failures: `testNotification`, `testNotificationDownloader`, `testSettingsCentre`,
+  `czzMassiveThreadDownloaderTest/testMassiveDownloader`); `python3 api-fixtures/liveness_check.py`
+  → **14/14 passed, 0 warnings**; simulator shut down.
+- Confidence: ~95% on static visual parity across the 34 captured states at default text size
+  (light + dark). Remaining caveats: report composer keeps `举报类型：…` prefilled line + 值班室
+  hint, history header reads `N 条记录 · 自动保存 100 条`, unreachable drawer footer link omitted,
+  and device-only behavior (live camera / VoiceOver) not exercised. Extreme XXXL still scrolls for
+  marker sheet and overlaps QR scanner overlay text.
