@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X岛 4.45 — Round 3 verified build vs. mock</title>
+  <style>
+    :root { --canvas:#f4f2ee; --surface:#fff; --surface2:#faf8f5; --ink:#17181a; --ink2:#5e636a; --ink3:#666b73; --line:#e4e0d8; --accent:#c93d18; --accentSoft:#fce8e1; --accentInk:#b23717; --green:#187a4c; --greenSoft:#e6f2eb; --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--canvas); color:var(--ink); font-family:var(--font); font-size:15px; line-height:1.55; }
+    .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+    header { padding:40px 0 24px; border-bottom:1px solid var(--line); }
+    .eyebrow { color:var(--accentInk); font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+    h1 { font-size:32px; letter-spacing:-.02em; line-height:1.15; margin:8px 0 10px; }
+    .lede { color:var(--ink2); max-width:820px; margin:0 0 14px; }
+    .meta { display:flex; flex-wrap:wrap; gap:8px; }
+    .meta span { background:var(--surface); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--ink2); }
+    .ok { background:var(--greenSoft) !important; border-color:transparent !important; color:var(--green) !important; font-weight:650; }
+    section { padding:24px 0; }
+    h2 { font-size:21px; margin:0 0 10px; letter-spacing:-.01em; }
+    .deltas { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:14px 18px; margin:0; }
+    .deltas li { margin:4px 0; color:var(--ink2); }
+    .deltas strong { color:var(--ink); }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+    .pair { background:var(--surface); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+    .cap { display:flex; justify-content:space-between; gap:8px; padding:10px 14px; font-weight:650; background:var(--surface2); border-bottom:1px solid var(--line); }
+    .cap .k { color:var(--ink3); font-weight:500; font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+    .shots { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:10px; }
+    .shots figure { margin:0; }
+    .shots figcaption { font-size:11px; color:var(--ink2); font-weight:650; margin-bottom:4px; }
+    .shots img { width:100%; height:auto; display:block; border:1px solid var(--line); border-radius:10px; }
+    footer { padding:16px 0 40px; color:var(--ink3); font-size:12px; border-top:1px solid var(--line); margin-top:12px; }
+    @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="eyebrow">X岛 4.45 · round 3 · verified</div>
+      <h1>New build vs. mock — final verification set</h1>
+      <p class="lede">
+        All 33 screens re-captured after the round-2 refix commits. Every mock comparison item from
+        the baseline report is resolved or reduced to an intentional, documented delta. Mock on the
+        left, new build on the right.
+      </p>
+      <div class="meta">
+        <span class="ok">Round 3 · review loop closed</span>
+        <span>HEAD <code>35b296c5</code></span>
+        <span>Refix commits <code>20e78dad</code>, <code>517b7450</code>, <code>35b296c5</code></span>
+        <span>iPhone 17 Pro simulator · iOS 26.4.1</span>
+        <span>402×874 pt @3×</span>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="wrap">
+      <h2>Round 3 fixes confirmed</h2>
+      <ul class="deltas">
+        <li><strong>Dark bar tint leak fixed:</strong> Photo browser and QR scanner save/restore the navigation bar tint; <code>home-dark</code> icons are ink/white again.</li>
+        <li><strong>Composer context card visible:</strong> reply and report composers keep the context card on screen with the keyboard up; writing surface compacts and empty image placeholders hide in reply/report.</li>
+        <li><strong>Report composer matches mock:</strong> 补充说明 label added; selected 违规内容 chip is accent-soft with accent-ink text.</li>
+        <li><strong>Cookie manager complete:</strong> 1 个 count beside 当前使用 and 保鲜区 · 已归档 1 个旧饼干 row present.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Remaining intentional deltas</h2>
+      <ul class="deltas">
+        <li><strong>Thread toolbar:</strong> a labeled 下载 action is docked between 分享 and the page counter when a thread has many pages (mock shows 4 items); no floating FABs overlap content.</li>
+        <li><strong>New-thread image slot:</strong> captured in the empty “添加图片” state (mock shows the picked-image preview). The picked state appears after choosing an image; 1-image rule holds.</li>
+        <li><strong>Report composer:</strong> reusable name/email fields remain visible and the explanation pre-fills a 举报类型 line.</li>
+        <li><strong>Settings debug build:</strong> DEBUG nav item and extra config properties are debug-only; debug URL values use palette accent links.</li>
+        <li><strong>Simulator scanner:</strong> QR scanner shows the camera-unavailable state; on device it uses the live camera.</li>
+        <li><strong>Live data / platform:</strong> real thread and forum content differs from mock samples; iOS 26 glass bar pills and compact tab bar are platform-native.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>All 33 screens — mock vs. round-3 build</h2>
+      <div class="grid" id="grid"></div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      Captured from HEAD <code>35b296c5</code> with the temporary in-app tour harness (not committed).
+      Details: <code>../REPORT.md</code> (baseline), <code>../round-2/REVIEW.md</code>,
+      <code>REVIEW.md</code> and <code>../MEMORY.md</code> (step log). Mocks from
+      <code>ui-uplift/mockups.js</code> + <code>styles.css</code>.
+    </div>
+  </footer>
+
+  <script>
+    const SCREENS = [
+      ["home", "02 Home"],
+      ["home-quick-scroll", "03 Quick-scroll"],
+      ["forums-menu", "04 Forums menu"],
+      ["thread-detail", "05 Thread detail"],
+      ["thread-replies", "06 Thread replies"],
+      ["thread-load-more", "07 Load-more footer"],
+      ["thread-dark", "35 Thread dark"],
+      ["post-reply", "10 Reply composer"],
+      ["emoji-picker", "11 Emoji picker"],
+      ["draft-selector", "12 Draft selector"],
+      ["post-new", "13 New thread composer"],
+      ["post-report", "14 Report composer"],
+      ["mini-thread", "08 Mini thread"],
+      ["photo-browser", "09 Photo browser"],
+      ["favourites", "15 Favourites"],
+      ["history", "16 History"],
+      ["settings-top", "17 Settings top"],
+      ["settings-tools", "18 Settings tools"],
+      ["text-size", "19 Text size"],
+      ["theme-selector", "20 Theme selector"],
+      ["image-manager", "21 Image manager"],
+      ["marker-manager", "23 Marker manager"],
+      ["marker-colour-picker", "24 Marker colour"],
+      ["cookie-manager", "25 Cookie manager"],
+      ["cookie-detail", "26 Cookie detail"],
+      ["cookie-qr-share", "27 Cookie QR share"],
+      ["qr-scanner", "28 QR scanner"],
+      ["debug-settings", "32 Debug settings"],
+      ["add-custom-forum", "33 Custom forum manager"],
+      ["more-info", "30 More info"],
+      ["image-downloads", "29 Image downloads"],
+      ["launch-notice", "01 Launch notice"],
+      ["home-dark", "34 Home dark"]
+    ];
+    document.getElementById("grid").innerHTML = SCREENS.map(([key, title]) => `
+      <article class="pair">
+        <div class="cap"><span>${title}</span><span class="k">${key}</span></div>
+        <div class="shots">
+          <figure><figcaption>Mock</figcaption><img loading="lazy" src="../mocks/${key}.png" alt="Mock — ${title}"></figure>
+          <figure><figcaption>Round-3 build</figcaption><img loading="lazy" src="screenshots/${key}.png" alt="Round-3 build — ${title}"></figure>
+        </div>
+      </article>`).join("");
+  </script>
+</body>
+</html>

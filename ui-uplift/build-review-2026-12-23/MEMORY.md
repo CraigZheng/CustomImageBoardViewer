@@ -107,3 +107,30 @@ and iterate.
   popup URLs blanked; sync any other stray differences from repo before building).
 - Round-2 harness keeps the fresh-cookie re-seed helper `reseedCurrentCookie()` before settings +
   cookie-manager captures.
+
+### Step 4 — worker round-2 refix (committed `20e78dad`, `517b7450`, `35b296c5`)
+
+- Worker session fixed all 4 refix items in 3 commits:
+  - `20e78dad` Restore navigation tint after photo browser and QR scanner (save tint in viewDidLoad,
+    restore in viewWillDisappear with ink fallback).
+  - `517b7450` Keep composer context visible and align report chips and labels (writing surface
+    compacts on keyboard, empty image slots collapse in reply/report, hint auto-scroll removed;
+    report-only 补充说明 label; soft-accent selected chip via CIVButton style).
+  - `35b296c5` Show cookie counts and the archive row in the cookie manager.
+- Re-captured 33 screens at `35b296c5` → `round-3/screenshots/`; visual grid `round-3/index.html`;
+  review `round-3/REVIEW.md`.
+- Verified: dark Home bar icons ink/white after Photo browser + QR scanner; reply/report context
+  cards fully visible with keyboard; report has 补充说明 + accent-soft selected chip; cookie manager
+  shows `1 个` + `保鲜区 · 已归档 1 个旧饼干`. No regressions found in the other screens.
+- Remaining diffs are intentional/documented (thread toolbar docked 下载 action; new-thread composer
+  captured in empty 添加图片 state; report keeps shared name/email fields + prefilled 举报类型 line;
+  DEBUG-only settings items; simulator camera-unavailable scanner state; live content).
+
+### Final verification (2026-12-23, HEAD `35b296c5` + this commit)
+
+- `xcodebuild test` (iPhone 17 Pro simulator, iOS 26.4.1): **68/72 passed**; only the 4 known
+  pre-existing failures remain (`testNotification`, `testNotificationDownloader`,
+  `testSettingsCentre`, `czzMassiveThreadDownloaderTest/testMassiveDownloader`).
+- `python3 api-fixtures/liveness_check.py`: **14/14 passed** (fixtures in `ab3c1e17`).
+- Review loop closed; worker session `01a2a23e-b4cc-7fc3-8451-ef96477279c1` is idle and needs no
+  further messages.

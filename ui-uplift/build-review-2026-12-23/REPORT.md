@@ -1,8 +1,9 @@
 # X岛 4.45 — New build vs. UI uplift mock (side-by-side review)
 
-> **Status update:** this is the baseline review at `d451a7cd`. The round-1 worker fix pass and
-> re-capture are reviewed in [`round-2/REVIEW.md`](round-2/REVIEW.md); the step-by-step log and
-> re-capture playbook are in [`MEMORY.md`](MEMORY.md).
+> **Status update:** this is the baseline review at `d451a7cd`. Round-2 review is
+> [`round-2/REVIEW.md`](round-2/REVIEW.md); final round-3 verification is
+> [`round-3/REVIEW.md`](round-3/REVIEW.md) / [`round-3/index.html`](round-3/index.html). The
+> step-by-step log and re-capture playbook are in [`MEMORY.md`](MEMORY.md).
 
 **Date:** 2026-12-23
 **Build reviewed:** `feature/ui-uplift-implementation` @ `d451a7cd`, Debug configuration
