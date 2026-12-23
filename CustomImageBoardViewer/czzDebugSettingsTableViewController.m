@@ -47,6 +47,11 @@ static NSString * const kDebugSettingCellIdentifier = @"CIVDebugSettingCell";
         _valueView.adjustsFontForContentSizeCategory = YES;
         _valueView.textColor = [CIVPalette secondaryInk];
         _valueView.dataDetectorTypes = UIDataDetectorTypeLink;
+        _valueView.linkTextAttributes = @{
+            NSForegroundColorAttributeName: [CIVPalette accentInk],
+            NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle)
+        };
+        _valueView.tintColor = [CIVPalette accentInk];
         [_valueView setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
         [self.contentView addSubview:_valueView];
 
