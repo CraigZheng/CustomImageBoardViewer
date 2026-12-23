@@ -39,6 +39,10 @@ class MessagePopup: NSObject {
         guard let banner = currentBanner else { return }
         currentBanner = nil
         currentButtonHandler = nil
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            banner.removeFromSuperview()
+            return
+        }
         UIView.animate(withDuration: 0.2, animations: {
             banner.alpha = 0
             banner.transform = CGAffineTransform(translationX: 0, y: banner.frame.minY < UIScreen.main.bounds.midY ? -20 : 20)
@@ -60,33 +64,41 @@ class MessagePopup: NSObject {
 
         guard let window = keyWindow() else { return }
 
+        let palette = colors(for: theme)
+        let isStatusLine = layout == .StatusLine
+
         let banner = UIView()
         banner.translatesAutoresizingMaskIntoConstraints = false
-        banner.backgroundColor = backgroundColor(for: theme)
-        banner.layer.cornerRadius = layout == .StatusLine ? 0 : 12
+        banner.backgroundColor = palette.background
+        banner.layer.cornerRadius = isStatusLine ? 0 : 14
+        banner.layer.cornerCurve = .continuous
+        banner.layer.borderWidth = isStatusLine ? 0 : 0.75
+        banner.layer.borderColor = CIVPalette.line().cgColor
         banner.clipsToBounds = true
 
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 4
+        stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         banner.addSubview(stack)
 
         if let title, !title.isEmpty {
             let titleLabel = UILabel()
             titleLabel.text = title
-            titleLabel.font = .systemFont(ofSize: layout == .StatusLine ? 12 : 15, weight: .semibold)
-            titleLabel.textColor = .white
-            titleLabel.numberOfLines = 2
+            titleLabel.font = isStatusLine ? CIVTypography.caption() : CIVTypography.bodyEmphasis()
+            titleLabel.adjustsFontForContentSizeCategory = true
+            titleLabel.textColor = palette.foreground
+            titleLabel.numberOfLines = isStatusLine ? 1 : 2
             stack.addArrangedSubview(titleLabel)
         }
 
         if let message, !message.isEmpty {
             let bodyLabel = UILabel()
             bodyLabel.text = message
-            bodyLabel.font = .systemFont(ofSize: layout == .StatusLine ? 12 : 14)
-            bodyLabel.textColor = .white
-            bodyLabel.numberOfLines = layout == .StatusLine ? 1 : 0
+            bodyLabel.font = isStatusLine ? CIVTypography.caption() : CIVTypography.secondary()
+            bodyLabel.adjustsFontForContentSizeCategory = true
+            bodyLabel.textColor = palette.foreground
+            bodyLabel.numberOfLines = isStatusLine ? 1 : 0
             stack.addArrangedSubview(bodyLabel)
         }
 
@@ -94,8 +106,13 @@ class MessagePopup: NSObject {
         if let buttonTitle, !buttonTitle.isEmpty {
             let actionButton = UIButton(type: .system)
             actionButton.setTitle(buttonTitle, for: .normal)
-            actionButton.setTitleColor(.white, for: .normal)
-            actionButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+            actionButton.setTitleColor(palette.foreground, for: .normal)
+            actionButton.titleLabel?.font = CIVTypography.smallButton()
+            actionButton.titleLabel?.adjustsFontForContentSizeCategory = true
+            actionButton.contentHorizontalAlignment = .trailing
+            actionButton.accessibilityLabel = buttonTitle
+            actionButton.accessibilityTraits = .button
+            actionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             actionButton.addTarget(self, action: #selector(bannerButtonTapped(_:)), for: .touchUpInside)
             stack.addArrangedSubview(actionButton)
             button = actionButton
@@ -106,28 +123,32 @@ class MessagePopup: NSObject {
         currentBanner = banner
 
         let guide = window.safeAreaLayoutGuide
-        let horizontalInset: CGFloat = layout == .StatusLine ? 0 : 12
+        let horizontalInset: CGFloat = isStatusLine ? 0 : 12
         var constraints: [NSLayoutConstraint] = [
             banner.leadingAnchor.constraint(equalTo: window.leadingAnchor, constant: horizontalInset),
             banner.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -horizontalInset),
             stack.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(equalTo: banner.topAnchor, constant: layout == .StatusLine ? 4 : 12),
-            stack.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: layout == .StatusLine ? -4 : -12)
+            stack.topAnchor.constraint(equalTo: banner.topAnchor, constant: isStatusLine ? 4 : 10),
+            stack.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: isStatusLine ? -4 : -10)
         ]
 
         if position == .bottom {
             constraints.append(banner.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -12))
         } else {
-            constraints.append(banner.topAnchor.constraint(equalTo: guide.topAnchor, constant: layout == .StatusLine ? 0 : 8))
+            constraints.append(banner.topAnchor.constraint(equalTo: guide.topAnchor, constant: isStatusLine ? 0 : 8))
         }
         NSLayoutConstraint.activate(constraints)
 
-        banner.alpha = 0
-        banner.transform = CGAffineTransform(translationX: 0, y: position == .top ? -24 : 24)
-        UIView.animate(withDuration: 0.25) {
+        if UIAccessibility.isReduceMotionEnabled {
             banner.alpha = 1
-            banner.transform = .identity
+        } else {
+            banner.alpha = 0
+            banner.transform = CGAffineTransform(translationX: 0, y: position == .top ? -24 : 24)
+            UIView.animate(withDuration: 0.25) {
+                banner.alpha = 1
+                banner.transform = .identity
+            }
         }
 
         let duration: TimeInterval = button == nil ? 10 : 15
@@ -151,16 +172,16 @@ class MessagePopup: NSObject {
             .first { $0.isKeyWindow }
     }
 
-    private class func backgroundColor(for theme: MessagePopupTheme) -> UIColor {
+    private class func colors(for theme: MessagePopupTheme) -> (background: UIColor, foreground: UIColor) {
         switch theme {
         case .info:
-            return UIColor(red: 0.20, green: 0.45, blue: 0.80, alpha: 0.95)
+            return (CIVPalette.surface2(), CIVPalette.ink())
         case .success:
-            return UIColor(red: 0.15, green: 0.60, blue: 0.30, alpha: 0.95)
+            return (CIVPalette.successSoft(), CIVPalette.success())
         case .warning:
-            return UIColor(red: 0.85, green: 0.55, blue: 0.10, alpha: 0.95)
+            return (CIVPalette.amberSoft(), CIVPalette.amber())
         case .error:
-            return UIColor(red: 0.80, green: 0.20, blue: 0.20, alpha: 0.95)
+            return (CIVPalette.dangerSoft(), CIVPalette.danger())
         }
     }
 }

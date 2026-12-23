@@ -5,6 +5,7 @@
 
 #import "UIView+SimpleBadge.h"
 #import <objc/runtime.h>
+#import "CustomImageBoardViewer-Swift.h"
 
 static const void *kSimpleBadgeViewKey = &kSimpleBadgeViewKey;
 
@@ -14,9 +15,10 @@ static const void *kSimpleBadgeViewKey = &kSimpleBadgeViewKey;
     self = [super initWithFrame:frame];
     if (self) {
         self.position = SimpleBadgePositionTopRight;
-        self.badgeColor = [UIColor redColor];
-        self.textColor = [UIColor whiteColor];
-        self.font = [UIFont boldSystemFontOfSize:12];
+        self.badgeColor = [CIVPalette danger];
+        self.textColor = [CIVPalette accentOn];
+        self.font = [CIVTypography badge];
+        self.adjustsFontForContentSizeCategory = YES;
         self.textAlignment = NSTextAlignmentCenter;
         self.clipsToBounds = YES;
         self.hidden = YES;

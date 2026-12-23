@@ -18,7 +18,9 @@
 #import "CustomImageBoardViewer-Swift.h"
 
 @interface czzPostSenderManagerViewController ()<czzPostSenderManagerDelegate>
-@property (weak, nonatomic) UIImageView *indicatorImageView;
+@property (strong, nonatomic) UIView *indicatorContainer;
+@property (strong, nonatomic) UIImageView *indicatorImageView;
+@property (strong, nonatomic) UIActivityIndicatorView *spinner;
 @property (strong, nonatomic) czzPostViewController *lastPostViewController;
 @end
 
@@ -29,37 +31,46 @@
   rootView.backgroundColor = [UIColor clearColor];
   self.view = rootView;
 
+  UIView *indicatorContainer = [[UIView alloc] init];
+  indicatorContainer.translatesAutoresizingMaskIntoConstraints = NO;
+  indicatorContainer.backgroundColor = [UIColor clearColor];
+  indicatorContainer.layer.cornerRadius = 22;
+  indicatorContainer.layer.cornerCurve = kCACornerCurveContinuous;
+  indicatorContainer.accessibilityTraits = UIAccessibilityTraitButton;
+  [indicatorContainer addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnIndicatorView:)]];
+  [rootView addSubview:indicatorContainer];
+  self.indicatorContainer = indicatorContainer;
+
   UIImageView *imageView = [[UIImageView alloc] init];
   imageView.translatesAutoresizingMaskIntoConstraints = NO;
-  imageView.contentMode = UIViewContentModeScaleAspectFit;
-  imageView.userInteractionEnabled = YES;
-  [imageView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnIndicatorView:)]];
-  [rootView addSubview:imageView];
+  imageView.contentMode = UIViewContentModeCenter;
+  imageView.hidden = YES;
+  [indicatorContainer addSubview:imageView];
   self.indicatorImageView = imageView;
 
+  UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+  spinner.translatesAutoresizingMaskIntoConstraints = NO;
+  spinner.color = [CIVPalette accent];
+  spinner.hidesWhenStopped = YES;
+  [indicatorContainer addSubview:spinner];
+  self.spinner = spinner;
+
   [NSLayoutConstraint activateConstraints:@[
-    [imageView.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
-    [imageView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-    [imageView.widthAnchor constraintEqualToConstant:40],
-    [imageView.heightAnchor constraintEqualToConstant:40]
+    [indicatorContainer.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
+    [indicatorContainer.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
+    [indicatorContainer.widthAnchor constraintEqualToConstant:44],
+    [indicatorContainer.heightAnchor constraintEqualToConstant:44],
+    [imageView.centerXAnchor constraintEqualToAnchor:indicatorContainer.centerXAnchor],
+    [imageView.centerYAnchor constraintEqualToAnchor:indicatorContainer.centerYAnchor],
+    [imageView.widthAnchor constraintEqualToConstant:22],
+    [imageView.heightAnchor constraintEqualToConstant:22],
+    [spinner.centerXAnchor constraintEqualToAnchor:indicatorContainer.centerXAnchor],
+    [spinner.centerYAnchor constraintEqualToAnchor:indicatorContainer.centerYAnchor]
   ]];
 }
 
 - (void)viewDidLoad {
   [super viewDidLoad];
-  CAShapeLayer *circle = [CAShapeLayer layer];
-  // Make a circular shape. The indicator is laid out by Auto Layout, so its frame
-  // is still zero here; the mask uses the fixed indicator size instead.
-  CGFloat diameter = 40;
-  UIBezierPath *circularPath=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, diameter, diameter) cornerRadius:diameter];
-  circle.path = circularPath.CGPath;
-  // Configure the apperence of the circle
-  // Make the indicator image view round.
-  circle.fillColor = [UIColor blackColor].CGColor;
-  circle.strokeColor = [UIColor blackColor].CGColor;
-  circle.lineWidth = 0;
-  self.indicatorImageView.layer.mask=circle;
-  
   [PostSenderManager addDelegate:self];
   [self stopAnimatingWithCompletionHandler:nil]; // On viewDidLoad, clear everything.
   
@@ -80,14 +91,26 @@
 }
 
 - (void)startAnimating {
-  NSURL *gifURL = [[NSBundle mainBundle] URLForResource:@"running_reed"
-                                          withExtension:@"gif"];
-  self.indicatorImageView.image = [UIImage animatedImageWithAnimatedGIFURL:gifURL];
+  self.indicatorImageView.hidden = YES;
+  self.indicatorImageView.image = nil;
+  self.spinner.hidden = NO;
+  [self.spinner startAnimating];
+  self.indicatorContainer.backgroundColor = [CIVPalette accentSoft];
+  self.indicatorContainer.isAccessibilityElement = YES;
+  self.indicatorContainer.accessibilityElementsHidden = NO;
+  self.indicatorContainer.accessibilityLabel = @"正在发送";
   self.view.superview.userInteractionEnabled = YES;
 }
 
 - (void)stopAnimatingWithCompletionHandler:(void(^)(void))completionHandler {
+  [self.spinner stopAnimating];
+  self.spinner.hidden = YES;
   self.indicatorImageView.image = nil;
+  self.indicatorImageView.hidden = YES;
+  self.indicatorContainer.backgroundColor = [UIColor clearColor];
+  self.indicatorContainer.isAccessibilityElement = NO;
+  self.indicatorContainer.accessibilityElementsHidden = YES;
+  self.indicatorContainer.accessibilityLabel = nil;
   // If currently not visible, set userInteractionEnabled to NO.
   self.view.superview.userInteractionEnabled = NO;
   // If a display only post view controller is currently presented, dismiss it.
@@ -102,13 +125,34 @@
   }
 }
 
+- (void)showIndicatorWithBackground:(UIColor *)background
+                             symbol:(NSString *)symbolName
+                               tint:(UIColor *)tint
+                 accessibilityLabel:(NSString *)label {
+  [self.spinner stopAnimating];
+  self.spinner.hidden = YES;
+  self.indicatorImageView.image = [CIVIcon imageWithSystemName:symbolName pointSize:20 weight:UIImageSymbolWeightSemibold];
+  self.indicatorImageView.tintColor = tint;
+  self.indicatorImageView.hidden = NO;
+  self.indicatorContainer.backgroundColor = background;
+  self.indicatorContainer.isAccessibilityElement = YES;
+  self.indicatorContainer.accessibilityElementsHidden = NO;
+  self.indicatorContainer.accessibilityLabel = label;
+}
+
 - (void)showError {
-  self.indicatorImageView.image = [UIImage imageNamed:@"38.png"];
+  [self showIndicatorWithBackground:[CIVPalette dangerSoft]
+                             symbol:@"exclamationmark.triangle.fill"
+                               tint:[CIVPalette danger]
+                 accessibilityLabel:@"发送失败，点按重试"];
   self.view.superview.userInteractionEnabled = YES;
 }
 
 - (void)showWarning {
-  self.indicatorImageView.image = [UIImage imageNamed:@"21.png"];
+  [self showIndicatorWithBackground:[CIVPalette amberSoft]
+                             symbol:@"exclamationmark.triangle"
+                               tint:[CIVPalette amber]
+                 accessibilityLabel:@"无法确认是否发送成功，点按查看"];
   self.view.superview.userInteractionEnabled = YES;
 }
 

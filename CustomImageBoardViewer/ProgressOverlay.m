@@ -4,6 +4,7 @@
 //
 
 #import "ProgressOverlay.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 static const NSInteger kProgressOverlayTag = 918273645;
 
@@ -31,10 +32,14 @@ static const NSInteger kProgressOverlayTag = 918273645;
     overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     overlay.tag = kProgressOverlayTag;
     [view addSubview:overlay];
-    overlay.alpha = 0;
-    [UIView animateWithDuration:0.2 animations:^{
+    if (UIAccessibilityIsReduceMotionEnabled()) {
         overlay.alpha = 1;
-    }];
+    } else {
+        overlay.alpha = 0;
+        [UIView animateWithDuration:0.2 animations:^{
+            overlay.alpha = 1;
+        }];
+    }
     return overlay;
 }
 
@@ -50,32 +55,45 @@ static const NSInteger kProgressOverlayTag = 918273645;
     self = [super initWithFrame:frame];
     if (self) {
         _determinate = determinate;
-        self.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.25];
+        self.accessibilityViewIsModal = YES;
+        self.backgroundColor = [CIVPalette overlay];
 
         _panel = [[UIView alloc] init];
         _panel.translatesAutoresizingMaskIntoConstraints = NO;
-        _panel.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.8];
-        _panel.layer.cornerRadius = 12;
+        _panel.backgroundColor = [CIVPalette surface];
+        _panel.layer.cornerRadius = 16;
+        _panel.layer.cornerCurve = kCACornerCurveContinuous;
+        _panel.layer.borderWidth = 0.75;
+        _panel.layer.borderColor = [CIVPalette line].CGColor;
+        _panel.layer.shadowColor = [CIVPalette shadow].CGColor;
+        _panel.layer.shadowOpacity = 1;
+        _panel.layer.shadowRadius = 16;
+        _panel.layer.shadowOffset = CGSizeMake(0, 8);
+        _panel.isAccessibilityElement = YES;
+        _panel.accessibilityTraits = UIAccessibilityTraitUpdatesFrequently;
         [self addSubview:_panel];
 
         _statusLabel = [[UILabel alloc] init];
         _statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-        _statusLabel.textColor = [UIColor whiteColor];
-        _statusLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        _statusLabel.textColor = [CIVPalette ink];
+        _statusLabel.font = [CIVTypography secondaryEmphasis];
+        _statusLabel.adjustsFontForContentSizeCategory = YES;
         _statusLabel.textAlignment = NSTextAlignmentCenter;
-        _statusLabel.numberOfLines = 2;
+        _statusLabel.numberOfLines = 0;
         [_panel addSubview:_statusLabel];
 
         if (determinate) {
             _progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
             _progressView.translatesAutoresizingMaskIntoConstraints = NO;
-            _progressView.progressTintColor = [UIColor whiteColor];
-            _progressView.trackTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.3];
+            _progressView.progressTintColor = [CIVPalette accent];
+            _progressView.trackTintColor = [CIVPalette line];
             [_panel addSubview:_progressView];
             [NSLayoutConstraint activateConstraints:@[
                 [_panel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
                 [_panel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-                [_panel.widthAnchor constraintEqualToConstant:180],
+                [_panel.widthAnchor constraintGreaterThanOrEqualToConstant:180],
+                [_panel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:24],
+                [_panel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-24],
                 [_progressView.topAnchor constraintEqualToAnchor:_panel.topAnchor constant:20],
                 [_progressView.leadingAnchor constraintEqualToAnchor:_panel.leadingAnchor constant:16],
                 [_progressView.trailingAnchor constraintEqualToAnchor:_panel.trailingAnchor constant:-16],
@@ -91,13 +109,15 @@ static const NSInteger kProgressOverlayTag = 918273645;
                 _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
             }
             _spinner.translatesAutoresizingMaskIntoConstraints = NO;
-            _spinner.color = [UIColor whiteColor];
+            _spinner.color = [CIVPalette accent];
             [_spinner startAnimating];
             [_panel addSubview:_spinner];
             [NSLayoutConstraint activateConstraints:@[
                 [_panel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
                 [_panel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
                 [_panel.widthAnchor constraintGreaterThanOrEqualToConstant:100],
+                [_panel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:24],
+                [_panel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-24],
                 [_panel.heightAnchor constraintGreaterThanOrEqualToConstant:100],
                 [_spinner.centerXAnchor constraintEqualToAnchor:_panel.centerXAnchor],
                 [_spinner.centerYAnchor constraintEqualToAnchor:_panel.centerYAnchor],
@@ -119,13 +139,14 @@ static const NSInteger kProgressOverlayTag = 918273645;
 - (void)setStatusText:(NSString *)statusText {
     _statusText = [statusText copy];
     self.statusLabel.text = statusText;
+    self.panel.accessibilityLabel = statusText;
 }
 
 - (void)hideAnimated:(BOOL)animated {
     void (^remove)(void) = ^{
         [self removeFromSuperview];
     };
-    if (animated) {
+    if (animated && !UIAccessibilityIsReduceMotionEnabled()) {
         [UIView animateWithDuration:0.2 animations:^{
             self.alpha = 0;
         } completion:^(BOOL finished) {

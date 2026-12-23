@@ -7,6 +7,7 @@
 //
 
 #import "GSIndeterminateProgressView.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface GSIndeterminateProgressView()
 @property CGFloat CHUNK_WIDTH;
@@ -26,15 +27,15 @@
     if (self) {
         self.clipsToBounds = YES;
         
-        self.trackTintColor = [UIColor clearColor];
-        self.progressTintColor = [UIColor blueColor];
+        self.trackTintColor = [CIVPalette line];
+        self.progressTintColor = [CIVPalette accent];
         
         self.hidesWhenStopped = YES;
         self.hidden = YES;
         
         self.CHUNK_WIDTH = MAX([UIScreen mainScreen].bounds.size.width, [UIScreen mainScreen].bounds.size.height);
         self.colourIndex = 0;
-        self.colours = @[[UIColor magentaColor], [UIColor cyanColor], [UIColor yellowColor], [UIColor greenColor]];//, [UIColor blackColor]];
+        self.colours = @[[CIVPalette accent]];
         self.stripViews = [NSMutableArray new];
         
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
@@ -131,19 +132,19 @@
     NSInteger count = self.CHUNK_WIDTH / warningChunkWidth;
     for (NSInteger i = 0; i <= count; i++) {
         UIView *stripView = [[UIView alloc] initWithFrame:CGRectMake(i * 2 * warningChunkWidth, 0, warningChunkWidth, self.frame.size.height)];
-        stripView.backgroundColor = [UIColor colorWithRed:220/255. green:20/255. blue:60/255. alpha:1.0]; //220	20	60
+        stripView.backgroundColor = [CIVPalette danger];
         [self addSubview:stripView];
         [self.stripViews addObject:stripView];
     }
-    self.backgroundColor = [UIColor whiteColor];
+    self.backgroundColor = [CIVPalette dangerSoft];
     self.hidden = NO;
     self.foregroundBarView.hidden = YES;
-    self.foregroundBarView.backgroundColor = [UIColor whiteColor];
+    self.foregroundBarView.backgroundColor = [CIVPalette dangerSoft];
 }
 
 - (void)resetViews {
     [self.foregroundBarView.layer removeAllAnimations];
-    self.backgroundColor = [UIColor whiteColor];
+    self.backgroundColor = [CIVPalette line];
     for (UIView *stripView in self.stripViews) {
         [stripView removeFromSuperview];
     }
