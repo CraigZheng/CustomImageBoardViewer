@@ -1117,6 +1117,12 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.contentBottomConstraint.constant = -120;
     [UIView animateWithDuration:duration animations:^{
         [self.view layoutIfNeeded];
+    } completion:^(BOOL finished) {
+        UILabel *hint = self.composerHintLabel;
+        if (hint.text.length && !hint.hidden && self.postTextView.isFirstResponder) {
+            CGRect hintRect = [hint convertRect:hint.bounds toView:self.contentScrollView];
+            [self.contentScrollView scrollRectToVisible:CGRectInset(hintRect, 0, -8) animated:YES];
+        }
     }];
 }
 

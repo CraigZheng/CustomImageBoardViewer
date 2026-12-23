@@ -162,13 +162,57 @@ static CGFloat const kQuickScrollToolbarSpacing = 16;
     // the safe-area bottom leaves the capsule sitting on top of the tab labels.
     UINavigationController *nav = [self hostNavigationController];
     if (nav && !nav.toolbarHidden && nav.toolbar && !nav.toolbar.hidden) {
-        CGRect toolbarRect = [nav.toolbar convertRect:nav.toolbar.bounds toView:nil];
-        toolbarRect = [container convertRect:toolbarRect fromView:nil];
-        if (toolbarRect.size.height > 0) {
-            y = MIN(y, CGRectGetMinY(toolbarRect) - size.height - kQuickScrollToolbarSpacing);
+        CGFloat barTop = [self bottomBarTopInContainer:container navigationController:nav];
+        if (barTop < CGFLOAT_MAX) {
+            y = MIN(y, barTop - size.height - kQuickScrollToolbarSpacing);
+        } else if (insets.bottom > 0) {
+            // Fallback for a standard bottom toolbar when the bar is hosted
+            // outside the navigation view hierarchy.
+            y = MIN(y, CGRectGetHeight(bounds) - size.height - insets.bottom - 49 - kQuickScrollToolbarSpacing);
         }
     }
     return MAX(y, insets.top);
+}
+
+- (CGFloat)bottomBarTopInContainer:(UIView *)container navigationController:(UINavigationController *)nav {
+    CGFloat height = CGRectGetHeight(nav.view.bounds);
+    CGFloat bestTop = CGFLOAT_MAX;
+    if (nav.toolbar.window && !nav.toolbar.hidden && nav.toolbar.bounds.size.height > 0) {
+        CGRect rect = [nav.toolbar convertRect:nav.toolbar.bounds toView:container];
+        if (CGRectGetMinY(rect) > CGRectGetHeight(container.bounds) * 0.5) {
+            bestTop = CGRectGetMinY(rect);
+        }
+    }
+    // iOS 26 hosts the bottom toolbar in a floating bar container instead of
+    // attaching `navigationController.toolbar` to the view hierarchy. Walk that
+    // container for the visible bar surface in the bottom half of the screen.
+    UIView *floatingContainer = nil;
+    for (UIView *subview in nav.view.subviews) {
+        if ([NSStringFromClass(subview.class) containsString:@"FloatingBar"]) {
+            floatingContainer = subview;
+            break;
+        }
+    }
+    if (floatingContainer) {
+        NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:floatingContainer];
+        while (pending.count) {
+            UIView *view = pending.lastObject;
+            [pending removeLastObject];
+            if (view.hidden || view.alpha < 0.05) {
+                continue;
+            }
+            CGRect frame = [view convertRect:view.bounds toView:nav.view];
+            if (CGRectGetWidth(frame) >= CGRectGetWidth(nav.view.bounds) * 0.5 &&
+                CGRectGetHeight(frame) >= 24 &&
+                CGRectGetHeight(frame) <= height * 0.4 &&
+                CGRectGetMinY(frame) >= height * 0.5) {
+                CGRect rect = [view convertRect:view.bounds toView:container];
+                bestTop = MIN(bestTop, CGRectGetMinY(rect));
+            }
+            [pending addObjectsFromArray:view.subviews];
+        }
+    }
+    return bestTop;
 }
 
 - (UINavigationController *)hostNavigationController {
