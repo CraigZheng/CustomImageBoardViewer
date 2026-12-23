@@ -23,6 +23,7 @@ import UIKit
     private var captionSubtitleLabel: UILabel!
     private var captionDetailLabel: UILabel!
     private var controlsHidden = false
+    private var previousNavigationBarTintColor: UIColor?
 
     @objc init(sources: [Any], startIndex: Int) {
         self.sources = sources
@@ -37,6 +38,7 @@ import UIKit
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        previousNavigationBarTintColor = navigationController?.navigationBar.tintColor
         view.backgroundColor = .black
         configureNavigationAppearance()
 
@@ -80,7 +82,7 @@ import UIKit
         super.viewWillDisappear(animated)
         hideControlsWorkItem?.cancel()
         navigationController?.setNavigationBarHidden(false, animated: false)
-        navigationController?.navigationBar.tintColor = CIVPalette.accent()
+        navigationController?.navigationBar.tintColor = previousNavigationBarTintColor ?? CIVPalette.ink()
     }
 
     @objc func setCurrentPhotoIndex(_ index: Int) {

@@ -114,6 +114,7 @@ final class QRCodeScannerViewController: UIViewController {
     private var warningAlertController: UIAlertController?
     private var capturedCookie: String?
     private var isHandlingCode = false
+    private var previousNavigationBarTintColor: UIColor?
 
     override func loadView() {
         let rootView = UIView()
@@ -233,6 +234,7 @@ final class QRCodeScannerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        previousNavigationBarTintColor = navigationController?.navigationBar.tintColor
         title = "扫描饼干二维码"
         navigationItem.largeTitleDisplayMode = .never
         configureNavigationAppearance()
@@ -258,7 +260,7 @@ final class QRCodeScannerViewController: UIViewController {
         stopSession()
         capturedCookie = nil
         isHandlingCode = false
-        navigationController?.navigationBar.tintColor = CIVPalette.accent()
+        navigationController?.navigationBar.tintColor = previousNavigationBarTintColor ?? CIVPalette.ink()
         navigationController?.setNavigationBarHidden(false, animated: false)
     }
 
