@@ -106,8 +106,13 @@
     DDLogDebug(@"Set in use cookie:");
     DDLogDebug(@"Cookie: %@", cookie);
     DDLogDebug(@"URL: %@", url);
+    NSURL *storageURL = [self storageURLForCookie:cookie preferredURL:url];
+    if (!storageURL) {
+        DDLogDebug(@"Unable to derive a storage URL for cookie %@", cookie);
+        return;
+    }
     [self.cookieStorage setCookies:@[cookie]
-                            forURL:url
+                            forURL:storageURL
                    mainDocumentURL:nil];
     [self saveCurrentState];
 }
@@ -131,7 +136,17 @@
       break;
     }
   }
-  
+  // Cookies can also arrive for a host whose URL differs from the two island
+  // defaults (for example https vs http, or a saved custom host). Fall back to
+  // the shared cookie store so imported cookies are not counted as missing.
+  if (!inUseCookie) {
+    for (NSHTTPCookie *cookie in [self.cookieStorage cookies]) {
+      if ([cookie.name.lowercaseString isEqualToString:cookieName.lowercaseString]) {
+        inUseCookie = cookie;
+        break;
+      }
+    }
+  }
   return inUseCookie;
 }
 
@@ -176,10 +191,42 @@
     if ([[NSFileManager defaultManager] fileExistsAtPath:self.inUseFilePath] &&
         !self.currentInUseCookie) {
         NSHTTPCookie *inUseCookie = [NSKeyedUnarchiver unarchiveObjectWithFile:self.inUseFilePath];
-        [self setACCookie:inUseCookie
-                   ForURL:[NSURL URLWithString:inUseCookie.domain]];
-        DDLogDebug(@"%s: in use", __PRETTY_FUNCTION__);
+        if ([inUseCookie isKindOfClass:[NSHTTPCookie class]]) {
+            [self setACCookie:inUseCookie
+                       ForURL:[NSURL URLWithString:inUseCookie.domain]];
+            DDLogDebug(@"%s: in use", __PRETTY_FUNCTION__);
+        }
     }
+}
+
+- (NSURL *)storageURLForCookie:(NSHTTPCookie *)cookie preferredURL:(NSURL *)url {
+    if (!cookie) {
+        return nil;
+    }
+    NSURL *candidate = url;
+    if (!candidate.host.length) {
+        candidate = nil;
+    }
+    NSString *cookieHost = cookie.domain.lowercaseString;
+    if ([cookieHost hasPrefix:@"."]) {
+        cookieHost = [cookieHost substringFromIndex:1];
+    }
+    if (candidate && cookieHost.length) {
+        NSString *requestHost = candidate.host.lowercaseString;
+        BOOL matches = [requestHost isEqualToString:cookieHost] ||
+            [requestHost hasSuffix:[@"." stringByAppendingString:cookieHost]];
+        if (!matches) {
+            candidate = nil;
+        }
+    }
+    if (!candidate && cookieHost.length) {
+        NSString *scheme = cookie.isSecure ? @"https" : @"http";
+        candidate = [NSURL URLWithString:[NSString stringWithFormat:@"%@://%@", scheme, cookieHost]];
+    }
+    if (!candidate.host.length) {
+        candidate = [NSURL URLWithString:[settingCentre activeHost]];
+    }
+    return candidate.host.length ? candidate : nil;
 }
 
 #pragma mark - czzURLDownloaderDelegate

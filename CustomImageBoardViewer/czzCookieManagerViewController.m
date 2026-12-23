@@ -239,7 +239,7 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 
 - (void)resizeFooterView:(UIView *)view {
     CGFloat width = CGRectGetWidth(self.cookieManagerTableView.bounds);
-    if (!view || width <= 0) return;
+    if (!view || width <= 0 || self.cookieManagerTableView.tableFooterView != view) return;
     CGSize size = [view systemLayoutSizeFittingSize:CGSizeMake(width, 0)
                          withHorizontalFittingPriority:UILayoutPriorityRequired
                                verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
@@ -373,8 +373,15 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 - (void)updateEmptyState {
     if (self.cookiesDataSource.count > 0) {
         self.cookieManagerTableView.backgroundView = nil;
+        if (self.cookieManagerTableView.tableFooterView != self.footerView) {
+            self.cookieManagerTableView.tableFooterView = self.footerView;
+            [self resizeFooterView:self.footerView];
+        }
         return;
     }
+    // The empty state carries its own primary CTA; hide the persistent footer
+    // action so the screen does not show two identical buttons.
+    self.cookieManagerTableView.tableFooterView = nil;
     BOOL archive = self.cookieManagerSegmentControl.selectedSegmentIndex == 1;
     CIVEmptyStateView *empty = [CIVEmptyStateView emptyStateWithSymbol:@"key"
                                                                   title:archive ? @"还没有归档饼干" : @"还没有饼干"
