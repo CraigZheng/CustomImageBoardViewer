@@ -1,5 +1,9 @@
 # X岛 4.45 — New build vs. UI uplift mock (side-by-side review)
 
+> **Status update:** this is the baseline review at `d451a7cd`. The round-1 worker fix pass and
+> re-capture are reviewed in [`round-2/REVIEW.md`](round-2/REVIEW.md); the step-by-step log and
+> re-capture playbook are in [`MEMORY.md`](MEMORY.md).
+
 **Date:** 2026-12-23
 **Build reviewed:** `feature/ui-uplift-implementation` @ `d451a7cd`, Debug configuration
 **Device:** iPhone 17 Pro simulator, iOS 26.4.1, 402 × 874 pt, 3× (captures are 1206 × 2622 px)

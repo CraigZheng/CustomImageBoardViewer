@@ -51,3 +51,59 @@ session, re-capture and verify each round, and record what happened here. Commit
 
 Start a worker session to fix F1–F9 on `feature/ui-uplift-implementation`, then re-capture, review,
 and iterate.
+
+### Step 1 — worker session round 1 (committed as `5037e2dc` … `ade03ce3`)
+
+- Worker thread `01a2a23e-b4cc-7fc3-8451-ef96477279c1` fixed F1–F9 in 9 commits:
+  `5037e2dc` (CIVStyle resolution + ink bar tint), `3de017d2` (CIVTextField clipping),
+  `59adee7b` (thread forum title + page pill), `c5d482e8` (quick-scroll above toolbar),
+  `428d502f` (single cookie CTA + host-safe cookie storage), `5aad09a3` (download docked in thread
+  toolbar, composer chrome, tests), `a40a76e4` (debug link colors), `26cd0c3d` (build-order/decl),
+  `ade03ce3` (iOS 26 floating bar anchor + reveal composer hint).
+- Re-captured all 33 screens with the refreshed `/tmp/civ-tour` harness. Harness tweak: live
+  `nmbxd1.com` answers synthetic `userhash` cookies with `Set-Cookie: userhash=deleted; Max-Age=0`,
+  so the tour re-seeds the cookie right before Settings (tools) and the cookie-manager capture.
+
+### Step 2 — API fixtures & liveness check (committed as `ab3c1e17`)
+
+- Requested by user: save live API responses for development and a liveness check, and memorise it.
+- `api-fixtures/`: 14 responses captured 2026-12-23 10:58 UTC (nmbxd1 getForumList, showf 4 pages
+  1–2, pinned thread 52752005 page 1 + quote ref, sample thread 69979737 pages 1–3 + quote ref,
+  timeline, getCdnPath; legacy my-realm forums; two notice hosts), manifest with URL/status/bytes/
+  sha256/critical/semantic, `liveness_check.py` (structure + semantic check, `--refresh`, `--only`,
+  `--list`, system CA fallback), `README.md`.
+- Liveness run: 14/14 pass.
+- `CustomImageBoardViewer/Threads.json` and `ThreadContent.json` refreshed from fixtures;
+  `czzThreadTest.testThreadContent` updated to the current thread-object + `Replies` shape. Tests:
+  68/72 pass; only 4 pre-existing failures remain (`testNotification`, `testNotificationDownloader`,
+  `testSettingsCentre`, `czzMassiveThreadDownloaderTest/testMassiveDownloader`).
+- Memorised in repo `AGENTS.md` (API fixture/liveness workflow + review-loop pointer) and
+  `api-fixtures/README.md`.
+
+### Step 3 — round 2 review (committed with `round-2/`)
+
+- Re-captured 33 screens at `ade03ce3` → `round-2/screenshots/`; review in `round-2/REVIEW.md`.
+- Verified fixed: F2, F3, F4, F5, F6 (populated cookie row + settings count 1 个), F7, F9; F1 fixed in
+  light and fresh-dark launch.
+- Remaining refix items sent back to the worker (with file-level hints):
+  1. **Dark bar tint leak:** `PhotoBrowserViewController.viewWillDisappear` and
+     `QRCodeScannerViewController.viewWillDisappear` set shared nav `tintColor = accent`; after
+     those screens neutral bar items turn orange in dark (`home-dark`). Restore previous tint /
+     `CIVPalette.ink()` / re-apply `applyAppearance` instead.
+  2. **Composer context card hidden with keyboard:** `czzPostViewController.m` `keyboardWillShow:`
+     raises bottom constraint to -120 then `scrollRectToVisible:` on the hint; this scrolls the
+     reply/report context card under the nav bar (`post-reply` clipped to sliver, `post-report`
+     gone). Keep context card visible / avoid scrolling past it (or reduce writer min-height).
+  3. **Report composer chrome:** add `补充说明` label above the report explanation field; selected
+     report-type chip should use accent-soft bg + accent-ink text (mock `.m-chip.on`), not solid
+     accent.
+  4. Optional: cookie manager count `1 个` + 保鲜区 archive row.
+
+### Re-capture notes for next round
+
+- `/tmp/civ-tour` was kept in sync with HEAD by the worker; always verify with
+  `diff -rq CustomImageBoardViewer /tmp/civ-tour/CustomImageBoardViewer` (expected diffs:
+  `CIVScreenshotTour.swift`, bridging header, `czzAppDelegate.m` hook, `default_configuration.json`
+  popup URLs blanked; sync any other stray differences from repo before building).
+- Round-2 harness keeps the fresh-cookie re-seed helper `reseedCurrentCookie()` before settings +
+  cookie-manager captures.
