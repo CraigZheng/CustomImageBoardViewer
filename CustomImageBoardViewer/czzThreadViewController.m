@@ -50,10 +50,14 @@
 @property (strong, nonatomic) czzThreadTableViewManager *threadTableViewManager;
 @property (strong, nonatomic) czzOnScreenImageManagerViewController *onScreenImageManagerViewController;
 @property (weak, nonatomic) IBOutlet UIView *postSenderViewContainer;
-@property (weak, nonatomic) IBOutlet NSLayoutConstraint *massiveDownloadButtonHeightConstraint;
 @property (weak, nonatomic) IBOutlet UIImageView *massiveDownloadIndicatorImageView;
 @property (weak, nonatomic) IBOutlet UISwitch *poOnlySwitch;
 @property (weak, nonatomic) IBOutlet UIButton *massiveDownloadButton;
+@property (strong, nonatomic) CIVToolbarButton *downloadControl;
+@property (strong, nonatomic) UIBarButtonItem *downloadBarButtonItem;
+@property (strong, nonatomic) UIBarButtonItem *replyBarButtonItem;
+@property (strong, nonatomic) UIBarButtonItem *shareBarButtonItem;
+@property (assign, nonatomic) BOOL downloadBarButtonItemShown;
 @property (strong, nonatomic) CIVPageButton *pageNumberButton;
 @property (strong, nonatomic) UIStackView *navTitleStack;
 @property (strong, nonatomic) UILabel *navTitleLabel;
@@ -78,9 +82,6 @@
 static CGFloat const kThreadContainerSize = 60;
 static CGFloat const kThreadContainerInset = 8;
 static CGFloat const kThreadContainerTrailingInset = 20;
-static CGFloat const kDownloadButtonWidth = 40;
-static CGFloat const kDownloadTrailingInset = 30;
-static CGFloat const kDownloadBottomInset = 12;
 
 - (void)loadView {
   UIView *rootView = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
@@ -117,6 +118,7 @@ static CGFloat const kDownloadBottomInset = 12;
   [replyControl.widthAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
   UIBarButtonItem *reply = [[UIBarButtonItem alloc] initWithCustomView:replyControl];
   reply.accessibilityLabel = @"回复";
+  self.replyBarButtonItem = reply;
 
   CIVToolbarButton *starControl = [[CIVToolbarButton alloc] initWithTitle:@"收藏" systemImageName:@"star" target:self action:@selector(starAction:)];
   [starControl setImage:[UIImage imageNamed:@"star.png"] forState:UIControlStateNormal];
@@ -126,6 +128,7 @@ static CGFloat const kDownloadBottomInset = 12;
   CIVToolbarButton *uploadControl = [[CIVToolbarButton alloc] initWithTitle:@"分享" systemImageName:@"square.and.arrow.up" target:self action:@selector(shareAction:)];
   UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
   upload.accessibilityLabel = @"分享";
+  self.shareBarButtonItem = upload;
 
   // The advance button doubles as the page counter, so there is one control for
   // both: it shows the current page and jumps when tapped.
@@ -136,8 +139,19 @@ static CGFloat const kDownloadBottomInset = 12;
   // back nil here because nothing else retains the item yet.
   UIBarButtonItem *advance = [[UIBarButtonItem alloc] initWithCustomView:pageButton];
   self.jumpBarButtonItem = advance;
-  self.toolbarItems = @[reply, flex(), star, flex(), upload, flex(), advance];
   self.starButton = star;
+
+  // The one-tap download action lives in the toolbar instead of floating over
+  // the replies. Only shown when the thread is far enough from the end.
+  CIVToolbarButton *downloadControl = [[CIVToolbarButton alloc] initWithTitle:@"下载" systemImageName:@"arrow.down.to.line" target:self action:@selector(massiveDownloadAction:)];
+  downloadControl.accessibilityLabel = @"一键到底";
+  self.downloadControl = downloadControl;
+  self.massiveDownloadButton = downloadControl;
+  UIBarButtonItem *download = [[UIBarButtonItem alloc] initWithCustomView:downloadControl];
+  download.accessibilityLabel = @"一键到底";
+  self.downloadBarButtonItem = download;
+
+  [self applyDownloadItemVisibility:NO];
 
   UISwitch *poSwitch = [[UISwitch alloc] init];
   [poSwitch addTarget:self action:@selector(togglePOOnlyModeAction:) forControlEvents:UIControlEventValueChanged];
@@ -190,31 +204,19 @@ static CGFloat const kDownloadBottomInset = 12;
 }
 
 - (void)buildFloatingContainers {
-  // Layout matches the retired scene: the containers stack bottom-up above the
-  // massive download button, which is collapsed to zero height until needed.
-  UIButton *downloadButton = [UIButton buttonWithType:UIButtonTypeCustom];
-  downloadButton.translatesAutoresizingMaskIntoConstraints = NO;
-  [downloadButton setImage:[CIVIcon imageWithSystemName:@"arrow.down.to.line" pointSize:18 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
-  downloadButton.tintColor = [CIVPalette accentOn];
-  downloadButton.backgroundColor = [CIVPalette accent];
-  downloadButton.layer.cornerRadius = kDownloadButtonWidth / 2;
-  downloadButton.layer.cornerCurve = kCACornerCurveContinuous;
-  downloadButton.accessibilityLabel = @"一键到底";
-  [downloadButton addTarget:self action:@selector(massiveDownloadAction:) forControlEvents:UIControlEventTouchUpInside];
-  [self.view addSubview:downloadButton];
-  self.massiveDownloadButton = downloadButton;
-
+  // Thread detail keeps its only floating affordance for post delivery; the
+  // image-queue FAB belongs to Home and the download action is in the toolbar.
   UIImageView *indicator = [[UIImageView alloc] init];
   indicator.translatesAutoresizingMaskIntoConstraints = NO;
   indicator.contentMode = UIViewContentModeScaleAspectFit;
-  [downloadButton addSubview:indicator];
+  [self.downloadControl addSubview:indicator];
+  [NSLayoutConstraint activateConstraints:@[
+    [indicator.centerXAnchor constraintEqualToAnchor:self.downloadControl.centerXAnchor],
+    [indicator.centerYAnchor constraintEqualToAnchor:self.downloadControl.centerYAnchor],
+    [indicator.widthAnchor constraintEqualToConstant:22],
+    [indicator.heightAnchor constraintEqualToConstant:22]
+  ]];
   self.massiveDownloadIndicatorImageView = indicator;
-
-  UIView *imageContainer = [[UIView alloc] init];
-  imageContainer.translatesAutoresizingMaskIntoConstraints = NO;
-  imageContainer.hidden = YES;
-  [self.view addSubview:imageContainer];
-  self.onScreenImageManagerViewContainer = imageContainer;
 
   UIView *postContainer = [[UIView alloc] init];
   postContainer.translatesAutoresizingMaskIntoConstraints = NO;
@@ -222,35 +224,39 @@ static CGFloat const kDownloadBottomInset = 12;
   self.postSenderViewContainer = postContainer;
 
   UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
-  NSLayoutConstraint *downloadHeight = [downloadButton.heightAnchor constraintEqualToConstant:0];
-  downloadHeight.active = YES;
-  self.massiveDownloadButtonHeightConstraint = downloadHeight;
-
   [NSLayoutConstraint activateConstraints:@[
-    // The download button is narrower than the containers and sits further in
-    // from the trailing edge, exactly as the retired scene had it.
-    [safeArea.trailingAnchor constraintEqualToAnchor:downloadButton.trailingAnchor constant:kDownloadTrailingInset],
-    [safeArea.bottomAnchor constraintEqualToAnchor:downloadButton.bottomAnchor constant:kDownloadBottomInset],
-    [downloadButton.widthAnchor constraintEqualToConstant:kDownloadButtonWidth],
-
-    [indicator.centerXAnchor constraintEqualToAnchor:downloadButton.centerXAnchor],
-    [indicator.centerYAnchor constraintEqualToAnchor:downloadButton.centerYAnchor],
-    [indicator.widthAnchor constraintEqualToAnchor:downloadButton.widthAnchor],
-    [indicator.heightAnchor constraintEqualToAnchor:downloadButton.heightAnchor],
-
-    // The container stack anchors to the download button, not the safe area.
-    [safeArea.trailingAnchor constraintEqualToAnchor:imageContainer.trailingAnchor constant:kThreadContainerTrailingInset],
-    [imageContainer.bottomAnchor constraintEqualToAnchor:downloadButton.topAnchor constant:-kThreadContainerInset],
-    [imageContainer.widthAnchor constraintEqualToConstant:kThreadContainerSize],
-    [imageContainer.heightAnchor constraintEqualToConstant:kThreadContainerSize],
-
-    [postContainer.leadingAnchor constraintEqualToAnchor:imageContainer.leadingAnchor],
-    [postContainer.bottomAnchor constraintEqualToAnchor:imageContainer.topAnchor constant:-kThreadContainerInset],
+    [safeArea.trailingAnchor constraintEqualToAnchor:postContainer.trailingAnchor constant:-kThreadContainerTrailingInset],
+    [safeArea.bottomAnchor constraintEqualToAnchor:postContainer.bottomAnchor constant:-kThreadContainerInset],
     [postContainer.widthAnchor constraintEqualToConstant:kThreadContainerSize],
-    [postContainer.heightAnchor constraintEqualToConstant:kThreadContainerSize],
-
-    [imageContainer.topAnchor constraintGreaterThanOrEqualToAnchor:safeArea.topAnchor constant:20]
+    [postContainer.heightAnchor constraintEqualToConstant:kThreadContainerSize]
   ]];
+}
+
+- (void)applyDownloadItemVisibility:(BOOL)visible {
+  if (self.downloadBarButtonItemShown == visible && self.toolbarItems.count) {
+    return;
+  }
+  self.downloadBarButtonItemShown = visible;
+  UIBarButtonItem *(^flex)(void) = ^UIBarButtonItem *(void) {
+    return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+  };
+  NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray arrayWithObjects:
+                                              self.replyBarButtonItem,
+                                              flex(),
+                                              self.starButton,
+                                              flex(),
+                                              self.shareBarButtonItem,
+                                              flex(),
+                                              nil];
+  if (visible) {
+    [items addObject:self.downloadBarButtonItem];
+    [items addObject:flex()];
+  }
+  [items addObject:self.jumpBarButtonItem];
+  self.toolbarItems = items;
+  if (self.navigationController && self.isViewLoaded) {
+    self.navigationController.toolbarItems = items;
+  }
 }
 
 #pragma mark - view controller life cycle.
@@ -279,7 +285,6 @@ static CGFloat const kDownloadBottomInset = 12;
     // UI appearance.
     self.threadTableView.backgroundColor = [CIVPalette surface];
     self.view.backgroundColor = [CIVPalette canvas];
-    self.onScreenImageManagerViewContainer.hidden = !settingCentre.shouldShowImageManagerButton;
     [self updateNavigationTitle];
 }
 
@@ -309,13 +314,6 @@ static CGFloat const kDownloadBottomInset = 12;
   // Thumbnail folder
   thumbnailFolder = [czzAppDelegate thumbnailFolder];
   imageViewerUtil = [czzImageViewerUtil new];
-  // On screen image manager view controller
-  if (!self.onScreenImageManagerViewController) {
-    self.onScreenImageManagerViewController = [czzOnScreenImageManagerViewController new];
-    self.onScreenImageManagerViewController.delegate = self.threadTableViewManager;
-    [self civ_addChildViewController:self.onScreenImageManagerViewController
-                         toContainer:self.onScreenImageManagerViewContainer];
-  }
   // Post sender manager view controller.
   czzPostSenderManagerViewController *postSenderManagerViewController = [czzPostSenderManagerViewController new];
   [self civ_addChildViewController:postSenderManagerViewController
@@ -441,24 +439,12 @@ static CGFloat const kDownloadBottomInset = 12;
         }
         self.jumpBarButtonItem.enabled = loadedCount > 0;
         [self updateNavigationTitle];
-        // Hide the massive download button at first, then show it with animation.
-        // Show it only when the total pages is still 3 or more pages away from the current page number.
-        // lastObject is nil until the first page arrives; treat that as no button.
+        // Show the toolbar download action only when the thread is still at
+        // least 3 pages from the end. lastObject is nil until the first page
+        // arrives; treat that as no button.
         NSInteger currentPage = viewManager.threads.lastObject.pageNumber;
         NSInteger remainingPages = currentPage > 0 ? viewManager.totalPages - currentPage : 0;
-        if (!self.massiveDownloadButtonHeightConstraint.constant && remainingPages >= 3) {
-            self.massiveDownloadButtonHeightConstraint.constant = 40;
-            [UIView animateWithDuration:0.2 animations:^{
-                [self.view layoutIfNeeded];
-            }];
-        }
-        // Else, if the massive download button is showing and view manager has reached all of its pages.
-        else if (self.massiveDownloadButtonHeightConstraint.constant && remainingPages <= 0) {
-            self.massiveDownloadButtonHeightConstraint.constant = 0;
-            [UIView animateWithDuration:0.2 animations:^{
-                [self.view layoutIfNeeded];
-            }];
-        }
+        [self applyDownloadItemVisibility:currentPage > 0 && remainingPages >= 3];
     }
 }
 

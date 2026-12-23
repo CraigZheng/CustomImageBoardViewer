@@ -61,6 +61,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UILabel *imageSubtitleLabel;
 @property (strong, nonatomic) UILabel *composerHintLabel;
 @property (strong, nonatomic) UILabel *characterCountLabel;
+@property (strong, nonatomic) UILabel *postTitleLabel;
+@property (strong, nonatomic) UILabel *postSubtitleLabel;
+@property (strong, nonatomic) NSLayoutConstraint *contentBottomConstraint;
 
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
@@ -347,6 +350,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [stack addArrangedSubview:hintLabel];
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+    self.contentBottomConstraint = [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24];
     [NSLayoutConstraint activateConstraints:@[
         [scrollView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
         [scrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
@@ -355,7 +359,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:12],
         [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-16],
-        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        self.contentBottomConstraint,
         [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-32]
     ]];
 }
@@ -377,6 +381,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
     sendItem.accessibilityLabel = @"发送";
     self.postButton = sendItem;
     self.navigationItem.rightBarButtonItem = sendItem;
+    [self installNavigationTitleView];
+    [self updateNavigationTitle:@"回复" subtitle:nil];
     __weak typeof(self) weakSelf = self;
     self.observation = [[NSNotificationCenter defaultCenter] addObserverForName:settingsChangedNotification
                                                                          object:nil
@@ -385,6 +391,14 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [weakSelf renderContent];
     }];
     [self installAccessoryToolbar];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(keyboardWillShow:)
+                                                 name:UIKeyboardWillShowNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(keyboardWillHide:)
+                                                 name:UIKeyboardWillHideNotification
+                                               object:nil];
     if ([NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey].length > 0) {
         self.nameTextField.text = [NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey];
     }
@@ -440,7 +454,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     if (postMode == postViewControllerModeDisplayOnly) {
         assert(self.displayPostSender);
         if (self.displayPostSender) {
-            self.title = self.displayPostSender.title;
+            [self updateNavigationTitle:self.displayPostSender.title ?: @"帖子" subtitle:nil];
             self.postTextView.text = self.displayPostSender.content;
             self.postTextView.editable = NO; // No editable.
             if (self.displayPostSender.imgData) {
@@ -471,10 +485,14 @@ static NSString *kPostNameKey = @"kPostNameKey";
         content = postSender.content;
         switch (postSender.postMode) {
             case postSenderModeNew:
-                title = @"新内容";
+                title = @"发布新串";
                 break;
             case postSenderModeReply:
-                title = [NSString stringWithFormat:@"回复:%ld", (long)postSender.parentThread.ID];
+                if (postSender.parentThread.ID > 0) {
+                    title = [NSString stringWithFormat:@"回复 #%ld", (long)postSender.parentThread.ID];
+                } else {
+                    title = @"回复";
+                }
                 break;
             case postSenderModeUnknown:
             default:
@@ -485,7 +503,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         postSender.forum = self.forum;
         switch (postMode) {
             case postViewControllerModeNew:
-                title = @"新内容";
+                title = @"发布新串";
                 postSender.parentThread = nil;
                 targetURLString = [[settingCentre create_new_post_url] stringByReplacingOccurrencesOfString:FORUM_NAME withString:self.forum.name];
                 postSender.forum = self.forum;
@@ -494,12 +512,14 @@ static NSString *kPostNameKey = @"kPostNameKey";
             case postViewControllerModeReply:
                 if (self.replyToThread)
                 {
-                    title = [NSString stringWithFormat:@"回复:%ld", (long)self.replyToThread.ID];
+                    title = [NSString stringWithFormat:@"回复 #%ld", (long)self.replyToThread.ID];
                     if (settingCentre.reply_post_placeholder.length) {
                         content = [NSString stringWithFormat:settingCentre.reply_post_placeholder, (long) self.replyToThread.ID];
                     } else {
                         content = [NSString stringWithFormat:@">>No.%ld\n\n", (long)self.replyToThread.ID];
                     }
+                } else if (self.parentThread.ID > 0) {
+                    title = [NSString stringWithFormat:@"回复 #%ld", (long)self.parentThread.ID];
                 }
                 postSender.parentThread = self.parentThread;
                 postSender.postMode = postSenderModeReply;
@@ -521,11 +541,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
             }
             case postViewControllerModeUnknown:
             default:
-                title = @"新内容";
+                title = @"发布新串";
                 break;
         }
     }
-    self.title = title;
+    [self updateNavigationTitle:title subtitle:[self composerSubtitle]];
     if (!postTextView.text.length && content.length) {
         postTextView.text = content;
     }
@@ -589,7 +609,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
 }
 
 - (void)configureContextForMode {
-    NSString *forumName = self.forum.name.length ? self.forum.name : @"未选择板块";
+    czzForum *forum = [self resolvedForum];
+    NSString *forumName = forum.name.length ? forum.name : @"未选择板块";
     if (postMode == postViewControllerModeNew) {
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = NO;
@@ -640,15 +661,73 @@ static NSString *kPostNameKey = @"kPostNameKey";
             self.composerHintLabel.text = @"举报会发送到值班室，请尽量写明具体问题。";
             break;
         case postViewControllerModeNew:
-            self.composerHintLabel.text = @"支持引用串号、插入 1 张图片与表情。";
+            self.composerHintLabel.text = @"支持引用串号、插入 1 张图片与表情";
             break;
         case postViewControllerModeReply:
-            self.composerHintLabel.text = self.replyToThread ? @"支持引用串号、插入图片与表情。" : @"支持引用串号、插入图片与表情。";
+            self.composerHintLabel.text = @"支持引用串号、插入图片与表情";
             break;
         default:
             self.composerHintLabel.text = nil;
             break;
     }
+}
+
+#pragma mark - Navigation title
+
+- (void)installNavigationTitleView {
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.font = [CIVTypography navTitle];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.textColor = [CIVPalette ink];
+    titleLabel.textAlignment = NSTextAlignmentCenter;
+    titleLabel.numberOfLines = 1;
+    self.postTitleLabel = titleLabel;
+
+    UILabel *subtitleLabel = [[UILabel alloc] init];
+    subtitleLabel.font = [CIVTypography caption];
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    subtitleLabel.textColor = [CIVPalette secondaryInk];
+    subtitleLabel.textAlignment = NSTextAlignmentCenter;
+    subtitleLabel.numberOfLines = 1;
+    self.postSubtitleLabel = subtitleLabel;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 0;
+    self.navigationItem.titleView = stack;
+}
+
+- (void)updateNavigationTitle:(NSString *)title subtitle:(NSString *)subtitle {
+    self.title = title;
+    self.postTitleLabel.text = title;
+    self.postSubtitleLabel.text = subtitle;
+    self.postSubtitleLabel.hidden = subtitle.length == 0;
+}
+
+- (czzForum *)resolvedForum {
+    if (self.forum.name.length) {
+        return self.forum;
+    }
+    czzThread *thread = self.parentThread ?: self.replyToThread;
+    if (thread.fid > 0) {
+        for (czzForum *candidate in [czzForumManager sharedManager].forums) {
+            if (candidate.forumID == thread.fid) {
+                return candidate;
+            }
+        }
+    }
+    return self.forum;
+}
+
+- (NSString *)composerSubtitle {
+    NSString *forumName = [self resolvedForum].name;
+    if (self.postMode == postViewControllerModeReport && self.parentThread) {
+        return forumName.length
+            ? [NSString stringWithFormat:@"%@ · No.%ld", forumName, (long)self.parentThread.ID]
+            : [NSString stringWithFormat:@"No.%ld", (long)self.parentThread.ID];
+    }
+    return forumName.length ? forumName : nil;
 }
 
 - (void)updateImageSlotAppearance {
@@ -1032,57 +1111,22 @@ static NSString *kPostNameKey = @"kPostNameKey";
 #pragma mark - Keyboard events.
 -(void)keyboardWillShow:(NSNotification*)notification{
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
-    /*
-     Reduce the size of the text view so that it's not obscured by the keyboard.
-     Animate the resize so that it's in sync with the appearance of the keyboard.
-     */
-    
-    NSDictionary *userInfo = [notification userInfo];
-    
-    // Get the origin of the keyboard when it's displayed.
-    NSValue *aValue = [userInfo objectForKey:UIKeyboardFrameEndUserInfoKey];
-    
-    // Get the top of the keyboard as the y coordinate of its origin in self's view's
-    // coordinate system. The bottom of the text view's frame should align with the top
-    // of the keyboard's final position.
-    //
-    CGRect keyboardRect = [aValue CGRectValue];
-    keyboardRect = [self.view convertRect:keyboardRect fromView:nil];
-    
-    CGFloat keyboardTop = keyboardRect.size.height;
-
-    // Get the duration of the animation.
-    NSValue *animationDurationValue = [userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey];
-    NSTimeInterval animationDuration;
-    [animationDurationValue getValue:&animationDuration];
-    
-    // Animate the resize of the text view's frame in sync with the keyboard's appearance.
-    [UIView beginAnimations:nil context:NULL];
-    [UIView setAnimationDuration:animationDuration];
-    
-    self.postTextViewBottomConstraint.constant = keyboardTop;
-    
-    [UIView commitAnimations];
+    // Leave room for the keyboard accessory bar so the composer hint can scroll
+    // clear of it instead of being cut in half.
+    NSTimeInterval duration = [[notification.userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    self.contentBottomConstraint.constant = -120;
+    [UIView animateWithDuration:duration animations:^{
+        [self.view layoutIfNeeded];
+    }];
 }
 
 -(void)keyboardWillHide:(NSNotification*)notification{
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
-    NSDictionary *userInfo = [notification userInfo];
-    
-    /*
-     Restore the size of the text view (fill self's view).
-     Animate the resize so that it's in sync with the disappearance of the keyboard.
-     */
-    NSValue *animationDurationValue = [userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey];
-    NSTimeInterval animationDuration;
-    [animationDurationValue getValue:&animationDuration];
-    
-    [UIView beginAnimations:nil context:NULL];
-    [UIView setAnimationDuration:animationDuration];
-    
-    self.postTextViewBottomConstraint.constant = 0;
-    
-    [UIView commitAnimations];
+    NSTimeInterval duration = [[notification.userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    self.contentBottomConstraint.constant = -24;
+    [UIView animateWithDuration:duration animations:^{
+        [self.view layoutIfNeeded];
+    }];
 }
 
 #pragma mark - czzEmojiCollectionViewController delegate
