@@ -323,7 +323,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         return @"草稿保存在本机；记录页码可在重新打开串时回到上次位置。";
     }
     if (section == self.sectionTitles.count - 1) {
-        NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.45";
+        NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.46.2";
         return [NSString stringWithFormat:@"X岛 %@ · 为岛民制作", version];
     }
     return nil;
@@ -415,8 +415,8 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
     } else if ([command isEqualToString:kVersionCommand]) {
         symbol = @"info.circle";
         detail = [NSString stringWithFormat:@"%@ (%@)",
-                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.45",
-                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"4.45.1"];
+                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.46.2",
+                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"4.46.2"];
     } else if ([command isEqualToString:kPrivacyCommand]) {
         symbol = @"lock.shield";
         detail = @"仅保存在本机";

@@ -290,7 +290,8 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     versionLabel.font = [CIVTypography caption];
     versionLabel.adjustsFontForContentSizeCategory = YES;
     versionLabel.textColor = [CIVPalette tertiaryInk];
-    versionLabel.text = @"X岛 4.45 · 本机保存";
+    NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    versionLabel.text = [NSString stringWithFormat:@"X岛 %@ · 本机保存", version];
     [footer addSubview:versionLabel];
     [NSLayoutConstraint activateConstraints:@[
         [versionLabel.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:18],

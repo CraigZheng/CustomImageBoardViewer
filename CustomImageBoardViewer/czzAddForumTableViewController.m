@@ -57,7 +57,7 @@ static NSString * const kCustomForumCellIdentifier = @"custom_forum_cell";
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 78)];
     header.backgroundColor = [CIVPalette canvas];
-    CIVCalloutView *callout = [CIVCalloutView infoCalloutWithText:@"4.45 版本中板块切换分段控件已移除，此页面暂不可从界面进入；这里保留完整流程供设计参考。"];
+    CIVCalloutView *callout = [CIVCalloutView infoCalloutWithText:@"当前版本中板块切换分段控件已移除，此页面暂不可从界面进入；这里保留完整流程供设计参考。"];
     [header addSubview:callout];
     [NSLayoutConstraint activateConstraints:@[
         [callout.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],

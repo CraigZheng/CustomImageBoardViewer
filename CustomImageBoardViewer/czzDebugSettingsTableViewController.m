@@ -106,7 +106,7 @@ static NSString * const kDebugSettingCellIdentifier = @"CIVDebugSettingCell";
 
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 140)];
     header.backgroundColor = [CIVPalette canvas];
-    CIVCalloutView *warning = [CIVCalloutView warningCalloutWithText:@"仅 DEBUG 构建可用。Release 4.45 的「设置」页不会显示这个入口。"];
+    CIVCalloutView *warning = [CIVCalloutView warningCalloutWithText:@"仅 DEBUG 构建可用。Release 构建的「设置」页不会显示这个入口。"];
     [header addSubview:warning];
     CIVTextField *search = [[CIVTextField alloc] initWithPlaceholder:@"筛选配置项" systemImageName:@"magnifyingglass"];
     search.autocorrectionType = UITextAutocorrectionTypeNo;
