@@ -36,3 +36,5 @@
   69a6de76-d5dd-47e3-e053-5b8c7c11a4d1`, then `altool --build-status --delivery-id <uuid>`.
 - 4.46.2 (build 4.46.2) uploaded 2026-12-24, delivery `8be44324-2a15-4fc9-95a0-bc71d5f25f08`,
   processing VALID. Xcode 26.5 SDK warning (90725): from April 2027 uploads require Xcode 27.
+- 4.46.3 (build 4.46.3) uploaded 2026-12-24, delivery `87d28d3c-257d-4b94-83d8-dfd8bb9882fe`,
+  IMPORT-STATUS/VALID, processing VALID, APP_STORE_ELIGIBLE, min iOS 15.0. Same SDK 90725 warning.

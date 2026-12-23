@@ -198,3 +198,26 @@ and iterate.
   hint, history header reads `N 条记录 · 自动保存 100 条`, unreachable drawer footer link omitted,
   and device-only behavior (live camera / VoiceOver) not exercised. Extreme XXXL still scrolls for
   marker sheet and overlaps QR scanner overlay text.
+
+### Step 7 — 4.46.3 TestFlight build & upload (2026-12-24)
+
+- Version bump commit `1170dee5`: `MARKETING_VERSION = 4.46.3`, `CURRENT_PROJECT_VERSION = 4.46.3`
+  (Debug + Release), `AC-emoticon/Info.plist` 4.46.3, Settings version fallbacks 4.46.3.
+- Archive `/tmp/CIVRelease-463/CustomImageBoardViewer-4.46.3.xcarchive` (Release, generic iOS,
+  automatic development signing, `-allowProvisioningUpdates` with API key) → **ARCHIVE SUCCEEDED**;
+  archive Info.plist version/build 4.46.3.
+- Export with manual signing / profile `X岛匿名版 4.46 App Store` (`c6899837-4bea-4a41-bf27-
+  2b342f83420a`) → **EXPORT SUCCEEDED**: `/tmp/CIVRelease-463/export/CustomImageBoardViewer.ipa`
+  (4,069,960 bytes; CFBundleShortVersionString 4.46.3, CFBundleVersion 4.46.3, bundle id
+  `com.craig.ac-channel-browser`, signed `Apple Distribution: Haozheng Zheng (9EBE9MWW9X)`).
+- `altool --validate-app` → **VERIFY SUCCEEDED** (1 warning: SDK 90725, iOS 26.5 SDK; from April
+  2027 requires Xcode 27).
+- `altool --upload-app` → **UPLOAD SUCCEEDED**, delivery UUID
+  `87d28d3c-257d-4b94-83d8-dfd8bb9882fe` (transferred 4,069,960 bytes in 0.127 s; warning 90725).
+- `altool --build-status --delivery-id 87d28d3c-257d-4b94-83d8-dfd8bb9882fe`:
+  `VERSION: 4.46.3`, `IMPORT-STATUS: VALID`, `PROCESSINGSTATE: VALID`,
+  `BUILD-AUDIENCE-TYPE: APP_STORE_ELIGIBLE`, `MINOSVERSION: 15.0`,
+  `USES-NON-EXEMPT-ENCRYPTION: false`, IS-ON-APP-STORE-CONNECT: true. Only processing warning is
+  SDK 90725.
+- TestFlight build 4.46.3 (build 4.46.3) is processed and App Store Connect eligible. Branch includes
+  `9a6a88ee`, `7e391f5b`, `1170dee5` ahead of origin (not pushed in this turn).
