@@ -17,125 +17,110 @@
 @end
 
 @interface czzThreadViewCommandStatusCellViewController ()
-@property (strong, nonatomic) UIButton *commandButton;
-@property (strong, nonatomic) UIActivityIndicatorView *loadingActivityIndicator;
-@property (assign, nonatomic) BOOL up;
+@property (strong, nonatomic) CIVButton *commandButton;
+@property (strong, nonatomic) UILabel *detailLabel;
 @end
 
 @implementation czzThreadViewCommandStatusCellViewController
 
 - (void)loadView {
-    CPAutoFillView *autoFillView = [[CPAutoFillView alloc] initWithFrame:CGRectMake(0, 0, 320, 50)];
-    autoFillView.backgroundColor = [UIColor whiteColor];
-    self.view = autoFillView;
-    
-    _loadingActivityIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _loadingActivityIndicator.translatesAutoresizingMaskIntoConstraints = NO;
-    _loadingActivityIndicator.hidesWhenStopped = YES;
-    [_loadingActivityIndicator stopAnimating];
-    [self.view addSubview:_loadingActivityIndicator];
-    
-    _commandButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _commandButton.translatesAutoresizingMaskIntoConstraints = NO;
-    _commandButton.enabled = NO;
-    _commandButton.backgroundColor = [UIColor colorWithRed:1.0 green:0.678 blue:0.173 alpha:1.0];
-    [_commandButton setTitleColor:[UIColor colorWithWhite:0.333 alpha:1.0] forState:UIControlStateNormal];
-    _commandButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    _commandButton.layer.cornerRadius = 4.0;
-    _commandButton.clipsToBounds = YES;
-    [_commandButton addTarget:nil action:@selector(tappedOnLoadPreviousPage:) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:_commandButton];
-    
+    CPAutoFillView *rootView = [[CPAutoFillView alloc] initWithFrame:CGRectMake(0, 0, 320, 76)];
+    rootView.backgroundColor = [CIVPalette surface];
+    self.view = rootView;
+
+    CIVButton *commandButton = [CIVButton secondaryButtonWithTitle:@"加载下一页" systemImageName:@"chevron.down"];
+    [commandButton addTarget:nil action:@selector(tappedOnLoadPreviousPage:) forControlEvents:UIControlEventTouchUpInside];
+    [rootView addSubview:commandButton];
+    self.commandButton = commandButton;
+
+    UILabel *detailLabel = [[UILabel alloc] init];
+    detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    detailLabel.font = [CIVTypography caption];
+    detailLabel.adjustsFontForContentSizeCategory = YES;
+    detailLabel.textColor = [CIVPalette tertiaryInk];
+    detailLabel.textAlignment = NSTextAlignmentCenter;
+    detailLabel.numberOfLines = 1;
+    [rootView addSubview:detailLabel];
+    self.detailLabel = detailLabel;
+
     [NSLayoutConstraint activateConstraints:@[
-        [_loadingActivityIndicator.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [_loadingActivityIndicator.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
-        
-        [_commandButton.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [_commandButton.heightAnchor constraintEqualToConstant:28],
-        [_commandButton.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:40],
-        [_commandButton.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-40]
+        [commandButton.topAnchor constraintEqualToAnchor:rootView.topAnchor constant:8],
+        [commandButton.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:16],
+        [commandButton.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-16],
+        [detailLabel.topAnchor constraintEqualToAnchor:commandButton.bottomAnchor constant:8],
+        [detailLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:rootView.leadingAnchor constant:16],
+        [detailLabel.trailingAnchor constraintLessThanOrEqualToAnchor:rootView.trailingAnchor constant:-16],
+        [detailLabel.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
+        [rootView.bottomAnchor constraintGreaterThanOrEqualToAnchor:detailLabel.bottomAnchor constant:12]
     ]];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.cellType = czzThreadViewCommandStatusCellViewTypeLoadMore;
-    
     [self renderContent];
 }
 
 - (void)renderContent {
     @try {
-        self.view.backgroundColor = [settingCentre viewBackgroundColour];
-        NSString *commandLabelString;
-        [self.loadingActivityIndicator stopAnimating];
+        self.view.backgroundColor = [CIVPalette surface];
         NSString *pageString = @"";
-        if ([self.homeViewManager isMemberOfClass:[czzThreadViewManager class]]) {
-            pageString = [NSString stringWithFormat:@" - 第%ld/%ld页", (long)self.homeViewManager.threads.lastObject.pageNumber ?: 1, (long)self.homeViewManager.totalPages ?: 1];
+        NSString *detailString = nil;
+        NSString *title = @"加载下一页";
+        BOOL isThreadManager = [self.homeViewManager isKindOfClass:[czzThreadViewManager class]];
+        if (isThreadManager) {
+            czzThreadViewManager *threadManager = (czzThreadViewManager *)self.homeViewManager;
+            NSInteger currentPage = MAX(1, threadManager.threads.lastObject.pageNumber);
+            NSInteger totalPages = MAX(1, threadManager.totalPages);
+            pageString = [NSString stringWithFormat:@" · 第 %ld / %ld 页", (long)currentPage, (long)totalPages];
+            if (self.cellType == czzThreadViewCommandStatusCellViewTypeLoadMore ||
+                self.cellType == czzThreadViewCommandStatusCellViewTypeReleaseToLoadMore) {
+                NSInteger loaded = 0;
+                for (ContentPage *page in threadManager.threads) {
+                    loaded += page.displayableThreadCount;
+                }
+                NSInteger total = threadManager.parentThread.responseCount > 0 ? threadManager.parentThread.responseCount : MAX(loaded, 1);
+                detailString = [NSString stringWithFormat:@"已显示 %ld / %ld 条回复", (long)loaded, (long)total];
+            }
+        } else {
+            NSInteger currentPage = MAX(1, self.homeViewManager.pageNumber);
+            NSInteger totalPages = MAX(1, self.homeViewManager.totalPages);
+            if (currentPage < totalPages) {
+                pageString = [NSString stringWithFormat:@" · 第 %ld / %ld 页", (long)currentPage, (long)totalPages];
+            }
         }
+
         switch (self.cellType) {
             case czzThreadViewCommandStatusCellViewTypeLoadMore:
-                commandLabelString = [NSString stringWithFormat:@"%@%@", @"点击以加载", pageString];
-                self.up = NO;
+                title = [NSString stringWithFormat:@"加载下一页%@", pageString];
+                self.commandButton.enabled = YES;
                 break;
             case czzThreadViewCommandStatusCellViewTypeReleaseToLoadMore:
-                commandLabelString = [NSString stringWithFormat:@"%@%@", @"松开以加载", pageString];
-                self.up = YES;
+                title = [NSString stringWithFormat:@"松开以加载%@", pageString];
+                self.commandButton.enabled = YES;
                 break;
             case czzThreadViewCommandStatusCellViewTypeNoMore:
-                commandLabelString = [NSString stringWithFormat:@"%@%@", @"没有更多内容，点击以加载", pageString];
+                title = isThreadManager ? @"没有更多回复" : @"没有更多内容";
+                self.commandButton.enabled = NO;
                 break;
             case czzThreadViewCommandStatusCellViewTypeLoading:
-                commandLabelString = [NSString stringWithFormat:@"%@%@", @"加载中", pageString];
-                break;
-            default:
+                title = @"加载中…";
+                self.commandButton.enabled = NO;
                 break;
         }
-        [self.commandButton setTitle:commandLabelString forState:UIControlStateNormal];
+        [self.commandButton setTitleText:title];
+        self.detailLabel.text = detailString;
+        self.detailLabel.hidden = detailString.length == 0;
+    } @catch (NSException *exception) {
+        DDLogDebug(@"%@", exception);
     }
-    @catch (NSException *exception) {
-        DDLogDebug(@"%@",exception);
-    }
-}
-
-// Flash the content view, grab user's attention.
-- (void)flash {
-    UIView *orangeOverlayView = [UIView new];
-    orangeOverlayView.backgroundColor = [UIColor orangeColor];
-    orangeOverlayView.alpha = 0.5;
-    [self.view addSubview:orangeOverlayView];
-    orangeOverlayView.translatesAutoresizingMaskIntoConstraints = NO;
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [orangeOverlayView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [orangeOverlayView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [orangeOverlayView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [orangeOverlayView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
-    ]];
-    
-    [[NSOperationQueue currentQueue] addOperationWithBlock:^{
-        [UIView animateWithDuration:0.2 animations:^{
-            orangeOverlayView.alpha = 0;
-        } completion:^(BOOL finished) {
-            [orangeOverlayView removeFromSuperview];
-        }];
-    }];
 }
 
 #pragma mark - Setters
-- (void)setCellType:(czzThreadViewCommandStatusCellViewType)cellType {
-    if (_cellType != cellType) {
-        _cellType = cellType;
-    }
-    [self renderContent];
-}
 
-// If value changed, flash once.
-- (void)setUp:(BOOL)up {
-    if (_up != up) {
-        [self flash];
-    }
-    _up = up;
+- (void)setCellType:(czzThreadViewCommandStatusCellViewType)cellType {
+    _cellType = cellType;
+    [self renderContent];
 }
 
 + (instancetype)new {

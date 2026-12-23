@@ -91,6 +91,10 @@ static CGFloat const kImageMinimumWidth = 36;
     UIImageView *cellImageView = [[UIImageView alloc] init];
     cellImageView.translatesAutoresizingMaskIntoConstraints = NO;
     cellImageView.contentMode = UIViewContentModeScaleAspectFit;
+    cellImageView.backgroundColor = [CIVPalette surface2];
+    cellImageView.layer.cornerRadius = 12;
+    cellImageView.layer.cornerCurve = kCACornerCurveContinuous;
+    cellImageView.clipsToBounds = YES;
     [contentView addSubview:cellImageView];
     self.cellImageView = cellImageView;
 
@@ -112,9 +116,13 @@ static CGFloat const kImageMinimumWidth = 36;
     UILabel *gifLabel = [[UILabel alloc] init];
     gifLabel.translatesAutoresizingMaskIntoConstraints = NO;
     gifLabel.text = @"GIF";
-    gifLabel.font = [UIFont boldSystemFontOfSize:10];
-    gifLabel.textColor = [UIColor colorWithRed:0.714 green:0.306 blue:0.016 alpha:1];
-    gifLabel.backgroundColor = [UIColor colorWithWhite:1 alpha:0.9];
+    gifLabel.font = [CIVTypography badge];
+    gifLabel.textColor = [CIVPalette accentInk];
+    gifLabel.backgroundColor = [CIVPalette surface];
+    gifLabel.textAlignment = NSTextAlignmentCenter;
+    gifLabel.layer.cornerRadius = 6;
+    gifLabel.layer.cornerCurve = kCACornerCurveContinuous;
+    gifLabel.clipsToBounds = YES;
     gifLabel.hidden = YES;
     [contentView addSubview:gifLabel];
     self.gifLabel = gifLabel;
@@ -126,7 +134,7 @@ static CGFloat const kImageMinimumWidth = 36;
 
     UIView *bottomSeparator = [[UIView alloc] init];
     bottomSeparator.translatesAutoresizingMaskIntoConstraints = NO;
-    bottomSeparator.backgroundColor = [UIColor groupTableViewBackgroundColor];
+    bottomSeparator.backgroundColor = [CIVPalette line];
     [contentView addSubview:bottomSeparator];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -155,7 +163,7 @@ static CGFloat const kImageMinimumWidth = 36;
         [contentView.trailingAnchor constraintEqualToAnchor:cellFooterView.trailingAnchor constant:kAccessoryInset],
 
         [bottomSeparator.topAnchor constraintEqualToAnchor:cellFooterView.bottomAnchor],
-        [bottomSeparator.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:kAccessoryInset],
+        [bottomSeparator.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16],
         [contentView.trailingAnchor constraintEqualToAnchor:bottomSeparator.trailingAnchor],
         [bottomSeparator.heightAnchor constraintEqualToConstant:kSeparatorHeight],
         [contentView.bottomAnchor constraintEqualToAnchor:bottomSeparator.bottomAnchor]
@@ -181,6 +189,11 @@ static CGFloat const kImageMinimumWidth = 36;
     self.contentLabel.textContainerInset = UIEdgeInsetsZero;
     self.contentLabel.textContainer.lineFragmentPadding = 0;
     self.contentLabel.backgroundColor = [UIColor clearColor];
+    self.contentLabel.adjustsFontForContentSizeCategory = YES;
+    self.contentLabel.linkTextAttributes = @{
+        NSForegroundColorAttributeName: [CIVPalette accent],
+        NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle)
+    };
     self.increasedLineSpacingParagraphStyle = [NSMutableParagraphStyle new];
     self.increasedLineSpacingParagraphStyle.lineSpacing = 4;
     // Add tap getsture recognizer to the image.
@@ -210,12 +223,19 @@ static CGFloat const kImageMinimumWidth = 36;
 }
 
 -(void)resetViewBackgroundColours {
-    // Reset all colours for header view, footer view, middle container view and content text view.
-    UIColor *temporarilyHighlightColor = [settingCentre userDefNightyMode] ? [UIColor darkGrayColor] : [UIColor groupTableViewBackgroundColor];
-    self.contentView.backgroundColor = self.cellFooterView.backgroundColor
-    = self.cellHeaderView.backgroundColor
-    = self.contentLabel.backgroundColor
-    = self.shouldTemporarilyHighlight ? temporarilyHighlightColor : [settingCentre viewBackgroundColour];
+    UIColor *background = [CIVPalette surface];
+    if (self.shouldTemporarilyHighlight) {
+        background = [[CIVPalette accentSoft] colorWithAlphaComponent:0.85];
+    } else if (self.shouldBlock) {
+        background = [CIVPalette surface2];
+    } else if (self.cellType == threadViewCellTypeThread && self.parentThread && self.thread.ID == self.parentThread.ID) {
+        background = [[CIVPalette accentSoft] colorWithAlphaComponent:0.55];
+    }
+    self.backgroundColor = background;
+    self.contentView.backgroundColor = background;
+    self.cellFooterView.backgroundColor = [UIColor clearColor];
+    self.cellHeaderView.backgroundColor = [UIColor clearColor];
+    self.contentLabel.backgroundColor = [UIColor clearColor];
 }
 
 #pragma mark - custom menu action
@@ -333,23 +353,30 @@ static CGFloat const kImageMinimumWidth = 36;
 -(void)renderContent {
     [self resetViewBackgroundColours];
     if (self.shouldBlock) {
-        self.contentLabel.attributedText = [[NSAttributedString alloc] initWithString:@" - - - 屏蔽 - - - "
-                                                                              attributes:@{NSForegroundColorAttributeName: [UIColor lightGrayColor]}];
+        NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+        style.lineSpacing = 4;
+        self.contentLabel.attributedText = [[NSAttributedString alloc] initWithString:@"已屏蔽该用户内容 · 长按查看"
+                                                                            attributes:@{
+            NSFontAttributeName: settingCentre.contentFont,
+            NSForegroundColorAttributeName: [CIVPalette secondaryInk],
+            NSParagraphStyleAttributeName: style
+        }];
     } else {
         NSMutableAttributedString *contentAttrString = [self.threadContent mutableCopy];
-        [contentAttrString addAttributes:@{NSFontAttributeName: settingCentre.contentFont,
-                                           NSParagraphStyleAttributeName: self.increasedLineSpacingParagraphStyle}
-                                   range:NSMakeRange(0, contentAttrString.length)];
-        if (self.nightyMode) {
-            // If nighty mode, add nighty mode attributes to the text.
-            [contentAttrString addAttribute:NSForegroundColorAttributeName
-                                      value:settingCentre.contentTextColour
-                                      range:NSMakeRange(0, contentAttrString.length)];
+        [contentAttrString addAttributes:@{
+            NSFontAttributeName: settingCentre.contentFont,
+            NSForegroundColorAttributeName: [CIVPalette ink],
+            NSParagraphStyleAttributeName: self.increasedLineSpacingParagraphStyle
         }
+                                   range:NSMakeRange(0, contentAttrString.length)];
         // For quoted contents, made the responding text clickable.
         for (NSNumber *quotedNumber in self.thread.replyToList) {
             for (NSValue *rangeValue in [contentAttrString.string rangesOf:quotedNumber.stringValue]) {
-                [contentAttrString addAttributes:@{NSLinkAttributeName:[NSString stringWithFormat:@"%@%@", kQuotedContent, quotedNumber.stringValue]}
+                [contentAttrString addAttributes:@{
+                    NSLinkAttributeName:[NSString stringWithFormat:@"%@%@", kQuotedContent, quotedNumber.stringValue],
+                    NSForegroundColorAttributeName: [CIVPalette accentInk],
+                    NSBackgroundColorAttributeName: [CIVPalette accentSoft]
+                }
                                            range:rangeValue.rangeValue];
             }
         }
@@ -361,12 +388,14 @@ static CGFloat const kImageMinimumWidth = 36;
     if (self.allowImage && (imageName = self.thread.imgSrc.lastPathComponent).length) {
         previewImage = [UIImage imageWithData:[NSData dataWithContentsOfURL:[[czzImageCacheManager sharedInstance] pathForThumbnailWithName:imageName]]];
         self.cellImageView.image = previewImage ?: self.placeholderImage;
+        self.cellImageView.hidden = NO;
         self.cellImageViewHeightConstraint.constant = kCellImageViewHeight;
         self.cellImageViewButtonMinimumWidthConstraint.active = YES;
         self.gifLabel.hidden = ![imageName.pathExtension.lowercaseString isEqualToString:@"gif"];
     } else {
         // Completely invisible.
         self.cellImageView.image = nil;
+        self.cellImageView.hidden = YES;
         self.cellImageViewHeightConstraint.constant = 0;
         self.cellImageViewButtonMinimumWidthConstraint.active = NO;
         self.gifLabel.hidden = YES;

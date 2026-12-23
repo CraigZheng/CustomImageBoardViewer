@@ -9,17 +9,16 @@
 #import "czzLaunchPopUpNotificationViewController.h"
 #import "czzURLHandler.h"
 #import "czzLaunchPopUpNotification.h"
-
-#import <WebKit/WebKit.h>
+#import "NSString+HTML.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 #import "SlideNavigationController.h"
 
-static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotificationKey"; // Identifier of the last notification that the user confirmed has been viewed.
+static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotificationKey";
 
-@interface czzLaunchPopUpNotificationViewController () <WKNavigationDelegate>
-@property (weak, nonatomic) WKWebView *notificationWebView;
+@interface czzLaunchPopUpNotificationViewController ()
 @property (weak, nonatomic) UISwitch *confirmSwitch;
-
+@property (weak, nonatomic) UILabel *bodyLabel;
 @end
 
 @implementation czzLaunchPopUpNotificationViewController
@@ -27,115 +26,190 @@ static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotifica
 - (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
     if (self) {
-        self.modalPresentationStyle = UIModalPresentationOverCurrentContext;
+        self.modalPresentationStyle = UIModalPresentationOverFullScreen;
     }
     return self;
 }
 
 - (void)loadView {
     UIView *rootView = [[UIView alloc] initWithFrame:CGRectZero];
-    rootView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.1];
+    rootView.backgroundColor = [CIVPalette overlay];
     self.view = rootView;
 
-    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
-    webView.translatesAutoresizingMaskIntoConstraints = NO;
-    webView.backgroundColor = [UIColor colorWithRed:0.290 green:0.315 blue:0.330 alpha:1];
-    webView.opaque = NO;
-    webView.navigationDelegate = self;
-    [rootView addSubview:webView];
-    self.notificationWebView = webView;
+    UITapGestureRecognizer *backgroundTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBackgroundAction:)];
+    [rootView addGestureRecognizer:backgroundTap];
 
-    UIView *switchContainer = [[UIView alloc] init];
-    switchContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    switchContainer.backgroundColor = [UIColor whiteColor];
-    [rootView addSubview:switchContainer];
+    CIVCardView *card = [[CIVCardView alloc] initWithCornerRadius:24];
+    [rootView addSubview:card];
+    [CIVStyle applyCardShadow:card];
+
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.alwaysBounceVertical = NO;
+    scrollView.showsVerticalScrollIndicator = YES;
+    [card addSubview:scrollView];
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 14;
+    [scrollView addSubview:stack];
+
+    UIView *brandTile = [[UIView alloc] init];
+    brandTile.translatesAutoresizingMaskIntoConstraints = NO;
+    brandTile.backgroundColor = [CIVPalette accent];
+    brandTile.layer.cornerRadius = 13;
+    brandTile.layer.cornerCurve = kCACornerCurveContinuous;
+    CIVBrandMarkView *mark = [[CIVBrandMarkView alloc] initWithFrame:CGRectZero];
+    mark.translatesAutoresizingMaskIntoConstraints = NO;
+    mark.tintColor = [CIVPalette accentOn];
+    [brandTile addSubview:mark];
+    [NSLayoutConstraint activateConstraints:@[
+        [brandTile.widthAnchor constraintEqualToConstant:42],
+        [brandTile.heightAnchor constraintEqualToConstant:42],
+        [mark.centerXAnchor constraintEqualToAnchor:brandTile.centerXAnchor],
+        [mark.centerYAnchor constraintEqualToAnchor:brandTile.centerYAnchor],
+        [mark.widthAnchor constraintEqualToConstant:26],
+        [mark.heightAnchor constraintEqualToConstant:26]
+    ]];
+
+    UILabel *kickerLabel = [[UILabel alloc] init];
+    kickerLabel.font = [CIVTypography caption];
+    kickerLabel.adjustsFontForContentSizeCategory = YES;
+    kickerLabel.textColor = [CIVPalette accentInk];
+    kickerLabel.text = @"X岛公告";
+
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.font = [CIVTypography sheetTitle];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.textColor = [CIVPalette ink];
+    titleLabel.numberOfLines = 0;
+    titleLabel.text = @"维护与使用提示";
+
+    UIStackView *headerText = [[UIStackView alloc] initWithArrangedSubviews:@[kickerLabel, titleLabel]];
+    headerText.axis = UILayoutConstraintAxisVertical;
+    headerText.spacing = 2;
+
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[brandTile, headerText]];
+    header.axis = UILayoutConstraintAxisHorizontal;
+    header.alignment = UIStackViewAlignmentCenter;
+    header.spacing = 12;
+    [stack addArrangedSubview:header];
+
+    UILabel *bodyLabel = [[UILabel alloc] init];
+    bodyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    bodyLabel.numberOfLines = 0;
+    bodyLabel.font = [CIVTypography body];
+    bodyLabel.adjustsFontForContentSizeCategory = YES;
+    bodyLabel.textColor = [CIVPalette ink];
+    self.bodyLabel = bodyLabel;
+    [stack addArrangedSubview:bodyLabel];
+
+    CIVCalloutView *callout = [CIVCalloutView warningCalloutWithText:@"服务维护中，恢复时间以官方通知为准。"];
+    [stack addArrangedSubview:callout];
 
     UIView *separator = [[UIView alloc] init];
     separator.translatesAutoresizingMaskIntoConstraints = NO;
-    separator.backgroundColor = [UIColor colorWithWhite:0.667 alpha:1];
-    [switchContainer addSubview:separator];
+    separator.backgroundColor = [CIVPalette line];
+    [separator.heightAnchor constraintEqualToConstant:1].active = YES;
+    [stack addArrangedSubview:separator];
+
+    UILabel *optOutTitle = [[UILabel alloc] init];
+    optOutTitle.font = [CIVTypography secondaryEmphasis];
+    optOutTitle.adjustsFontForContentSizeCategory = YES;
+    optOutTitle.textColor = [CIVPalette ink];
+    optOutTitle.numberOfLines = 0;
+    optOutTitle.text = @"不再提示这条公告";
+
+    UILabel *optOutSubtitle = [[UILabel alloc] init];
+    optOutSubtitle.font = [CIVTypography caption];
+    optOutSubtitle.adjustsFontForContentSizeCategory = YES;
+    optOutSubtitle.textColor = [CIVPalette secondaryInk];
+    optOutSubtitle.numberOfLines = 0;
+    optOutSubtitle.text = @"下次启动时直接进入社区";
+
+    UIStackView *optOutText = [[UIStackView alloc] initWithArrangedSubviews:@[optOutTitle, optOutSubtitle]];
+    optOutText.axis = UILayoutConstraintAxisVertical;
+    optOutText.spacing = 2;
 
     UISwitch *confirmSwitch = [[UISwitch alloc] init];
     confirmSwitch.translatesAutoresizingMaskIntoConstraints = NO;
-    [confirmSwitch addTarget:self action:@selector(switchValueChanged:) forControlEvents:UIControlEventValueChanged];
-    [switchContainer addSubview:confirmSwitch];
+    confirmSwitch.onTintColor = [CIVPalette accent];
+    confirmSwitch.accessibilityLabel = @"不再提示这条公告";
+    confirmSwitch.accessibilityHint = @"下次启动时直接进入社区";
     self.confirmSwitch = confirmSwitch;
 
-    UILabel *confirmLabel = [[UILabel alloc] init];
-    confirmLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    confirmLabel.text = @"我知道了";
-    confirmLabel.textAlignment = NSTextAlignmentRight;
-    confirmLabel.font = [UIFont systemFontOfSize:17];
-    [switchContainer addSubview:confirmLabel];
+    UIStackView *optOutRow = [[UIStackView alloc] initWithArrangedSubviews:@[optOutText, confirmSwitch]];
+    optOutRow.axis = UILayoutConstraintAxisHorizontal;
+    optOutRow.alignment = UIStackViewAlignmentCenter;
+    optOutRow.spacing = 12;
+    [stack addArrangedSubview:optOutRow];
 
-    [rootView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBackgroundAction:)]];
+    CIVButton *confirmButton = [CIVButton primaryButtonWithTitle:@"我知道了" systemImageName:nil];
+    [confirmButton addTarget:self action:@selector(confirmAction:) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:confirmButton];
 
-    UILayoutGuide *margins = rootView.layoutMarginsGuide;
+    UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+    NSLayoutConstraint *scrollMatchesContent = [scrollView.heightAnchor constraintEqualToAnchor:stack.heightAnchor constant:40];
+    scrollMatchesContent.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [webView.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
-        [webView.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
-        [webView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        [webView.heightAnchor constraintEqualToAnchor:rootView.heightAnchor multiplier:0.5],
+        [card.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
+        [card.leadingAnchor constraintGreaterThanOrEqualToAnchor:safeArea.leadingAnchor constant:16],
+        [card.trailingAnchor constraintLessThanOrEqualToAnchor:safeArea.trailingAnchor constant:-16],
+        [card.widthAnchor constraintLessThanOrEqualToConstant:372],
+        [card.topAnchor constraintGreaterThanOrEqualToAnchor:safeArea.topAnchor constant:16],
+        [card.bottomAnchor constraintLessThanOrEqualToAnchor:safeArea.bottomAnchor constant:-16],
 
-        [switchContainer.topAnchor constraintEqualToAnchor:webView.bottomAnchor constant:-0.5],
-        [switchContainer.leadingAnchor constraintEqualToAnchor:webView.leadingAnchor],
-        [switchContainer.trailingAnchor constraintEqualToAnchor:webView.trailingAnchor],
+        [scrollView.topAnchor constraintEqualToAnchor:card.topAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:card.bottomAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+        [scrollView.heightAnchor constraintLessThanOrEqualToAnchor:rootView.heightAnchor multiplier:0.82],
+        scrollMatchesContent,
 
-        [separator.topAnchor constraintEqualToAnchor:switchContainer.topAnchor],
-        [separator.leadingAnchor constraintEqualToAnchor:switchContainer.leadingAnchor],
-        [separator.trailingAnchor constraintEqualToAnchor:switchContainer.trailingAnchor],
-        [separator.heightAnchor constraintEqualToConstant:1],
-
-        [confirmSwitch.topAnchor constraintEqualToAnchor:switchContainer.topAnchor constant:8],
-        [switchContainer.bottomAnchor constraintEqualToAnchor:confirmSwitch.bottomAnchor constant:8],
-        [switchContainer.trailingAnchor constraintEqualToAnchor:confirmSwitch.trailingAnchor constant:8],
-        [confirmLabel.centerYAnchor constraintEqualToAnchor:confirmSwitch.centerYAnchor],
-        [confirmSwitch.leadingAnchor constraintEqualToAnchor:confirmLabel.trailingAnchor constant:8],
-        [confirmLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:switchContainer.leadingAnchor constant:8]
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:20],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-20],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-20],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-40]
     ]];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // Pass html content to the web view.
-    if (self.htmlContent.length) {
-        [self.notificationWebView loadHTMLString:_htmlContent
-                                         baseURL:nil];
+    [self renderNotice];
+}
+
+- (void)renderNotice {
+    NSString *plain = [self.htmlContent stringByConvertingHTMLToPlainText];
+    plain = [plain stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!plain.length) {
+        plain = @"欢迎来到 X岛。请遵守社区规则，友善交流。";
     }
+    NSMutableParagraphStyle *paragraphStyle = [NSMutableParagraphStyle new];
+    paragraphStyle.lineSpacing = 5;
+    self.bodyLabel.attributedText = [[NSAttributedString alloc] initWithString:plain
+                                                                    attributes:@{
+        NSFontAttributeName: [CIVTypography body],
+        NSForegroundColorAttributeName: [CIVPalette ink],
+        NSParagraphStyleAttributeName: paragraphStyle
+    }];
 }
 
 #pragma mark - UI actions.
-- (IBAction)switchValueChanged:(id)sender {
-    if (self.confirmSwitch.isOn) {
-        [self tapOnBackgroundAction:sender];
+
+- (IBAction)confirmAction:(id)sender {
+    if (self.confirmSwitch.isOn && self.popUpNotification.identifier.length) {
+        [[NSUserDefaults standardUserDefaults] setObject:self.popUpNotification.identifier
+                                                  forKey:kLastConfirmedNotificationKey];
+        [[NSUserDefaults standardUserDefaults] synchronize];
     }
+    [self dismissViewControllerAnimated:YES completion:self.completionHandler];
 }
 
 - (IBAction)tapOnBackgroundAction:(id)sender {
-    [self dismissViewControllerAnimated:YES
-                             completion:^{
-                                 if (self.completionHandler) {
-                                     self.completionHandler();
-                                 }
-                                 if (self.confirmSwitch.isOn) {
-                                     [[NSUserDefaults standardUserDefaults] setObject:self.popUpNotification.identifier
-                                                                               forKey:kLastConfirmedNotificationKey];
-                                     [[NSUserDefaults standardUserDefaults] synchronize];
-                                 }
-                             }];
-}
-
-#pragma mark - WKNavigationDelegate
-
-- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
-    // Open browser for any link the user tapped.
-    if (navigationAction.navigationType == WKNavigationTypeLinkActivated) {
-        [czzURLHandler handleURL:navigationAction.request.URL];
-        decisionHandler(WKNavigationActionPolicyCancel);
-        return;
-    }
-
-    decisionHandler(WKNavigationActionPolicyAllow);
+    [self dismissViewControllerAnimated:YES completion:self.completionHandler];
 }
 
 #pragma mark - Showing - hiding.
@@ -143,15 +217,14 @@ static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotifica
 - (BOOL)tryShow {
     BOOL shouldShow = YES;
     NSString *confirmedNotificationIdentifier = [[NSUserDefaults standardUserDefaults] objectForKey:kLastConfirmedNotificationKey];
-    // If the notification identifier has already been confirmed by the user, don't show.
     if (confirmedNotificationIdentifier.length && [self.popUpNotification.identifier isEqualToString:confirmedNotificationIdentifier]) {
         shouldShow = NO;
     }
-    // Only show when the app is running in the foreground.
     if (shouldShow && self.popUpNotification.enable && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
         if ([[SlideNavigationController sharedInstance] isMenuOpen]) {
+            __weak typeof(self) weakSelf = self;
             [[SlideNavigationController sharedInstance] closeMenuWithCompletion:^{
-                [self show];
+                [weakSelf show];
             }];
         } else {
             [self show];
@@ -164,21 +237,15 @@ static NSString * const kLastConfirmedNotificationKey = @"kLastConfirmedNotifica
 }
 
 - (void)show {
-    // Present self on the root view controller.
     UIViewController *rootViewController = [UIApplication rootViewController];
     UIViewController *presentedViewController = rootViewController.presentedViewController;
+    self.htmlContent = self.popUpNotification.notificationContent;
     if (presentedViewController) {
-        // If root view controller is already presenting a modal view controller, dismiss it, then present the pop up view controller.
         [rootViewController dismissViewControllerAnimated:NO completion:^{
-            [rootViewController presentViewController:self
-                                             animated:YES completion:nil];
+            [rootViewController presentViewController:self animated:YES completion:nil];
         }];
     } else {
-        // Present the pop up view controller directly.
-        self.htmlContent = self.popUpNotification.notificationContent;
-        [rootViewController presentViewController:self
-                                         animated:YES
-                                       completion:nil];
+        [rootViewController presentViewController:self animated:YES completion:nil];
     }
 }
 

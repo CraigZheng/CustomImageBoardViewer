@@ -18,7 +18,6 @@
 #import "czzSettingsCentre.h"
 #import "czzImageViewerUtil.h"
 #import "czzNavigationController.h"
-#import "czzNotificationCentreTableViewController.h"
 #import "czzOnScreenImageManagerViewController.h"
 #import "UIBarButtonItem+Badge.h"
 #import "UIBarButtonItem+CIVLayout.h"
@@ -47,6 +46,9 @@
 @property (strong, nonatomic) czzImageViewerUtil *imageViewerUtil;
 @property (strong, nonatomic) czzAutoEndingRefreshControl* refreshControl;
 @property (strong, nonatomic) UIBarButtonItem *numberBarButton;
+@property (strong, nonatomic) CIVPageButton *pageButton;
+@property (strong, nonatomic) UILabel *hostSubtitleLabel;
+@property (strong, nonatomic) UIView *homeTableHeaderView;
 @property (weak, nonatomic) UIView *postManagerViewContainer;
 @property (strong, nonatomic) czzForum *selectedForum;
 @property (strong, nonatomic) czzFavouriteManagerViewController *favouriteManagerViewController;
@@ -63,7 +65,7 @@ static CGFloat const kHomeContainerInset = 8;
 
 - (void)loadView {
   UIView *rootView = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-  rootView.backgroundColor = [UIColor whiteColor];
+  rootView.backgroundColor = [CIVPalette canvas];
   self.view = rootView;
 
   czzThreadTableView *tableView = [[czzThreadTableView alloc] initWithFrame:CGRectZero];
@@ -71,6 +73,9 @@ static CGFloat const kHomeContainerInset = 8;
   tableView.showsHorizontalScrollIndicator = NO;
   tableView.showsVerticalScrollIndicator = NO;
   tableView.alwaysBounceVertical = YES;
+  tableView.backgroundColor = [CIVPalette surface];
+  tableView.separatorColor = [CIVPalette line];
+  tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
   [rootView addSubview:tableView];
   self.threadTableView = tableView;
 
@@ -83,47 +88,105 @@ static CGFloat const kHomeContainerInset = 8;
   ]];
 
   [self buildNavigationItems];
+  [self buildHomeHeaderView];
   [self buildFloatingContainers];
 }
 
 - (void)buildNavigationItems {
-  self.navigationItem.title = @"A岛";
+  self.navigationItem.title = @"综合版1";
+  self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeAlways;
 
-  UIBarButtonItem *menuButton = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"menu.png"]
+  UIBarButtonItem *menuButton = [[UIBarButtonItem alloc] initWithImage:[CIVIcon imageWithSystemName:@"line.3.horizontal" fallbackAsset:@"menu.png"]
                                                                 style:UIBarButtonItemStylePlain
                                                                target:self
                                                                action:@selector(sideButtonAction:)];
-  UIBarButtonItem *infoButton = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"info.png"]
+  menuButton.accessibilityLabel = @"板块菜单";
+  UIBarButtonItem *infoButton = [[UIBarButtonItem alloc] initWithImage:[CIVIcon imageWithSystemName:@"info.circle" fallbackAsset:@"info.png"]
                                                                 style:UIBarButtonItemStylePlain
                                                                target:self
                                                                action:@selector(moreInfoAction:)];
+  infoButton.accessibilityLabel = @"更多信息";
   self.navigationItem.leftBarButtonItems = @[menuButton, infoButton];
   self.forumListButton = menuButton;
   self.infoBarButton = infoButton;
 
   if (!self.numberBarButton) {
-    self.numberBarButton = [[UIBarButtonItem alloc] initWithTitle:@"0/0"
-                                                           style:UIBarButtonItemStylePlain
-                                                          target:self
-                                                          action:@selector(jumpAction:)];
+    CIVPageButton *pageButton = [[CIVPageButton alloc] initWithTitle:@"第 1 页"];
+    [pageButton addTarget:self action:@selector(jumpAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.pageButton = pageButton;
+    self.numberBarButton = [[UIBarButtonItem alloc] initWithCustomView:pageButton];
   }
   self.navigationItem.rightBarButtonItem = self.numberBarButton;
 
-  // The bottom toolbar carries the primary actions.
+  // The bottom toolbar carries one labeled action per primary task.
   UIBarButtonItem *(^flex)(void) = ^UIBarButtonItem *(void) {
     return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
   };
-  UIBarButtonItem *jumpButton = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"advance.png"] style:UIBarButtonItemStylePlain target:self action:@selector(jumpAction:)];
+  CIVToolbarButton *bookmarkControl = [[CIVToolbarButton alloc] initWithTitle:@"收藏" systemImageName:@"bookmark" target:self action:@selector(bookmarkAction:)];
+  UIBarButtonItem *bookmarkButton = [[UIBarButtonItem alloc] initWithCustomView:bookmarkControl];
+  bookmarkButton.accessibilityLabel = @"收藏";
+
+  CIVToolbarButton *jumpControl = [[CIVToolbarButton alloc] initWithTitle:@"跳页" systemImageName:@"arrow.up.to.line" target:self action:@selector(jumpAction:)];
+  UIBarButtonItem *jumpButton = [[UIBarButtonItem alloc] initWithCustomView:jumpControl];
+  jumpButton.target = self;
+  jumpButton.action = @selector(jumpAction:);
+  jumpButton.accessibilityLabel = @"跳页";
   self.jumpBarButtonItem = jumpButton;
+
+  CIVToolbarButton *postControl = [[CIVToolbarButton alloc] initWithTitle:@"发帖" systemImageName:@"square.and.pencil" target:self action:@selector(postAction:)];
+  [postControl setAccentStyle:YES];
+  [postControl.widthAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+  UIBarButtonItem *postButton = [[UIBarButtonItem alloc] initWithCustomView:postControl];
+  postButton.accessibilityLabel = @"发帖";
+
+  CIVToolbarButton *settingsControl = [[CIVToolbarButton alloc] initWithTitle:@"设置" systemImageName:@"gearshape" target:self action:@selector(settingsAction:)];
+  UIBarButtonItem *settingsButton = [[UIBarButtonItem alloc] initWithCustomView:settingsControl];
+  settingsButton.target = self;
+  settingsButton.action = @selector(settingsAction:);
+  settingsButton.accessibilityLabel = @"设置";
+
   self.toolbarItems = @[
-    [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"message.png"] style:UIBarButtonItemStylePlain target:self action:@selector(postAction:)],
-    flex(),
-    [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"bookmark.png"] style:UIBarButtonItemStylePlain target:self action:@selector(bookmarkAction:)],
+    bookmarkButton,
     flex(),
     jumpButton,
     flex(),
-    [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"settings.png"] style:UIBarButtonItemStylePlain target:self action:@selector(settingsAction:)]
+    postButton,
+    flex(),
+    settingsButton
   ];
+}
+
+- (void)buildHomeHeaderView {
+  UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 38)];
+  header.backgroundColor = [CIVPalette canvas];
+  self.homeTableHeaderView = header;
+
+  UIImageView *globeView = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"globe" pointSize:13 weight:UIImageSymbolWeightMedium]];
+  globeView.translatesAutoresizingMaskIntoConstraints = NO;
+  globeView.tintColor = [CIVPalette tertiaryInk];
+  globeView.contentMode = UIViewContentModeScaleAspectFit;
+  [header addSubview:globeView];
+
+  UILabel *hostLabel = [[UILabel alloc] init];
+  hostLabel.translatesAutoresizingMaskIntoConstraints = NO;
+  hostLabel.font = [CIVTypography secondary];
+  hostLabel.adjustsFontForContentSizeCategory = YES;
+  hostLabel.textColor = [CIVPalette secondaryInk];
+  hostLabel.numberOfLines = 1;
+  hostLabel.text = @"X岛 · www.nmbxd1.com";
+  self.hostSubtitleLabel = hostLabel;
+  [header addSubview:hostLabel];
+
+  [NSLayoutConstraint activateConstraints:@[
+    [globeView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+    [globeView.centerYAnchor constraintEqualToAnchor:header.centerYAnchor],
+    [globeView.widthAnchor constraintEqualToConstant:16],
+    [globeView.heightAnchor constraintEqualToConstant:16],
+    [hostLabel.leadingAnchor constraintEqualToAnchor:globeView.trailingAnchor constant:6],
+    [hostLabel.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-16],
+    [hostLabel.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
+  ]];
+  self.threadTableView.tableHeaderView = header;
 }
 
 - (void)buildFloatingContainers {
@@ -186,13 +249,6 @@ static CGFloat const kHomeContainerInset = 8;
                                                object:nil];
     
     [self.threadTableView addSubview:self.refreshControl];
-    // Info bar button, must use custom view to allow badget value to be set.
-    UIButton *customButton = [UIBarButtonItem civ_fixedSizeButtonWithImage:[UIImage imageNamed:@"info.png"]
-                                                                    target:self
-                                                                    action:@selector(moreInfoAction:)];
-    [customButton setTitleColor:[UIColor whiteColor]
-                       forState:UIControlStateHighlighted];
-    self.infoBarButton.customView = customButton;
     
     // Always reload
     [self updateTableView];
@@ -217,28 +273,24 @@ static CGFloat const kHomeContainerInset = 8;
 -(void)viewWillAppear:(BOOL)animated{
     [super viewWillAppear:animated];
     [self civ_sanitizeBarButtonLayout];
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
     // The navigation controller owns the toolbar it displays; a view controller's
     // own toolbarItems are only honoured when it hands them over.
     self.navigationController.toolbarItems = self.toolbarItems;
     
-    self.threadTableView.backgroundColor = settingCentre.viewBackgroundColour;
-    if (settingCentre.userDefNightyMode) {
-        self.view.backgroundColor = UIColor.blackColor;
-    } else {
-        self.view.backgroundColor = UIColor.whiteColor;
-    }
+    self.threadTableView.backgroundColor = [CIVPalette surface];
+    self.view.backgroundColor = [CIVPalette canvas];
     self.onScreenImageManagerViewContainer.hidden = !settingCentre.shouldShowImageManagerButton;
+}
+
+-(void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    self.navigationController.navigationBar.prefersLargeTitles = NO;
 }
 
 -(void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
     [self.progressView viewDidAppear];
-    // Add badget number to infoBarButton if necessary.
-    if ([[(czzNavigationController*)self.navigationController notificationBannerViewController] shouldShow]) {
-        self.infoBarButton.badgeValue = @"1";
-    } else {
-        self.infoBarButton.badgeValue = nil;
-    }
 
     // Load latest responses when user has no forum selected.
     if (!self.homeViewManager.forum && self.homeViewManager.latestResponses.displayableThreadCount == 0 && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
@@ -257,24 +309,29 @@ static CGFloat const kHomeContainerInset = 8;
  This method would update the contents related to the table view
  */
 -(void)updateTableView {
-    // Update bar buttons.
-    if (!self.numberBarButton.customView) {
-        self.numberBarButton.customView = [[czzRoundButton alloc] initWithFrame:CGRectMake(0, 0, 36, 36)];
-    }
-    // Give the amount number a title.
-        [(czzRoundButton *)self.numberBarButton.customView setTitle:[NSString stringWithFormat:@"%ld", (long)self.homeViewManager.pageNumber] forState:UIControlStateNormal];
-    NSMutableArray<NSString *>* titleComponents = @[].mutableCopy;
-    NSString *title = self.homeViewManager.isShowingLatestResponse ? @"时间线" : self.homeViewManager.forum.name;
-    if (title) {
-        [titleComponents addObject:title];
-    }
-    NSString* host = [[NSURL alloc] initWithString:czzSettingsCentre.sharedInstance.activeHost].host;
-    if (host) {
-        [titleComponents addObject:host];
-    }
-    self.title = [titleComponents componentsJoinedByString:@" - "];
+    NSString *title = self.homeViewManager.isShowingLatestResponse
+        ? @"时间线"
+        : (self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"A岛");
+    self.navigationItem.title = title;
+    [self.pageButton setTitleText:[NSString stringWithFormat:@"第 %ld 页", (long)self.homeViewManager.pageNumber]];
+    NSString *host = [[NSURL URLWithString:czzSettingsCentre.sharedInstance.activeHost] host];
+    self.hostSubtitleLabel.text = [NSString stringWithFormat:@"X岛 · %@", host.length ? host : @"本机"];
     self.navigationItem.backBarButtonItem.title = @"主页";
     [self.homeTableViewManager reloadData];
+    [self.view setNeedsLayout];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.homeTableHeaderView) {
+        CGFloat width = CGRectGetWidth(self.threadTableView.bounds);
+        CGRect frame = self.homeTableHeaderView.frame;
+        if (CGRectGetWidth(frame) != width) {
+            frame.size.width = width;
+            self.homeTableHeaderView.frame = frame;
+            self.threadTableView.tableHeaderView = self.homeTableHeaderView;
+        }
+    }
 }
 
 #pragma mark - ButtonActions
@@ -340,23 +397,14 @@ static CGFloat const kHomeContainerInset = 8;
     [self.navigationController pushViewController:settingsViewController animated:YES];
 }
 
--(void)openNotificationCentre {
-    czzNotificationCentreTableViewController *notificationCentreViewController = [czzNotificationCentreTableViewController new];
-    [self.navigationController pushViewController:notificationCentreViewController animated:YES];
-}
-
 -(IBAction)moreInfoAction:(id)sender {
-    if ([[(czzNavigationController*)self.navigationController notificationBannerViewController] shouldShow]) {
-        [self openNotificationCentre];
-    } else {
-        czzMoreInfoViewController *moreInfoViewController = [czzMoreInfoViewController new];
-        moreInfoViewController.forum = self.homeViewManager.forum;
-        UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:moreInfoViewController];
-        navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
-        [NavigationManager.delegate presentViewController:navigationController
-                                                 animated:YES
-                                               completion:nil];
-    }
+    czzMoreInfoViewController *moreInfoViewController = [czzMoreInfoViewController new];
+    moreInfoViewController.forum = self.homeViewManager.forum;
+    UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:moreInfoViewController];
+    navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
+    [NavigationManager.delegate presentViewController:navigationController
+                                             animated:YES
+                                           completion:nil];
 }
 
 #pragma mark - Getters

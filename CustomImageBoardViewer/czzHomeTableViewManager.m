@@ -383,7 +383,12 @@ estimatedHeightForRowAtIndexPath:indexPath];
                 // If image exists
                 NSURL *fileURL = [[czzImageCacheManager sharedInstance] pathForImageWithName:imgURL.lastPathComponent];
                 if ([[czzImageCacheManager sharedInstance] hasImageWithName:imgURL.lastPathComponent] && [UIImage imageWithContentsOfFile:fileURL.path]) {
-                    [self.imageViewerUtil showPhoto:fileURL];
+                    czzThread *thread = self.homeViewManager.threads[indexPath.section].threads[indexPath.row];
+                    NSString *forumName = self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"X岛";
+                    NSString *title = [NSString stringWithFormat:@"%@ · %@", forumName, thread.UID.length ? thread.UID : @"匿名"];
+                    NSString *subtitle = [NSString stringWithFormat:@"No.%ld · %@", (long)thread.ID,
+                                          thread.imgSrc.length ? @"图片" : @"帖子"];
+                    [self.imageViewerUtil showPhoto:fileURL title:title subtitle:subtitle detail:thread.content.string];
                     return;
                 }
                 

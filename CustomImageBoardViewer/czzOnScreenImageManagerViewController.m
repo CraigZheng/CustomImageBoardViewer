@@ -14,6 +14,7 @@
 #import "czzImageCacheManager.h"
 #import "czzSettingsCentre.h"
 #import "czzImageViewerUtil.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 #import <QuartzCore/QuartzCore.h>
 
@@ -41,14 +42,21 @@
 
     UIView *iconContainer = [[UIView alloc] init];
     iconContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    iconContainer.backgroundColor = [UIColor clearColor];
+    iconContainer.backgroundColor = [CIVPalette accent];
+    iconContainer.layer.cornerRadius = 26;
+    iconContainer.layer.cornerCurve = kCACornerCurveContinuous;
+    iconContainer.layer.shadowColor = [CIVPalette shadow].CGColor;
+    iconContainer.layer.shadowOpacity = 1;
+    iconContainer.layer.shadowRadius = 12;
+    iconContainer.layer.shadowOffset = CGSizeMake(0, 6);
     [rootView addSubview:iconContainer];
     self.mainIconContainer = iconContainer;
 
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"Icon.png"]];
+    UIImageView *iconView = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"photo.stack" pointSize:22 weight:UIImageSymbolWeightMedium]];
     iconView.translatesAutoresizingMaskIntoConstraints = NO;
     iconView.contentMode = UIViewContentModeScaleAspectFit;
     iconView.backgroundColor = [UIColor clearColor];
+    iconView.tintColor = [CIVPalette accentOn];
     iconView.userInteractionEnabled = YES;
     [iconView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnImageManagerIconAction:)]];
     [iconContainer addSubview:iconView];
@@ -57,40 +65,28 @@
     [NSLayoutConstraint activateConstraints:@[
         [iconContainer.centerXAnchor constraintEqualToAnchor:rootView.centerXAnchor],
         [iconContainer.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        [iconView.topAnchor constraintEqualToAnchor:iconContainer.topAnchor],
-        [iconView.bottomAnchor constraintEqualToAnchor:iconContainer.bottomAnchor],
-        [iconView.leadingAnchor constraintEqualToAnchor:iconContainer.leadingAnchor],
-        [iconView.trailingAnchor constraintEqualToAnchor:iconContainer.trailingAnchor],
-        [iconView.widthAnchor constraintEqualToConstant:40],
-        [iconView.heightAnchor constraintEqualToConstant:40]
+        [iconContainer.widthAnchor constraintEqualToConstant:52],
+        [iconContainer.heightAnchor constraintEqualToConstant:52],
+        [iconView.centerXAnchor constraintEqualToAnchor:iconContainer.centerXAnchor],
+        [iconView.centerYAnchor constraintEqualToAnchor:iconContainer.centerYAnchor],
+        [iconView.widthAnchor constraintEqualToConstant:26],
+        [iconView.heightAnchor constraintEqualToConstant:26]
     ]];
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // Do any additional setup after loading the view.
-
-    CAShapeLayer *circle = [CAShapeLayer layer];
-    // Make a circular shape. The icon is laid out by Auto Layout, so its frame is
-    // still zero here; the mask uses the fixed icon size instead.
-    CGFloat diameter = 40;
-    UIBezierPath *circularPath=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, diameter, diameter) cornerRadius:diameter];
-    
-    circle.path = circularPath.CGPath;
-    
-    // Configure the apperence of the circle
-    //round image
-    circle.fillColor = [UIColor blackColor].CGColor;
-    circle.strokeColor = [UIColor blackColor].CGColor;
-    circle.lineWidth = 0;
-    mainIcon.layer.mask=circle;
-    //shadow
-    
     iconAnimating = NO;
+    self.mainIconContainer.isAccessibilityElement = YES;
+    self.mainIconContainer.accessibilityLabel = @"图片下载队列";
+    self.mainIconContainer.accessibilityTraits = UIAccessibilityTraitButton;
+    self.mainIcon.accessibilityLabel = @"图片下载队列";
+    self.mainIcon.accessibilityTraits = UIAccessibilityTraitButton;
+    self.mainIcon.isAccessibilityElement = YES;
     
     //badge view
     [self.mainIconContainer.badgeView setPosition:MGBadgePositionTopRight];
-    [self.mainIconContainer.badgeView setBadgeColor:[UIColor redColor]];
+    [self.mainIconContainer.badgeView setBadgeColor:[CIVPalette danger]];
 
     // Add self to be a delegate of czzImageDownloaderManager
     [[czzImageDownloaderManager sharedManager] addDelegate:self];
@@ -107,6 +103,7 @@
 - (IBAction)tapOnImageManagerIconAction:(id)sender {
     czzShortImageManagerCollectionViewController *shortImageManager = [czzShortImageManagerCollectionViewController new];
     shortImageManager.delegate = self;
+    [CIVSheet configure:shortImageManager];
     self.unviewedImageCount = 0;
     self.mainIconContainer.badgeView.badgeValue = 0;
     [self presentViewController:shortImageManager animated:YES completion:nil];
@@ -120,7 +117,8 @@
 
 -(void)stopAnimating {
     iconAnimating = NO;
-    mainIcon.image = [UIImage imageNamed:@"Icon.png"];
+    mainIcon.image = [CIVIcon imageWithSystemName:@"photo.stack" pointSize:22 weight:UIImageSymbolWeightMedium];
+    mainIcon.tintColor = [CIVPalette accentOn];
 }
 
 #pragma mark - czzImageDownloaderDelegate

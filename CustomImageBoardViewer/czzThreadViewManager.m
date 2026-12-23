@@ -37,7 +37,6 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 @property (nonatomic, assign) NSInteger previousPageNumber;
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
 @property (nonatomic, assign) ViewManagerLoadingMode loadingMode;
-@property (nonatomic, readonly) NSInteger totalPages;
 @end
 
 @implementation czzThreadViewManager

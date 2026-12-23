@@ -54,7 +54,10 @@
 @property (weak, nonatomic) IBOutlet UIImageView *massiveDownloadIndicatorImageView;
 @property (weak, nonatomic) IBOutlet UISwitch *poOnlySwitch;
 @property (weak, nonatomic) IBOutlet UIButton *massiveDownloadButton;
-@property (strong, nonatomic) czzRoundButton *pageNumberButton;
+@property (strong, nonatomic) CIVPageButton *pageNumberButton;
+@property (strong, nonatomic) UIStackView *navTitleStack;
+@property (strong, nonatomic) UILabel *navTitleLabel;
+@property (strong, nonatomic) UILabel *navSubtitleLabel;
 @property (strong, nonatomic) czzThreadViewManager *threadViewManager;
 @property (strong, nonatomic) NSObject *observation;
 @end
@@ -81,11 +84,14 @@ static CGFloat const kDownloadBottomInset = 12;
 
 - (void)loadView {
   UIView *rootView = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-  rootView.backgroundColor = [UIColor whiteColor];
+  rootView.backgroundColor = [CIVPalette canvas];
   self.view = rootView;
 
   czzThreadTableView *tableView = [[czzThreadTableView alloc] initWithFrame:CGRectZero];
   tableView.translatesAutoresizingMaskIntoConstraints = NO;
+  tableView.backgroundColor = [CIVPalette surface];
+  tableView.separatorColor = [CIVPalette line];
+  tableView.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
   [rootView addSubview:tableView];
   self.threadTableView = tableView;
 
@@ -106,15 +112,24 @@ static CGFloat const kDownloadBottomInset = 12;
     return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
   };
 
-  UIBarButtonItem *reply = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"reply.png"] style:UIBarButtonItemStylePlain target:self action:@selector(replyAction:)];
-  UIBarButtonItem *star = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"star.png"] style:UIBarButtonItemStylePlain target:self action:@selector(starAction:)];
-  UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"upload.png"] style:UIBarButtonItemStylePlain target:self action:@selector(shareAction:)];
+  CIVToolbarButton *replyControl = [[CIVToolbarButton alloc] initWithTitle:@"回复" systemImageName:@"arrowshape.turn.up.left" target:self action:@selector(replyAction:)];
+  [replyControl setAccentStyle:YES];
+  [replyControl.widthAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
+  UIBarButtonItem *reply = [[UIBarButtonItem alloc] initWithCustomView:replyControl];
+  reply.accessibilityLabel = @"回复";
+
+  CIVToolbarButton *starControl = [[CIVToolbarButton alloc] initWithTitle:@"收藏" systemImageName:@"star" target:self action:@selector(starAction:)];
+  [starControl setImage:[UIImage imageNamed:@"star.png"] forState:UIControlStateNormal];
+  UIBarButtonItem *star = [[UIBarButtonItem alloc] initWithCustomView:starControl];
+  star.accessibilityLabel = @"收藏";
+
+  CIVToolbarButton *uploadControl = [[CIVToolbarButton alloc] initWithTitle:@"分享" systemImageName:@"square.and.arrow.up" target:self action:@selector(shareAction:)];
+  UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
+  upload.accessibilityLabel = @"分享";
+
   // The advance button doubles as the page counter, so there is one control for
   // both: it shows the current page and jumps when tapped.
-  czzRoundButton *pageButton = [[czzRoundButton alloc] initWithFrame:CGRectMake(0, 0, 36, 36)];
-  pageButton.titleLabel.font = [UIFont systemFontOfSize:11];
-  // A bar item wrapping a custom view forwards nothing itself: the button inside
-  // has to carry the action.
+  CIVPageButton *pageButton = [[CIVPageButton alloc] initWithTitle:@"1"];
   [pageButton addTarget:self action:@selector(jumpAction:) forControlEvents:UIControlEventTouchUpInside];
   self.pageNumberButton = pageButton;
   // Keep a strong reference before building the array: a weak property would read
@@ -126,22 +141,55 @@ static CGFloat const kDownloadBottomInset = 12;
 
   UISwitch *poSwitch = [[UISwitch alloc] init];
   [poSwitch addTarget:self action:@selector(togglePOOnlyModeAction:) forControlEvents:UIControlEventValueChanged];
+  poSwitch.onTintColor = [CIVPalette accent];
+  poSwitch.transform = CGAffineTransformMakeScale(0.82, 0.82);
+  poSwitch.accessibilityLabel = @"只看 PO";
   self.poOnlySwitch = poSwitch;
 
   UILabel *poLabel = [[UILabel alloc] init];
   poLabel.text = @"只看PO";
-  poLabel.font = [UIFont systemFontOfSize:17];
+  poLabel.font = [CIVTypography secondaryEmphasis];
+  poLabel.adjustsFontForContentSizeCategory = YES;
+  poLabel.textColor = [CIVPalette ink];
   [poLabel sizeToFit];
-  poLabel.frame = CGRectMake(0, 6, CGRectGetWidth(poLabel.frame), CGRectGetHeight(poLabel.frame));
+  poLabel.frame = CGRectMake(0, 12, CGRectGetWidth(poLabel.frame), CGRectGetHeight(poLabel.frame));
 
-  poSwitch.frame = CGRectMake(CGRectGetMaxX(poLabel.frame) + 8, 0, CGRectGetWidth(poSwitch.frame), 33);
+  poSwitch.frame = CGRectMake(CGRectGetMaxX(poLabel.frame) + 6, 7, CGRectGetWidth(poSwitch.frame), 26);
   UIView *switchContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0,
-      CGRectGetMaxX(poSwitch.frame), 33)];
+      CGRectGetMaxX(poSwitch.frame), 40)];
   poSwitch.autoresizingMask = UIViewAutoresizingFlexibleRightMargin;
   [switchContainer addSubview:poLabel];
   [switchContainer addSubview:poSwitch];
+  switchContainer.accessibilityLabel = @"只看 PO";
   self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:switchContainer];
 
+  self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+  [self buildNavigationTitleView];
+}
+
+- (void)buildNavigationTitleView {
+  UILabel *titleLabel = [[UILabel alloc] init];
+  titleLabel.font = [CIVTypography navTitle];
+  titleLabel.adjustsFontForContentSizeCategory = YES;
+  titleLabel.textColor = [CIVPalette ink];
+  titleLabel.textAlignment = NSTextAlignmentCenter;
+  titleLabel.numberOfLines = 1;
+  self.navTitleLabel = titleLabel;
+
+  UILabel *subtitleLabel = [[UILabel alloc] init];
+  subtitleLabel.font = [CIVTypography caption];
+  subtitleLabel.adjustsFontForContentSizeCategory = YES;
+  subtitleLabel.textColor = [CIVPalette secondaryInk];
+  subtitleLabel.textAlignment = NSTextAlignmentCenter;
+  subtitleLabel.numberOfLines = 1;
+  self.navSubtitleLabel = subtitleLabel;
+
+  UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+  stack.axis = UILayoutConstraintAxisVertical;
+  stack.alignment = UIStackViewAlignmentCenter;
+  stack.spacing = 0;
+  self.navTitleStack = stack;
+  self.navigationItem.titleView = stack;
 }
 
 - (void)buildFloatingContainers {
@@ -149,7 +197,12 @@ static CGFloat const kDownloadBottomInset = 12;
   // massive download button, which is collapsed to zero height until needed.
   UIButton *downloadButton = [UIButton buttonWithType:UIButtonTypeCustom];
   downloadButton.translatesAutoresizingMaskIntoConstraints = NO;
-  [downloadButton setImage:[UIImage imageNamed:@"download.png"] forState:UIControlStateNormal];
+  [downloadButton setImage:[CIVIcon imageWithSystemName:@"arrow.down.to.line" pointSize:18 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+  downloadButton.tintColor = [CIVPalette accentOn];
+  downloadButton.backgroundColor = [CIVPalette accent];
+  downloadButton.layer.cornerRadius = kDownloadButtonWidth / 2;
+  downloadButton.layer.cornerCurve = kCACornerCurveContinuous;
+  downloadButton.accessibilityLabel = @"一键到底";
   [downloadButton addTarget:self action:@selector(massiveDownloadAction:) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:downloadButton];
   self.massiveDownloadButton = downloadButton;
@@ -221,17 +274,15 @@ static CGFloat const kDownloadBottomInset = 12;
 -(void)viewWillAppear:(BOOL)animated{
     [super viewWillAppear:animated];
     [self civ_sanitizeBarButtonLayout];
+    self.navigationController.navigationBar.prefersLargeTitles = NO;
     // The navigation controller owns the toolbar it displays; a view controller's
     // own toolbarItems are only honoured when it hands them over.
     self.navigationController.toolbarItems = self.toolbarItems;
     // UI appearance.
-    self.threadTableView.backgroundColor = [settingCentre viewBackgroundColour];
-    if (settingCentre.userDefNightyMode) {
-        self.view.backgroundColor = UIColor.blackColor;
-    } else {
-        self.view.backgroundColor = UIColor.whiteColor;
-    }
+    self.threadTableView.backgroundColor = [CIVPalette surface];
+    self.view.backgroundColor = [CIVPalette canvas];
     self.onScreenImageManagerViewContainer.hidden = !settingCentre.shouldShowImageManagerButton;
+    [self updateNavigationTitle];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -306,17 +357,20 @@ static CGFloat const kDownloadBottomInset = 12;
  */
 -(void)updateTableView {
   // Update bar buttons. The advance button shows the current page number.
-  [self.pageNumberButton setTitle:[NSString stringWithFormat:@"%ld", (long)self.threadViewManager.pageNumber]
-                         forState:UIControlStateNormal];
+  NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
+  NSInteger totalPages = MAX(1, self.threadViewManager.totalPages);
+  [self.pageNumberButton setTitleText:totalPages > 1
+      ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
+      : [NSString stringWithFormat:@"%ld", (long)currentPage]];
   
   // Star button image - on or off. civ_sanitizeBarButtonLayout replaces the bar
   // item's image with a custom view and nils the item's image, so the glyph has
   // to be set on the button inside the custom view.
-  UIImage *starImage = [favouriteManager isThreadFavourited:self.threadViewManager.parentThread]
-      ? [UIImage imageNamed:@"solid_star.png"]
-      : [UIImage imageNamed:@"star.png"];
+  BOOL favourited = [favouriteManager isThreadFavourited:self.threadViewManager.parentThread];
+  UIImage *starImage = favourited ? [UIImage imageNamed:@"solid_star.png"] : [UIImage imageNamed:@"star.png"];
   if ([self.starButton.customView isKindOfClass:[UIButton class]]) {
     [(UIButton *)self.starButton.customView setImage:starImage forState:UIControlStateNormal];
+    [(UIButton *)self.starButton.customView setAccessibilityLabel:favourited ? @"已收藏" : @"收藏"];
   } else {
     self.starButton.image = starImage;
   }
@@ -327,7 +381,24 @@ static CGFloat const kDownloadBottomInset = 12;
     userID = NULL;
   }
   [self.threadViewManager setOnlyShowUserID:userID];
+  [self updateNavigationTitle];
   [self.threadTableViewManager reloadData];
+}
+
+- (void)updateNavigationTitle {
+    if (!self.navTitleLabel) {
+        return;
+    }
+    NSString *forumName = self.threadViewManager.forum.name.length ? self.threadViewManager.forum.name : @"串详情";
+    self.navTitleLabel.text = forumName;
+    self.title = forumName;
+    if (self.threadViewManager.parentThread) {
+        self.navSubtitleLabel.text = [NSString stringWithFormat:@"No.%ld · %ld 条回复",
+                                      (long)self.threadViewManager.parentThread.ID,
+                                      (long)self.threadViewManager.parentThread.responseCount];
+    } else {
+        self.navSubtitleLabel.text = @"";
+    }
 }
 
 #pragma mark - Getters
@@ -347,11 +418,12 @@ static CGFloat const kDownloadBottomInset = 12;
         // Update bar buttons. The advance button shows the loaded thread count until
         // a page number is known, and is hidden when there is nothing to show.
         NSInteger loadedCount = self.threadViewManager.threads.count;
-        NSString *title = loadedCount > 0
-            ? [NSString stringWithFormat:@"%ld", (long)loadedCount]
-            : nil;
-        [self.pageNumberButton setTitle:title forState:UIControlStateNormal];
+        NSString *title = loadedCount > 0 ? [NSString stringWithFormat:@"%ld", (long)loadedCount] : nil;
+        if (title.length) {
+            [self.pageNumberButton setTitleText:title];
+        }
         self.jumpBarButtonItem.enabled = loadedCount > 0;
+        [self updateNavigationTitle];
         // Hide the massive download button at first, then show it with animation.
         // Show it only when the total pages is still 3 or more pages away from the current page number.
         // lastObject is nil until the first page arrives; treat that as no button.

@@ -24,6 +24,9 @@
 }
 
 -(void)showPhoto:(NSURL *)photoPath {
+    self.captionTitle = nil;
+    self.captionSubtitle = nil;
+    self.captionDetail = nil;
     if (photoPath) {
         photoBrowserDataSource = [NSMutableArray new];
         [photoBrowserDataSource addObject:photoPath.copy];
@@ -34,7 +37,22 @@
     }
 }
 
+-(void)showPhoto:(NSURL *)photoPath title:(NSString *)title subtitle:(NSString *)subtitle detail:(NSString *)detail {
+    self.captionTitle = title;
+    self.captionSubtitle = subtitle;
+    self.captionDetail = detail;
+    if (photoPath) {
+        photoBrowserDataSource = [NSMutableArray new];
+        [photoBrowserDataSource addObject:photoPath.copy];
+        [self preparePhotoBrowserWithIndex:0];
+        [self show];
+    }
+}
+
 -(void)showPhotoWithImage:(UIImage *)image {
+    self.captionTitle = nil;
+    self.captionSubtitle = nil;
+    self.captionDetail = nil;
     if (image) {
         photoBrowserDataSource = [@[image] mutableCopy];
         [self preparePhotoBrowserWithIndex:0];
@@ -43,6 +61,9 @@
 }
 
 -(void)showPhotos:(NSArray *)photos withIndex:(NSInteger)index {
+    self.captionTitle = nil;
+    self.captionSubtitle = nil;
+    self.captionDetail = nil;
     if (photos.count > 0) {
         photoBrowserDataSource = [NSMutableArray arrayWithArray:photos];
         [self preparePhotoBrowserWithIndex:index];
@@ -87,6 +108,9 @@
 -(void)preparePhotoBrowserWithIndex:(NSInteger)index {
     PhotoBrowserViewController *browser = [[PhotoBrowserViewController alloc] initWithSources:photoBrowserDataSource
                                                                                    startIndex:index];
+    browser.captionTitle = self.captionTitle;
+    browser.captionSubtitle = self.captionSubtitle;
+    browser.captionDetail = self.captionDetail;
     __weak typeof(self) weakSelf = self;
     browser.onActionButton = ^(NSInteger photoIndex) {
         [weakSelf presentDocumentInteractionForPhotoAtIndex:photoIndex];

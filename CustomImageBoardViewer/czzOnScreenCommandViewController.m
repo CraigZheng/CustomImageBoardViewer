@@ -9,7 +9,7 @@
 #import "czzOnScreenCommandViewController.h"
 #import "czzAppDelegate.h"
 #import "czzThreadTableView.h"
-
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface czzOnScreenCommandViewController ()
 @property NSTimer *timeoutTimer;
@@ -22,69 +22,69 @@
 @synthesize timeoutTimer;
 @synthesize size;
 
+static CGFloat const kQuickScrollWidth = 176;
+static CGFloat const kQuickScrollHeight = 48;
+static CGFloat const kQuickScrollInset = 10;
+
 - (void)loadView {
-    UIView *rootView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 60, 120)];
-    rootView.backgroundColor = [UIColor whiteColor];
+    UIView *rootView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kQuickScrollWidth, kQuickScrollHeight)];
+    rootView.backgroundColor = [UIColor clearColor];
     self.view = rootView;
     self.edgesForExtendedLayout = UIRectEdgeNone;
 
-    UIButton *upButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    upButton.translatesAutoresizingMaskIntoConstraints = NO;
-    upButton.backgroundColor = [UIColor systemGroupedBackgroundColor];
-    [upButton setImage:[UIImage imageNamed:@"collapse_arrow.png"] forState:UIControlStateNormal];
-    [upButton addTarget:self action:@selector(upButtonAction:) forControlEvents:UIControlEventTouchUpInside];
+    CIVCardView *capsule = [[CIVCardView alloc] initWithCornerRadius:kQuickScrollHeight / 2];
+    capsule.translatesAutoresizingMaskIntoConstraints = NO;
+    capsule.backgroundColor = [CIVPalette surface];
+    [CIVStyle applyCardShadow:capsule];
+    [rootView addSubview:capsule];
+
+    CIVToolbarButton *upButton = [[CIVToolbarButton alloc] initWithTitle:@"顶部"
+                                                       systemImageName:@"chevron.up"
+                                                                target:self
+                                                                action:@selector(upButtonAction:)];
+    [upButton setAccentStyle:NO];
+    upButton.accessibilityLabel = @"滚动到顶部";
     [rootView addSubview:upButton];
     self.upperButton = upButton;
 
-    UIButton *downButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    downButton.translatesAutoresizingMaskIntoConstraints = NO;
-    downButton.backgroundColor = [UIColor systemGroupedBackgroundColor];
-    [downButton setImage:[UIImage imageNamed:@"expand_arrow.png"] forState:UIControlStateNormal];
-    [downButton addTarget:self action:@selector(bottomButtonAction:) forControlEvents:UIControlEventTouchUpInside];
+    CIVToolbarButton *downButton = [[CIVToolbarButton alloc] initWithTitle:@"底部"
+                                                         systemImageName:@"chevron.down"
+                                                                  target:self
+                                                                  action:@selector(bottomButtonAction:)];
+    [downButton setAccentStyle:NO];
+    downButton.accessibilityLabel = @"滚动到底部";
     [rootView addSubview:downButton];
     self.bottomButton = downButton;
 
     [NSLayoutConstraint activateConstraints:@[
-        [upButton.topAnchor constraintEqualToAnchor:rootView.topAnchor],
+        [capsule.topAnchor constraintEqualToAnchor:rootView.topAnchor],
+        [capsule.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
+        [capsule.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [capsule.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+
         [upButton.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [upButton.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        [upButton.heightAnchor constraintEqualToConstant:50],
-        [downButton.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [upButton.topAnchor constraintEqualToAnchor:rootView.topAnchor],
+        [upButton.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
+        [upButton.widthAnchor constraintEqualToAnchor:rootView.widthAnchor multiplier:0.5],
+
         [downButton.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [downButton.topAnchor constraintEqualToAnchor:rootView.topAnchor],
         [downButton.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
-        [downButton.heightAnchor constraintEqualToConstant:50]
+        [downButton.widthAnchor constraintEqualToAnchor:rootView.widthAnchor multiplier:0.5]
     ]];
 }
 
-- (void)viewDidLoad
-{
+- (void)viewDidLoad {
     [super viewDidLoad];
-    // Do any additional setup after loading the view from its nib.
     timeoutInterval = 2.0;
-    [self giveViewRoundCornersAndShadow:self.view.layer];
-    [self giveViewRoundCornersAndShadow:upperButton.layer];
-    [self giveViewRoundCornersAndShadow:bottomButton.layer];
-    upperButton.layer.backgroundColor = [UIColor clearColor].CGColor;
-    bottomButton.layer.backgroundColor = [UIColor clearColor].CGColor;
-    self.view.frame = CGRectMake(0, 0, 60, 120);
-    self.view.backgroundColor = [UIColor clearColor];
-    // Initially should be hidden
+    self.view.layer.cornerRadius = kQuickScrollHeight / 2;
+    self.view.layer.cornerCurve = kCACornerCurveContinuous;
     [self hide];
-}
-
--(void)giveViewRoundCornersAndShadow:(CALayer*) layer{
-    layer.masksToBounds = NO;
-    layer.cornerRadius = 5;
-    layer.shadowOffset = CGSizeMake(1, 1);
-    layer.shadowRadius = 2;
-    layer.shadowOpacity = 0.5;
-    layer.shadowColor = [UIColor darkGrayColor].CGColor;
 }
 
 - (void)upButtonAction:(id)sender {
     [self.delegate onScreenCommandTapOnUp:self];
     [self updateTimer];
-
 }
 
 - (void)bottomButtonAction:(id)sender {
@@ -92,33 +92,34 @@
     [self updateTimer];
 }
 
--(void)show
-{
+- (void)show {
     if (self.view.hidden) {
-        size = CGSizeMake(60, 120);
+        size = CGSizeMake(kQuickScrollWidth, kQuickScrollHeight);
         if (!self.view.superview) {
             [AppDelegate.window addSubview:self.view];
         }
-        
         [self updateFrame];
-
         self.view.hidden = NO;
     }
     [self updateTimer];
 }
 
--(void)hide{
+- (void)hide {
     self.view.hidden = YES;
 }
 
--(void)updateTimer {
+- (void)updateTimer {
     if (timeoutTimer.isValid) {
         [timeoutTimer invalidate];
     }
-    timeoutTimer = [NSTimer scheduledTimerWithTimeInterval:timeoutInterval target:self selector:@selector(hide) userInfo:nil repeats:NO];
+    timeoutTimer = [NSTimer scheduledTimerWithTimeInterval:timeoutInterval
+                                                    target:self
+                                                  selector:@selector(hide)
+                                                  userInfo:nil
+                                                   repeats:NO];
 }
 
--(void)updateFrame {
+- (void)updateFrame {
     if (UIInterfaceOrientationIsPortrait(NavigationManager.delegate.interfaceOrientation)) {
         [self updateVerticalFrame];
     } else {
@@ -126,48 +127,42 @@
     }
 }
 
--(void)updateVerticalFrame {
-    CGRect windowBounds = AppDelegate.window.bounds;
-    if (self.view.superview) {
-        windowBounds = self.view.superview.frame;
+- (UIEdgeInsets)containerInsets {
+    UIView *container = self.view.superview ?: AppDelegate.window;
+    if (@available(iOS 11.0, *)) {
+        return container.safeAreaInsets;
     }
-    CGRect myFrame = self.view.frame;
-    CGFloat width = windowBounds.size.width;
-    CGFloat height = windowBounds.size.height;
-    CGFloat padding = size.width / 2;
-    myFrame.origin.x = (width - size.width) / 2;
-    myFrame.origin.y = height - size.height - padding * 3;
-    myFrame.size.width = size.width;
-    myFrame.size.height = size.height;
-    self.view.frame = myFrame;
+    return UIEdgeInsetsZero;
 }
 
--(void)updateHorizontalFrame {
-    CGRect windowBounds = AppDelegate.window.bounds;
-    if (self.view.superview) {
-        windowBounds = self.view.superview.frame;
-    }
-    CGRect myFrame = self.view.frame;
-    CGFloat width = windowBounds.size.width;
-    CGFloat height = windowBounds.size.height;
-    CGFloat padding = size.width / 2;
-    myFrame.origin.x = width - size.width - padding * 3;
-    myFrame.origin.y = height - size.height - padding * 3;
-    myFrame.size.width = size.width;
-    myFrame.size.height = size.height;
-    self.view.frame = myFrame;
+- (void)updateVerticalFrame {
+    CGRect bounds = (self.view.superview ?: AppDelegate.window).bounds;
+    UIEdgeInsets insets = [self containerInsets];
+    size = CGSizeMake(kQuickScrollWidth, kQuickScrollHeight);
+    CGFloat x = (CGRectGetWidth(bounds) - size.width) / 2;
+    CGFloat y = CGRectGetHeight(bounds) - size.height - insets.bottom - kQuickScrollInset;
+    self.view.frame = CGRectMake(x, y, size.width, size.height);
+}
+
+- (void)updateHorizontalFrame {
+    CGRect bounds = (self.view.superview ?: AppDelegate.window).bounds;
+    UIEdgeInsets insets = [self containerInsets];
+    size = CGSizeMake(kQuickScrollWidth, kQuickScrollHeight);
+    CGFloat x = CGRectGetWidth(bounds) - size.width - insets.right - kQuickScrollInset;
+    CGFloat y = CGRectGetHeight(bounds) - size.height - insets.bottom - kQuickScrollInset;
+    self.view.frame = CGRectMake(x, y, size.width, size.height);
 }
 
 #pragma mark - setter
--(void)setDelegate:(czzThreadTableView<czzOnScreenCommandViewControllerDelegate>*)delegate {
+
+- (void)setDelegate:(czzThreadTableView<czzOnScreenCommandViewControllerDelegate> *)delegate {
     _delegate = delegate;
-    // Add this view to delegate's superview, so it won't scroll with the delegate
     if (delegate.superview) {
         [delegate.superview addSubview:self.view];
     }
 }
 
-+(instancetype)new {
++ (instancetype)new {
     return [[self alloc] init];
 }
 

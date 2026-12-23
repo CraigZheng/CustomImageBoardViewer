@@ -7,41 +7,123 @@
 //
 
 #import "czzForumsViewController.h"
-#import "czzThread.h"
 #import "czzForumGroup.h"
-#import "SMXMLDocument.h"
-#import "Toast+UIView.h"
 #import "czzAppDelegate.h"
 #import "czzSettingsCentre.h"
 #import "czzForum.h"
 #import "czzForumManager.h"
+#import "czzHomeViewManager.h"
 #import "czzMoreInfoViewController.h"
-#import "czzCustomForumTableViewManager.h"
-#import "czzAddForumTableViewController.h"
-
+#import "NSString+HTML.h"
+#import "SlideNavigationController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 NSString * const kForumPickedNotification = @"ForumNamePicked";
 NSString * const kPickedForum = @"PickedForum";
 NSString * const kPickedTimeline = @"kPickedTimeline";
 
-typedef enum : NSUInteger {
-    ForumSection = 0,
-    CustomForumSection
-} SectionType;
+static NSString * const kForumCellIdentifier = @"forum_drawer_cell";
+static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 
-@interface czzForumsViewController () <UITableViewDataSource, UITableViewDelegate>
-@property (strong, nonatomic) ForumsTableViewManager *forumsTableViewManager;
-@property (strong, nonatomic) czzCustomForumTableViewManager * customForumTableViewManager;
+@interface CIVForumDrawerCell : UITableViewCell
+@property (strong, nonatomic) UIView *pillView;
+@property (strong, nonatomic) UILabel *titleLabel;
+@property (strong, nonatomic) UIImageView *iconView;
+@property (strong, nonatomic) UIImageView *checkView;
+- (void)configureWithTitle:(NSString *)title
+                     symbol:(NSString *)symbol
+                   selected:(BOOL)selected
+                  favourite:(BOOL)favourite;
+@end
 
-@property (strong, nonatomic) UITableView *forumsTableView;
-@property (strong, nonatomic) UITableView *customForumsTableView;
-@property (strong, nonatomic) UIView *adView;
+@implementation CIVForumDrawerCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
+    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+    if (self) {
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.backgroundColor = [CIVPalette surface];
+        self.contentView.backgroundColor = [CIVPalette surface];
+
+        _pillView = [[UIView alloc] init];
+        _pillView.translatesAutoresizingMaskIntoConstraints = NO;
+        _pillView.layer.cornerRadius = 12;
+        _pillView.layer.cornerCurve = kCACornerCurveContinuous;
+        [self.contentView addSubview:_pillView];
+
+        _iconView = [[UIImageView alloc] init];
+        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        [_pillView addSubview:_iconView];
+
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _titleLabel.font = [CIVTypography body];
+        _titleLabel.adjustsFontForContentSizeCategory = YES;
+        _titleLabel.numberOfLines = 1;
+        [_pillView addSubview:_titleLabel];
+
+        _checkView = [[UIImageView alloc] init];
+        _checkView.translatesAutoresizingMaskIntoConstraints = NO;
+        _checkView.image = [CIVIcon imageWithSystemName:@"checkmark" pointSize:14 weight:UIImageSymbolWeightSemibold];
+        _checkView.tintColor = [CIVPalette accentInk];
+        [_pillView addSubview:_checkView];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_pillView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:2],
+            [_pillView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-2],
+            [_pillView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:8],
+            [_pillView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-8],
+            [_iconView.leadingAnchor constraintEqualToAnchor:_pillView.leadingAnchor constant:12],
+            [_iconView.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
+            [_iconView.widthAnchor constraintEqualToConstant:18],
+            [_iconView.heightAnchor constraintEqualToConstant:18],
+            [_titleLabel.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:10],
+            [_titleLabel.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
+            [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:_checkView.leadingAnchor constant:-8],
+            [_checkView.trailingAnchor constraintEqualToAnchor:_pillView.trailingAnchor constant:-12],
+            [_checkView.centerYAnchor constraintEqualToAnchor:_pillView.centerYAnchor],
+            [_checkView.widthAnchor constraintEqualToConstant:18],
+            [_checkView.heightAnchor constraintEqualToConstant:18]
+        ]];
+    }
+    return self;
+}
+
+- (void)configureWithTitle:(NSString *)title
+                    symbol:(NSString *)symbol
+                  selected:(BOOL)selected
+                 favourite:(BOOL)favourite {
+    self.titleLabel.text = title;
+    self.iconView.image = [CIVIcon imageWithSystemName:symbol pointSize:15 weight:UIImageSymbolWeightMedium];
+    if (selected) {
+        self.pillView.backgroundColor = [CIVPalette accentSoft];
+        self.titleLabel.textColor = [CIVPalette accentInk];
+        self.iconView.tintColor = [CIVPalette accentInk];
+        self.checkView.hidden = NO;
+    } else {
+        self.pillView.backgroundColor = [UIColor clearColor];
+        self.titleLabel.textColor = [CIVPalette ink];
+        self.iconView.tintColor = favourite ? [CIVPalette accentInk] : [CIVPalette tertiaryInk];
+        self.checkView.hidden = YES;
+    }
+    self.accessibilityLabel = selected ? [NSString stringWithFormat:@"%@，已选中", title] : title;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+}
+
+@end
+
+@interface czzForumsViewController () <UITextFieldDelegate>
+@property (strong, nonatomic) czzForumManager *forumManager;
 @property (strong, nonatomic) NSDate *lastUpdateTime;
 @property (assign, nonatomic) NSTimeInterval updateInterval;
-@property (assign, nonatomic) BOOL shouldHideCoverView;
-@property czzForumManager *forumManager;
 @property (strong, nonatomic) NSObject *customForumObserver;
+@property (strong, nonatomic) UIView *drawerHeaderView;
+@property (strong, nonatomic) CIVTextField *searchField;
+@property (strong, nonatomic) UISegmentedControl *filterSegment;
+@property (strong, nonatomic) NSArray<NSString *> *sectionTitles;
+@property (strong, nonatomic) NSArray<NSArray *> *sectionForums;
+@property (strong, nonatomic) NSMutableSet<NSNumber *> *favoriteForumIDs;
 @end
 
 @implementation czzForumsViewController
@@ -51,84 +133,352 @@ typedef enum : NSUInteger {
         [[NSNotificationCenter defaultCenter] removeObserver:self.customForumObserver];
         self.customForumObserver = nil;
     }
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (instancetype)initWithStyle:(UITableViewStyle)style {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithStyle:style];
     if (self) {
         self.edgesForExtendedLayout = UIRectEdgeNone;
     }
     return self;
 }
 
-- (void)viewDidLoad
-{
+- (void)loadView {
+    [super loadView];
+    self.tableView.backgroundColor = [CIVPalette surface];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.rowHeight = 46;
+    self.tableView.sectionHeaderHeight = 34;
+    self.tableView.sectionFooterHeight = 0;
+    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    [self.tableView registerClass:[CIVForumDrawerCell class] forCellReuseIdentifier:kForumCellIdentifier];
+}
+
+- (void)viewDidLoad {
     [super viewDidLoad];
     self.updateInterval = 10 * 60;
-    [self installForumMenu];
-
-    self.tableView.scrollsToTop = NO;
-    
+    self.favoriteForumIDs = [NSMutableSet new];
+    for (NSNumber *forumID in [[NSUserDefaults standardUserDefaults] arrayForKey:kFavoriteForumIDsKey]) {
+        [self.favoriteForumIDs addObject:forumID];
+    }
     self.forumManager = [czzForumManager sharedManager];
-    self.forumsTableViewManager.forumGroups = self.forumManager.forumGroups;
-    // Reload the forum view when notification from settings centre is received.
-    __weak typeof(self) weakSelf = self;
+    [self buildHeader];
+    [self buildFooter];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleSettingsChangedNotification)
                                                  name:settingsChangedNotification
                                                object:nil];
+    __weak typeof(self) weakSelf = self;
     self.customForumObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kCustomForumDidChangeNotification
                                                                                 object:nil
                                                                                  queue:[NSOperationQueue mainQueue]
                                                                             usingBlock:^(NSNotification * _Nonnull note) {
-                                                                                [weakSelf reloadDataSources];
-                                                                            }];
+        [weakSelf rebuildFilteredData];
+    }];
+    [self rebuildFilteredData];
     [self refreshContent];
-    // Schedule a timer to refresh Ad.
-    [NSTimer scheduledTimerWithTimeInterval:self.updateInterval / 2
-                                     target:self
-                                   selector:@selector(refreshContent)
-                                   userInfo:nil
-                                    repeats:YES];
 }
 
--(void)viewWillAppear:(BOOL)animated{
-  [super viewWillAppear:animated];
-  if ([self respondsToSelector:@selector(automaticallyAdjustsScrollViewInsets)]){
-    self.automaticallyAdjustsScrollViewInsets = NO;
-  }
-  [self reloadDataSources];
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.navigationController.navigationBarHidden = YES;
+    [self rebuildFilteredData];
 }
 
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    [self.progressView viewDidAppear];
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    self.navigationController.navigationBarHidden = NO;
 }
 
-- (void)viewDidDisappear:(BOOL)animated {
-    [super viewDidDisappear:animated];
-    [self.progressView viewDidDisapper];
+- (void)buildHeader {
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 170)];
+    header.backgroundColor = [CIVPalette surface];
+    self.drawerHeaderView = header;
+
+    UIView *brandTile = [[UIView alloc] init];
+    brandTile.translatesAutoresizingMaskIntoConstraints = NO;
+    brandTile.backgroundColor = [CIVPalette accent];
+    brandTile.layer.cornerRadius = 12;
+    brandTile.layer.cornerCurve = kCACornerCurveContinuous;
+    [header addSubview:brandTile];
+
+    CIVBrandMarkView *mark = [[CIVBrandMarkView alloc] initWithFrame:CGRectZero];
+    mark.translatesAutoresizingMaskIntoConstraints = NO;
+    mark.tintColor = [CIVPalette accentOn];
+    [brandTile addSubview:mark];
+
+    UILabel *brandLabel = [[UILabel alloc] init];
+    brandLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    brandLabel.font = [CIVTypography sheetTitle];
+    brandLabel.adjustsFontForContentSizeCategory = YES;
+    brandLabel.textColor = [CIVPalette ink];
+    brandLabel.text = @"X岛";
+    [header addSubview:brandLabel];
+
+    UILabel *brandSubtitle = [[UILabel alloc] init];
+    brandSubtitle.translatesAutoresizingMaskIntoConstraints = NO;
+    brandSubtitle.font = [CIVTypography caption];
+    brandSubtitle.adjustsFontForContentSizeCategory = YES;
+    brandSubtitle.textColor = [CIVPalette secondaryInk];
+    brandSubtitle.text = @"匿名版 · 发现讨论";
+    [header addSubview:brandSubtitle];
+
+    UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [closeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:15 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    closeButton.tintColor = [CIVPalette secondaryInk];
+    closeButton.backgroundColor = [CIVPalette chip];
+    closeButton.layer.cornerRadius = 18;
+    closeButton.layer.cornerCurve = kCACornerCurveContinuous;
+    closeButton.accessibilityLabel = @"关闭板块菜单";
+    [closeButton addTarget:self action:@selector(closeMenuAction:) forControlEvents:UIControlEventTouchUpInside];
+    [header addSubview:closeButton];
+
+    CIVTextField *searchField = [[CIVTextField alloc] initWithPlaceholder:@"搜索板块" systemImageName:@"magnifyingglass"];
+    searchField.returnKeyType = UIReturnKeySearch;
+    searchField.autocorrectionType = UITextAutocorrectionTypeNo;
+    searchField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    searchField.delegate = self;
+    [searchField addTarget:self action:@selector(searchTextChanged:) forControlEvents:UIControlEventEditingChanged];
+    self.searchField = searchField;
+    [header addSubview:searchField];
+
+    UISegmentedControl *filter = [[UISegmentedControl alloc] initWithItems:@[@"全部板块", @"收藏"]];
+    filter.translatesAutoresizingMaskIntoConstraints = NO;
+    filter.selectedSegmentIndex = 0;
+    [filter addTarget:self action:@selector(filterChanged:) forControlEvents:UIControlEventValueChanged];
+    [CIVStyle styleSegmentedControl:filter];
+    self.filterSegment = filter;
+    [header addSubview:filter];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [brandTile.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [brandTile.topAnchor constraintEqualToAnchor:header.topAnchor constant:14],
+        [brandTile.widthAnchor constraintEqualToConstant:38],
+        [brandTile.heightAnchor constraintEqualToConstant:38],
+        [mark.centerXAnchor constraintEqualToAnchor:brandTile.centerXAnchor],
+        [mark.centerYAnchor constraintEqualToAnchor:brandTile.centerYAnchor],
+        [mark.widthAnchor constraintEqualToConstant:24],
+        [mark.heightAnchor constraintEqualToConstant:24],
+        [brandLabel.leadingAnchor constraintEqualToAnchor:brandTile.trailingAnchor constant:10],
+        [brandLabel.topAnchor constraintEqualToAnchor:brandTile.topAnchor constant:-1],
+        [brandSubtitle.leadingAnchor constraintEqualToAnchor:brandLabel.leadingAnchor],
+        [brandSubtitle.topAnchor constraintEqualToAnchor:brandLabel.bottomAnchor constant:1],
+        [brandSubtitle.trailingAnchor constraintLessThanOrEqualToAnchor:closeButton.leadingAnchor constant:-8],
+        [closeButton.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [closeButton.centerYAnchor constraintEqualToAnchor:brandTile.centerYAnchor],
+        [closeButton.widthAnchor constraintEqualToConstant:36],
+        [closeButton.heightAnchor constraintEqualToConstant:36],
+        [searchField.topAnchor constraintEqualToAnchor:brandTile.bottomAnchor constant:14],
+        [searchField.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [searchField.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [filter.topAnchor constraintEqualToAnchor:searchField.bottomAnchor constant:10],
+        [filter.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [filter.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [filter.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-8]
+    ]];
+    self.tableView.tableHeaderView = header;
 }
 
--(void)refreshForums{
-    [self startLoading];
-    [self.forumManager updateForums:^(BOOL success, NSError *error) {
-        if (!success || error) {
-            [self showWarning];
+- (void)buildFooter {
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 48)];
+    footer.backgroundColor = [CIVPalette surface];
+    UILabel *versionLabel = [[UILabel alloc] init];
+    versionLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    versionLabel.font = [CIVTypography caption];
+    versionLabel.textColor = [CIVPalette tertiaryInk];
+    versionLabel.text = @"X岛 4.45 · 本机保存";
+    [footer addSubview:versionLabel];
+    [NSLayoutConstraint activateConstraints:@[
+        [versionLabel.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:18],
+        [versionLabel.centerYAnchor constraintEqualToAnchor:footer.centerYAnchor]
+    ]];
+    self.tableView.tableFooterView = footer;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.drawerHeaderView && CGRectGetWidth(self.tableView.bounds) > 0) {
+        CGFloat width = CGRectGetWidth(self.tableView.bounds);
+        CGSize fitted = [self.drawerHeaderView systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                                            withHorizontalFittingPriority:UILayoutPriorityRequired
+                                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+        CGRect frame = self.drawerHeaderView.frame;
+        if (CGRectGetWidth(frame) != width || fabs(CGRectGetHeight(frame) - fitted.height) > 0.5) {
+            frame.size = CGSizeMake(width, fitted.height);
+            self.drawerHeaderView.frame = frame;
+            [self.drawerHeaderView layoutIfNeeded];
+            self.tableView.tableHeaderView = self.drawerHeaderView;
         }
-        [self reloadDataSources];
-        [self stopLoading];
+    }
+}
+
+#pragma mark - Data
+
+- (NSString *)displayNameForForum:(czzForum *)forum {
+    if (forum.screenName.length) {
+        return [forum.screenName stringByConvertingHTMLToPlainText];
+    }
+    return forum.name ?: @"";
+}
+
+- (BOOL)isFavoriteForum:(czzForum *)forum {
+    return [self.favoriteForumIDs containsObject:@(forum.forumID)];
+}
+
+- (void)setFavoriteForum:(czzForum *)forum favorite:(BOOL)favorite {
+    NSNumber *forumID = @(forum.forumID);
+    if (favorite) {
+        [self.favoriteForumIDs addObject:forumID];
+    } else {
+        [self.favoriteForumIDs removeObject:forumID];
+    }
+    NSArray *IDs = [self.favoriteForumIDs.allObjects sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+        return [a compare:b];
+    }];
+    [[NSUserDefaults standardUserDefaults] setObject:IDs forKey:kFavoriteForumIDsKey];
+}
+
+- (void)rebuildFilteredData {
+    NSString *query = [self.searchField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+    BOOL favoritesOnly = self.filterSegment.selectedSegmentIndex == 1;
+    NSMutableArray<NSString *> *titles = [NSMutableArray new];
+    NSMutableArray<NSArray *> *sections = [NSMutableArray new];
+
+    for (czzForumGroup *group in self.forumManager.forumGroups) {
+        NSMutableArray *matched = [NSMutableArray new];
+        for (czzForum *forum in group.forums) {
+            NSString *displayName = [self displayNameForForum:forum];
+            if (query.length && [displayName.lowercaseString rangeOfString:query].location == NSNotFound) {
+                continue;
+            }
+            if (favoritesOnly && ![self isFavoriteForum:forum]) {
+                continue;
+            }
+            [matched addObject:forum];
+        }
+        if (!favoritesOnly && query.length == 0 && [group isEqual:self.forumManager.forumGroups.firstObject] && settingCentre.timeline_url.length) {
+            [matched insertObject:[NSNull null] atIndex:0];
+        }
+        if (matched.count) {
+            [titles addObject:group.area ?: @"板块"];
+            [sections addObject:matched];
+        }
+    }
+    self.sectionTitles = titles;
+    self.sectionForums = sections;
+    [self.tableView reloadData];
+}
+
+#pragma mark - Data source / delegate
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.sectionForums.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.sectionForums[section].count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return self.sectionTitles[section];
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    UITableViewHeaderFooterView *header = [tableView dequeueReusableHeaderFooterViewWithIdentifier:@"forum_section_header"];
+    if (!header) {
+        header = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:@"forum_section_header"];
+        header.contentView.backgroundColor = [CIVPalette surface];
+        header.textLabel.font = [CIVTypography caption];
+        header.textLabel.textColor = [CIVPalette secondaryInk];
+    }
+    header.textLabel.text = self.sectionTitles[section];
+    return header;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    CIVForumDrawerCell *cell = [tableView dequeueReusableCellWithIdentifier:kForumCellIdentifier forIndexPath:indexPath];
+    id item = self.sectionForums[indexPath.section][indexPath.row];
+    if (item == [NSNull null]) {
+        BOOL selected = [czzHomeViewManager sharedManager].isShowingLatestResponse;
+        [cell configureWithTitle:@"时间线" symbol:@"clock" selected:selected favourite:NO];
+        return cell;
+    }
+    czzForum *forum = (czzForum *)item;
+    czzHomeViewManager *homeManager = [czzHomeViewManager sharedManager];
+    BOOL selected = homeManager.forum != nil &&
+        homeManager.forum.forumID == forum.forumID &&
+        !homeManager.isShowingLatestResponse;
+    [cell configureWithTitle:[self displayNameForForum:forum]
+                      symbol:@"bubble.left.and.bubble.right"
+                    selected:selected
+                   favourite:[self isFavoriteForum:forum]];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    id item = self.sectionForums[indexPath.section][indexPath.row];
+    if (item == [NSNull null]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
+                                                            object:self
+                                                          userInfo:@{kPickedTimeline: @YES}];
+    } else if ([item isKindOfClass:[czzForum class]]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
+                                                            object:self
+                                                          userInfo:@{kPickedForum: item}];
+    }
+    [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
+}
+
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView
+contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
+                                    point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
+    id item = self.sectionForums[indexPath.section][indexPath.row];
+    if (![item isKindOfClass:[czzForum class]]) {
+        return nil;
+    }
+    czzForum *forum = (czzForum *)item;
+    BOOL favorite = [self isFavoriteForum:forum];
+    NSString *title = favorite ? @"取消收藏板块" : @"收藏板块";
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil
+                                                   previewProvider:nil
+                                                    actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
+        UIAction *action = [UIAction actionWithTitle:title
+                                               image:[CIVIcon imageWithSystemName:favorite ? @"star.slash" : @"star"]
+                                          identifier:nil
+                                             handler:^(__kindof UIAction * _Nonnull action) {
+            [self setFavoriteForum:forum favorite:!favorite];
+            [self rebuildFilteredData];
+        }];
+        return [UIMenu menuWithTitle:@"" children:@[action]];
     }];
 }
 
-- (void)reloadDataSources {
-    [self.forumManager resetForums];
-    self.forumsTableViewManager.forumGroups = self.forumManager.forumGroups;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self.forumsTableView reloadData];
-        [self.customForumsTableView reloadData];
-        [self.tableView reloadData];
-    });
+#pragma mark - UI actions
+
+- (void)closeMenuAction:(id)sender {
+    [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
+}
+
+- (void)searchTextChanged:(UITextField *)sender {
+    [self rebuildFilteredData];
+}
+
+- (void)filterChanged:(UISegmentedControl *)sender {
+    [self rebuildFilteredData];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (IBAction)moreInfoAction:(id)sender {
+    UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:[czzMoreInfoViewController new]];
+    navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
+    [NavigationManager.delegate presentViewController:navigationController animated:YES completion:nil];
 }
 
 - (void)refreshContent {
@@ -138,107 +488,22 @@ typedef enum : NSUInteger {
     }
 }
 
-- (IBAction)moreInfoAction:(id)sender {
-    // Present more info view controller with no selected forum.
-    UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:[czzMoreInfoViewController new]];
-    navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
-    [NavigationManager.delegate presentViewController:navigationController
-                                             animated:YES
-                                           completion:nil];
+- (void)refreshForums {
+    __weak typeof(self) weakSelf = self;
+    [self.forumManager updateForums:^(BOOL success, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf rebuildFilteredData];
+        });
+    }];
 }
 
-#pragma mark -  UITableViewDataSource, UITableViewDelegate
-
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+- (void)reloadDataSources {
+    [self.forumManager resetForums];
+    [self rebuildFilteredData];
 }
-
--(UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath{
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    UITableView *nestedTableView = [self nestedTableForSection:indexPath.section];
-    [nestedTableView removeFromSuperview];
-    nestedTableView.translatesAutoresizingMaskIntoConstraints = YES;
-    nestedTableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    nestedTableView.frame = cell.contentView.bounds;
-    [cell.contentView addSubview:nestedTableView];
-    cell.backgroundColor = [settingCentre viewBackgroundColour];
-    return cell;
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    // Forum / custom-forum segmented control was removed; keep the old
-    // default of showing only the forums section.
-    return section == ForumSection ? 1 : 0;
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return nil;
-}
-
--(CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    switch (indexPath.section) {
-        case ForumSection:
-            return self.forumsTableView.contentSize.height;
-        case CustomForumSection:
-            return self.customForumsTableView.contentSize.height;
-        default:
-            return UITableViewAutomaticDimension;
-            break;
-    }
-}
-
-#pragma mark - Settings changed notification.
 
 - (void)handleSettingsChangedNotification {
-    DLog(@"");
-    [self reloadDataSources];
-}
-
-- (void)installForumMenu {
-    self.tableView.backgroundColor = [UIColor colorWithRed:0.9490196078 green:0.9490196078 blue:0.968627451 alpha:1];
-    self.tableView.sectionHeaderHeight = 28;
-    self.tableView.sectionFooterHeight = 28;
-    UIView *headerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
-    headerView.backgroundColor = [UIColor systemBackgroundColor];
-    self.tableView.tableHeaderView = headerView;
-    self.adView = headerView;
-    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 1)];
-    footerView.hidden = YES;
-    footerView.backgroundColor = [UIColor clearColor];
-    self.tableView.tableFooterView = footerView;
-
-    self.forumsTableViewManager = [ForumsTableViewManager new];
-    self.customForumTableViewManager = [czzCustomForumTableViewManager new];
-    self.forumsTableView = [self embeddedGroupedTableWithDataSource:self.forumsTableViewManager];
-    self.customForumsTableView = [self embeddedGroupedTableWithDataSource:self.customForumTableViewManager];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage imageNamed:@"info.png"] style:UIBarButtonItemStylePlain target:self action:@selector(moreInfoAction:)];
-}
-
-- (UITableView *)embeddedGroupedTableWithDataSource:(id<UITableViewDataSource, UITableViewDelegate>)dataSource {
-    UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
-    tableView.scrollEnabled = NO;
-    tableView.alwaysBounceVertical = YES;
-    tableView.rowHeight = 44;
-    tableView.sectionHeaderHeight = 18;
-    tableView.sectionFooterHeight = 18;
-    tableView.backgroundColor = [UIColor colorWithRed:0.9490196078 green:0.9490196078 blue:0.968627451 alpha:1];
-    tableView.dataSource = dataSource;
-    tableView.delegate = dataSource;
-    UIView *footerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 1)];
-    footerView.hidden = YES;
-    footerView.backgroundColor = [UIColor clearColor];
-    tableView.tableFooterView = footerView;
-    return tableView;
-}
-
-- (UITableView *)nestedTableForSection:(NSInteger)section {
-    switch (section) {
-        case CustomForumSection:
-            return self.customForumsTableView;
-        default:
-            return self.forumsTableView;
-    }
+    [self rebuildFilteredData];
 }
 
 @end

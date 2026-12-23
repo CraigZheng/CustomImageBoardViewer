@@ -20,6 +20,7 @@
 @property (weak, nonatomic) czzThread *parentThread;
 @property (weak, nonatomic) id<czzThreadViewManagerDelegate> delegate;
 @property (readonly, nonatomic) BOOL isMassiveDownloading;
+@property (readonly, nonatomic) NSInteger totalPages;
 
 - (void)reset;
 - (void)loadAll;

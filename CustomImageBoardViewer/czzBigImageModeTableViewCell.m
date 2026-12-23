@@ -12,6 +12,7 @@
 #import "czzThreadViewCellHeaderView.h"
 #import "czzThreadViewCellFooterView.h"
 #import "czzNoSelectionTextView.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface czzBigImageModeTableViewCell()
 @property (strong, nonatomic) UIImageView *bigImageView;
@@ -39,7 +40,7 @@ static CGFloat const kBigImageDefaultHeight = 130;
 - (void)buildViews {
     self.selectionStyle = UITableViewCellSelectionStyleNone;
     UIView *contentView = self.contentView;
-    contentView.backgroundColor = [UIColor colorWithRed:0.937 green:0.937 blue:0.957 alpha:1];
+    contentView.backgroundColor = [CIVPalette surface];
 
     czzThreadViewCellHeaderView *cellHeaderView = [[czzThreadViewCellHeaderView alloc] init];
     cellHeaderView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -61,6 +62,10 @@ static CGFloat const kBigImageDefaultHeight = 130;
     UIView *imageContainer = [[UIView alloc] init];
     imageContainer.translatesAutoresizingMaskIntoConstraints = NO;
     imageContainer.clipsToBounds = YES;
+    imageContainer.backgroundColor = [CIVPalette surface2];
+    imageContainer.layer.cornerRadius = 12;
+    imageContainer.layer.cornerCurve = kCACornerCurveContinuous;
+    imageContainer.layer.masksToBounds = YES;
     [contentView addSubview:imageContainer];
 
     UIImageView *bigImageView = [[UIImageView alloc] init];
@@ -72,9 +77,12 @@ static CGFloat const kBigImageDefaultHeight = 130;
     UILabel *bigImageGifLabel = [[UILabel alloc] init];
     bigImageGifLabel.translatesAutoresizingMaskIntoConstraints = NO;
     bigImageGifLabel.text = @"GIF";
-    bigImageGifLabel.font = [UIFont boldSystemFontOfSize:10];
-    bigImageGifLabel.textColor = [UIColor colorWithRed:0.714 green:0.306 blue:0.016 alpha:1];
-    bigImageGifLabel.backgroundColor = [UIColor colorWithWhite:1 alpha:0.9];
+    bigImageGifLabel.font = [CIVTypography badge];
+    bigImageGifLabel.textColor = [CIVPalette accentInk];
+    bigImageGifLabel.backgroundColor = [CIVPalette surface];
+    bigImageGifLabel.textAlignment = NSTextAlignmentCenter;
+    bigImageGifLabel.layer.cornerRadius = 6;
+    bigImageGifLabel.clipsToBounds = YES;
     bigImageGifLabel.hidden = YES;
     [imageContainer addSubview:bigImageGifLabel];
     self.bigImageGifLabel = bigImageGifLabel;
@@ -86,7 +94,7 @@ static CGFloat const kBigImageDefaultHeight = 130;
 
     UIView *bottomSeparator = [[UIView alloc] init];
     bottomSeparator.translatesAutoresizingMaskIntoConstraints = NO;
-    bottomSeparator.backgroundColor = [UIColor groupTableViewBackgroundColor];
+    bottomSeparator.backgroundColor = [CIVPalette line];
     [contentView addSubview:bottomSeparator];
 
     CGFloat imageHeight = kBigImageDefaultHeight;

@@ -15,8 +15,12 @@
 @property (nonatomic, strong) UIDocumentInteractionController *documentInteractionController;
 @property (nonatomic, strong) UINavigationController *photoBrowserNavigationController;
 @property (nonatomic, strong) UIViewController *destinationViewController;
+@property (nonatomic, strong) NSString *captionTitle;
+@property (nonatomic, strong) NSString *captionSubtitle;
+@property (nonatomic, strong) NSString *captionDetail;
 
 -(void)showPhoto:(NSURL*)photoPath;
+-(void)showPhoto:(NSURL*)photoPath title:(NSString *)title subtitle:(NSString *)subtitle detail:(NSString *)detail;
 -(void)showPhotoWithImage:(UIImage *)image;
 -(void)showPhotos:(NSArray*)photos withIndex:(NSInteger)index;
 + (czzImageViewerUtil*)sharedInstance;

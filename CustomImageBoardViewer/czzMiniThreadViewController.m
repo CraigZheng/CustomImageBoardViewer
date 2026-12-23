@@ -7,125 +7,205 @@
 //
 
 #import "czzMiniThreadViewController.h"
-
 #import "Toast+UIView.h"
 #import "czzAppDelegate.h"
 #import "czzImageViewerUtil.h"
-#import "czzMenuEnabledTableViewCell.h"
+#import "czzImageCacheManager.h"
 #import "czzSettingsCentre.h"
-#import "czzTextViewHeightCalculator.h"
 #import "czzThread.h"
 #import "czzThreadViewController.h"
-#import "czzThreadViewManager.h"
-#import "czzFadeInOutModalAnimator.h"
-#import "UIBarButtonItem+CIVLayout.h"
+#import "czzForumManager.h"
+#import "czzForum.h"
+#import "UIApplication+Util.h"
+#import "CustomImageBoardViewer-Swift.h"
 
-@interface czzMiniThreadViewController () <UITableViewDataSource, UITableViewDelegate, czzMenuEnabledTableViewCellProtocol>
-@property (nonatomic, assign) NSInteger parentID;
-@property (nonatomic, assign) CGSize rowSize;
-@property (weak, nonatomic) UIToolbar *miniThreadViewToolBar;
+@interface czzMiniThreadViewController ()
+@property (strong, nonatomic) UILabel *titleLabel;
+@property (strong, nonatomic) UILabel *subtitleLabel;
+@property (strong, nonatomic) UIImageView *previewImageView;
+@property (strong, nonatomic) UILabel *excerptLabel;
+@property (strong, nonatomic) UILabel *metaLabel;
+@property (strong, nonatomic) CIVButton *openButton;
+@property (strong, nonatomic) NSDateFormatter *dateFormatter;
 @end
 
 @implementation czzMiniThreadViewController
-@synthesize threadTableView;
-@synthesize rowSize;
-@synthesize parentID;
+@synthesize myThread;
 
 - (instancetype)initWithNibName:(NSString *)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
     if (self) {
-        self.modalPresentationStyle = UIModalPresentationCurrentContext;
+        self.modalPresentationStyle = UIModalPresentationPageSheet;
+        self.dismissOnTap = NO;
     }
     return self;
 }
 
 - (void)loadView {
-    UIView *rootView = [[UIView alloc] init];
-    rootView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.3];
+    UIView *rootView = [[UIView alloc] initWithFrame:CGRectZero];
+    rootView.backgroundColor = [CIVPalette surface];
     self.view = rootView;
 
-    UIView *backgroundView = [[UIView alloc] init];
-    backgroundView.translatesAutoresizingMaskIntoConstraints = NO;
-    backgroundView.backgroundColor = [UIColor clearColor];
-    [backgroundView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapOnBackgroundView:)]];
-    [rootView addSubview:backgroundView];
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.alwaysBounceVertical = YES;
+    [rootView addSubview:scrollView];
 
-    UITableView *tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
-    tableView.translatesAutoresizingMaskIntoConstraints = NO;
-    tableView.dataSource = self;
-    tableView.delegate = self;
-    [rootView addSubview:tableView];
-    self.threadTableView = tableView;
-    NSLayoutConstraint *tableHeight = [tableView.heightAnchor constraintEqualToConstant:80];
-    self.threadTableViewHeight = tableHeight;
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 16;
+    [scrollView addSubview:stack];
 
-    UIToolbar *toolbar = [[UIToolbar alloc] init];
-    toolbar.translatesAutoresizingMaskIntoConstraints = NO;
-    [rootView addSubview:toolbar];
-    self.miniThreadViewToolBar = toolbar;
+    UILabel *titleLabel = [[UILabel alloc] init];
+    titleLabel.font = [CIVTypography sheetTitle];
+    titleLabel.adjustsFontForContentSizeCategory = YES;
+    titleLabel.textColor = [CIVPalette ink];
+    titleLabel.numberOfLines = 1;
+    self.titleLabel = titleLabel;
+
+    UILabel *subtitleLabel = [[UILabel alloc] init];
+    subtitleLabel.font = [CIVTypography secondary];
+    subtitleLabel.adjustsFontForContentSizeCategory = YES;
+    subtitleLabel.textColor = [CIVPalette secondaryInk];
+    subtitleLabel.numberOfLines = 1;
+    self.subtitleLabel = subtitleLabel;
+
+    UIStackView *titleStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+    titleStack.axis = UILayoutConstraintAxisVertical;
+    titleStack.spacing = 2;
+
+    UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    closeButton.translatesAutoresizingMaskIntoConstraints = false;
+    [closeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:15 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    closeButton.tintColor = [CIVPalette secondaryInk];
+    closeButton.backgroundColor = [CIVPalette chip];
+    closeButton.layer.cornerRadius = 18;
+    closeButton.layer.cornerCurve = kCACornerCurveContinuous;
+    closeButton.accessibilityLabel = @"关闭预览";
+    [closeButton addTarget:self action:@selector(dismissAction:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *headerRow = [[UIStackView alloc] initWithArrangedSubviews:@[titleStack, closeButton]];
+    headerRow.axis = UILayoutConstraintAxisHorizontal;
+    headerRow.alignment = UIStackViewAlignmentCenter;
+    headerRow.spacing = 12;
+    [closeButton.widthAnchor constraintEqualToConstant:36].active = YES;
+    [closeButton.heightAnchor constraintEqualToConstant:36].active = YES;
+    [stack addArrangedSubview:headerRow];
+
+    UIImageView *previewImageView = [[UIImageView alloc] init];
+    previewImageView.translatesAutoresizingMaskIntoConstraints = false;
+    previewImageView.backgroundColor = [CIVPalette surface2];
+    previewImageView.layer.cornerRadius = 12;
+    previewImageView.layer.cornerCurve = kCACornerCurveContinuous;
+    previewImageView.clipsToBounds = YES;
+    previewImageView.contentMode = UIViewContentModeScaleAspectFill;
+    previewImageView.image = [UIImage imageNamed:@"Icon.png"];
+    self.previewImageView = previewImageView;
+
+    UILabel *excerptLabel = [[UILabel alloc] init];
+    excerptLabel.font = [CIVTypography body];
+    excerptLabel.adjustsFontForContentSizeCategory = YES;
+    excerptLabel.textColor = [CIVPalette ink];
+    excerptLabel.numberOfLines = 5;
+    excerptLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.excerptLabel = excerptLabel;
+
+    UILabel *metaLabel = [[UILabel alloc] init];
+    metaLabel.font = [CIVTypography caption];
+    metaLabel.adjustsFontForContentSizeCategory = YES;
+    metaLabel.textColor = [CIVPalette secondaryInk];
+    metaLabel.numberOfLines = 1;
+    self.metaLabel = metaLabel;
+
+    UIStackView *excerptStack = [[UIStackView alloc] initWithArrangedSubviews:@[excerptLabel, metaLabel]];
+    excerptStack.axis = UILayoutConstraintAxisVertical;
+    excerptStack.spacing = 6;
+
+    UIStackView *previewRow = [[UIStackView alloc] initWithArrangedSubviews:@[previewImageView, excerptStack]];
+    previewRow.axis = UILayoutConstraintAxisHorizontal;
+    previewRow.alignment = UIStackViewAlignmentTop;
+    previewRow.spacing = 14;
+    [previewImageView.widthAnchor constraintEqualToConstant:88].active = YES;
+    [previewImageView.heightAnchor constraintEqualToConstant:88].active = YES;
+    [stack addArrangedSubview:previewRow];
+
+    CIVButton *openButton = [CIVButton primaryButtonWithTitle:@"打开完整串" systemImageName:@"chevron.right"];
+    [openButton addTarget:self action:@selector(openAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.openButton = openButton;
+
+    CIVButton *shareButton = [CIVButton secondaryButtonWithTitle:@"分享" systemImageName:@"square.and.arrow.up"];
+    [shareButton addTarget:self action:@selector(shareAction:) forControlEvents:UIControlEventTouchUpInside];
+    [shareButton.widthAnchor constraintEqualToConstant:88].active = YES;
+
+    UIStackView *actionRow = [[UIStackView alloc] initWithArrangedSubviews:@[openButton, shareButton]];
+    actionRow.axis = UILayoutConstraintAxisHorizontal;
+    actionRow.spacing = 10;
+    actionRow.distribution = UIStackViewDistributionFill;
+    [stack addArrangedSubview:actionRow];
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
-    NSLayoutConstraint *toolbarTop = [toolbar.topAnchor constraintEqualToAnchor:tableView.bottomAnchor];
-    toolbarTop.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
-        [backgroundView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
-        [backgroundView.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
-        [backgroundView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [backgroundView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-
-        [tableView.centerYAnchor constraintEqualToAnchor:rootView.centerYAnchor],
-        [tableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [tableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        tableHeight,
-
-        toolbarTop,
-        [toolbar.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
-        [toolbar.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
-        [toolbar.heightAnchor constraintEqualToConstant:44],
-        [safeArea.bottomAnchor constraintGreaterThanOrEqualToAnchor:toolbar.bottomAnchor]
+        [scrollView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [scrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
+        [scrollView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
+        [scrollView.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor],
+        [stack.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor constant:16],
+        [stack.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor constant:-20],
+        [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scrollView.frameLayoutGuide.widthAnchor constant:-40]
     ]];
 }
 
-#pragma mark - Life cycle.
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.miniThreadViewToolBar.barTintColor = [settingCentre barTintColour];
-    self.miniThreadViewToolBar.tintColor = [settingCentre tintColour];
-    // Avoid iOS 26 zero-width ButtonWrapper conflicts from UIBarButtonSystemItemAction.
-    UIImage *actionImage = [UIImage systemImageNamed:@"square.and.arrow.up"] ?: [UIImage imageNamed:@"upload.png"];
-    self.miniThreadViewToolBar.items = @[
-        [UIBarButtonItem civ_itemWithImage:actionImage target:self action:@selector(openAction:)]
-    ];
-    
-    // Cells are built in code.
-    [threadTableView registerClass:[czzMenuEnabledTableViewCell class]
-            forCellReuseIdentifier:THREAD_VIEW_CELL_IDENTIFIER];
-    // Set estimated row height and actual row height.
-    threadTableView.rowHeight = UITableViewAutomaticDimension;
-    threadTableView.estimatedRowHeight = 44.0;
-    threadTableView.delegate = self;
-    self.dismissOnTap = NO;
+    [self renderThread];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [self.threadTableView reloadData];
+- (void)renderThread {
+    if (!self.myThread) {
+        return;
+    }
+    self.titleLabel.text = [NSString stringWithFormat:@"No.%ld", (long)self.myThread.ID];
+    NSString *forumName = @"X岛";
+    for (czzForum *forum in [czzForumManager sharedManager].forums) {
+        if (self.myThread.fid == forum.forumID) {
+            forumName = forum.name;
+            break;
+        }
+    }
+    self.subtitleLabel.text = [NSString stringWithFormat:@"%@ · %ld 条回复", forumName, (long)self.myThread.responseCount];
+    self.excerptLabel.text = self.myThread.content.string.length ? self.myThread.content.string : @"（无正文）";
+    NSDate *date = self.myThread.postDateTime;
+    self.metaLabel.text = date ? [NSString stringWithFormat:@"%@ · %@",
+                                  self.myThread.UID.length ? self.myThread.UID : @"匿名",
+                                  [self.dateFormatter stringFromDate:date]] : (self.myThread.UID ?: @"");
+
+    NSString *imageName = self.myThread.imgSrc.lastPathComponent;
+    if (imageName.length) {
+        NSURL *thumbnailURL = [[czzImageCacheManager sharedInstance] pathForThumbnailWithName:imageName];
+        NSURL *fullURL = [[czzImageCacheManager sharedInstance] pathForImageWithName:imageName];
+        UIImage *image = nil;
+        if ([thumbnailURL.path length]) {
+            image = [UIImage imageWithContentsOfFile:thumbnailURL.path];
+        }
+        if (!image && [fullURL.path length]) {
+            image = [UIImage imageWithContentsOfFile:fullURL.path];
+        }
+        if (image) {
+            self.previewImageView.image = image;
+        }
+    }
 }
 
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    self.threadTableViewHeight.constant = self.threadTableView.contentSize.height;
+- (void)modalShow {
+    [CIVSheet configure:self];
+    [[UIApplication rootViewController] presentViewController:self animated:YES completion:nil];
 }
 
--(void)viewWillDisappear:(BOOL)animated {
-    [super viewWillDisappear:animated];
-    [AppDelegate.window hideToastActivity];
-}
-
-#pragma mark - UI actions.
 - (IBAction)openAction:(id)sender {
     [self dismissViewControllerAnimated:YES completion:nil];
-    
     if (self.myThread) {
         czzThreadViewController *threadViewController = [czzThreadViewController new];
         threadViewController.thread = self.myThread;
@@ -133,57 +213,37 @@
     }
 }
 
-- (IBAction)tapOnBackgroundView:(id)sender {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-#pragma mark - UITableViewDataSource
--(NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.myThread ? 1 : 0;
-}
-
--(UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    NSString *cellIdentifier = THREAD_VIEW_CELL_IDENTIFIER;
-    
-    czzMenuEnabledTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:cellIdentifier];
-    if (cell) {
-        cell.parentThread = self.myThread;
-        cell.thread = self.myThread;
-        cell.nightyMode = [settingCentre userDefNightyMode];
-        [cell renderContent];
-        cell.delegate = self;
+- (IBAction)shareAction:(id)sender {
+    if (!self.myThread) {
+        return;
     }
-    return cell;
+    NSString *summary = self.myThread.content.string.length ? self.myThread.content.string : @"";
+    if (summary.length > 100) {
+        summary = [[summary substringToIndex:100] stringByAppendingString:@"…"];
+    }
+    NSString *link = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
+                                                                                withString:[NSString stringWithFormat:@"%ld", (long)self.myThread.ID]];
+    NSString *shareText = link.length ? [NSString stringWithFormat:@"%@\n%@", summary, link] : summary;
+    UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[shareText] applicationActivities:nil];
+    activity.popoverPresentationController.sourceView = sender;
+    activity.popoverPresentationController.sourceRect = ((UIView *)sender).bounds;
+    [self presentViewController:activity animated:YES completion:nil];
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+- (IBAction)dismissAction:(id)sender {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-#pragma mark - czzMenuEnabledTableViewCellProtocol
-- (void)userTapInImageView:(id)sender {
-    czzImageViewerUtil *imageViewer = [czzImageViewerUtil sharedInstance];
-    imageViewer.destinationViewController = self.presentingViewController;
-    [self dismissViewControllerAnimated:YES completion:^{
-        NSURL *url = [[NSURL URLWithString:settingCentre.image_host] URLByAppendingPathComponent:self.myThread.imgSrc];
-        if (self.myThread.imgSrc.length) {
-            [imageViewer showPhoto:url];
-        }
-    }];
-}
-
-- (void)userTapInQuotedText:(NSString *)text {
-    [self dismissViewControllerAnimated:YES completion:^{
-        [self.delegate miniThreadViewController:self didSelectedQuotedThread:text];
-    }];
-}
-
-#pragma mark - rotation event
--(void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)fromInterfaceOrientation {
-    [threadTableView reloadData];
+- (NSDateFormatter *)dateFormatter {
+    if (!_dateFormatter) {
+        _dateFormatter = [NSDateFormatter new];
+        _dateFormatter.dateFormat = @"dd/MM/yyyy, HH:mm";
+    }
+    return _dateFormatter;
 }
 
 + (instancetype)new {
     return [[self alloc] init];
 }
+
 @end

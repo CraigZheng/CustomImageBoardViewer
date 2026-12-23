@@ -11,10 +11,18 @@ import UIKit
 @objc class PhotoBrowserViewController: UIViewController {
     @objc private(set) var currentIndex: Int = 0
     @objc var onActionButton: ((Int) -> Void)?
+    @objc var captionTitle: String?
+    @objc var captionSubtitle: String?
+    @objc var captionDetail: String?
 
     private let sources: [Any]
     private var pageViewController: UIPageViewController!
     private var hideControlsWorkItem: DispatchWorkItem?
+    private var captionCard: UIView!
+    private var captionTitleLabel: UILabel!
+    private var captionSubtitleLabel: UILabel!
+    private var captionDetailLabel: UILabel!
+    private var controlsHidden = false
 
     @objc init(sources: [Any], startIndex: Int) {
         self.sources = sources
@@ -30,11 +38,15 @@ import UIKit
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        // Avoid iOS 26 zero-width ButtonWrapper conflicts from system bar button items.
+        configureNavigationAppearance()
+
         let actionButton = UIButton(type: .system)
         actionButton.setImage(UIImage(systemName: "square.and.arrow.up"), for: .normal)
+        actionButton.tintColor = .white
+        actionButton.accessibilityLabel = "分享图片"
+        actionButton.accessibilityTraits = .button
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
-        actionButton.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
+        actionButton.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         navigationItem.rightBarButtonItem = UIBarButtonItem(customView: actionButton)
 
         pageViewController = UIPageViewController(
@@ -54,6 +66,8 @@ import UIKit
             pageViewController.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
         pageViewController.didMove(toParent: self)
+
+        buildCaptionCard()
 
         if let page = page(for: currentIndex) {
             pageViewController.setViewControllers([page], direction: .forward, animated: false)
@@ -87,6 +101,81 @@ import UIKit
             return
         }
         title = "\(currentIndex + 1) / \(sources.count)"
+        navigationItem.title = title
+    }
+
+    private func configureNavigationAppearance() {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
+        appearance.titleTextAttributes = [.foregroundColor: UIColor.white]
+        appearance.backButtonAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.white]
+        navigationItem.standardAppearance = appearance
+        navigationItem.scrollEdgeAppearance = appearance
+        navigationItem.compactAppearance = appearance
+        navigationItem.largeTitleDisplayMode = .never
+        navigationController?.navigationBar.prefersLargeTitles = false
+        navigationController?.navigationBar.tintColor = .white
+    }
+
+    private func buildCaptionCard() {
+        captionCard?.removeFromSuperview()
+        let card = UIView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.backgroundColor = UIColor.black.withAlphaComponent(0.58)
+        card.layer.cornerRadius = 16
+        card.layer.cornerCurve = .continuous
+        card.layer.borderWidth = 0.75
+        card.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
+        card.isUserInteractionEnabled = false
+        view.addSubview(card)
+        captionCard = card
+
+        let titleLabel = UILabel()
+        titleLabel.font = CIVTypography.secondaryEmphasis()
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.textColor = .white
+        titleLabel.numberOfLines = 1
+        captionTitleLabel = titleLabel
+
+        let subtitleLabel = UILabel()
+        subtitleLabel.font = CIVTypography.caption()
+        subtitleLabel.adjustsFontForContentSizeCategory = true
+        subtitleLabel.textColor = UIColor.white.withAlphaComponent(0.72)
+        subtitleLabel.numberOfLines = 1
+        captionSubtitleLabel = subtitleLabel
+
+        let detailLabel = UILabel()
+        detailLabel.font = CIVTypography.secondary()
+        detailLabel.adjustsFontForContentSizeCategory = true
+        detailLabel.textColor = UIColor.white.withAlphaComponent(0.92)
+        detailLabel.numberOfLines = 3
+        captionDetailLabel = detailLabel
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel, detailLabel])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 3
+        card.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            card.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            card.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12)
+        ])
+
+        titleLabel.text = captionTitle
+        subtitleLabel.text = captionSubtitle
+        detailLabel.text = captionDetail
+        titleLabel.isHidden = (captionTitle ?? "").isEmpty
+        subtitleLabel.isHidden = (captionSubtitle ?? "").isEmpty
+        detailLabel.isHidden = (captionDetail ?? "").isEmpty
+        card.isHidden = (captionTitle ?? "").isEmpty && (captionSubtitle ?? "").isEmpty && (captionDetail ?? "").isEmpty
     }
 
     @objc private func actionTapped() {
@@ -94,22 +183,45 @@ import UIKit
     }
 
     private func toggleControls() {
-        let hidden = navigationController?.isNavigationBarHidden == false
-        navigationController?.setNavigationBarHidden(hidden, animated: true)
-        if !hidden {
+        let shouldHide = !controlsHidden
+        setControlsHidden(shouldHide, animated: true)
+        if !shouldHide {
             scheduleHideControls()
         } else {
             hideControlsWorkItem?.cancel()
         }
     }
 
+    private func setControlsHidden(_ hidden: Bool, animated: Bool) {
+        controlsHidden = hidden
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        navigationController?.setNavigationBarHidden(hidden, animated: animated && !reduceMotion)
+        if captionCard != nil, !captionCard.isHidden || !hidden {
+            UIView.animate(withDuration: animated && !reduceMotion ? 0.2 : 0, animations: {
+                self.captionCard.alpha = hidden ? 0 : 1
+            })
+        }
+    }
+
     private func scheduleHideControls() {
         hideControlsWorkItem?.cancel()
+        if UIAccessibility.isVoiceOverRunning {
+            return
+        }
         let work = DispatchWorkItem { [weak self] in
-            self?.navigationController?.setNavigationBarHidden(true, animated: true)
+            self?.setControlsHidden(true, animated: true)
         }
         hideControlsWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    @objc func setCaption(title: String?, subtitle: String?, detail: String?) {
+        captionTitle = title
+        captionSubtitle = subtitle
+        captionDetail = detail
+        if viewIfLoaded != nil {
+            buildCaptionCard()
+        }
     }
 }
 
@@ -171,6 +283,8 @@ private final class ZoomableImageViewController: UIViewController, UIScrollViewD
 
         imageView.contentMode = .scaleAspectFit
         imageView.isUserInteractionEnabled = true
+        imageView.isAccessibilityElement = true
+        imageView.accessibilityLabel = "图片"
         scrollView.addSubview(imageView)
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
