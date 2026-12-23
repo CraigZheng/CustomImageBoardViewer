@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="X岛 4.45 UI uplift: screen-by-screen side-by-side comparison of the existing iOS app and a native-informed redesign.">
+    <meta name="color-scheme" content="light">
+    <title>X岛 4.45 — UI uplift & side-by-side comparison</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <!-- Inline SVG sprite: one consistent 24px stroke set, used in every mockup. -->
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6.5h-5V21H5a1 1 0 0 1-1-1z"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+        <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4-6 4V4.5a1 1 0 0 1 1-1Z"/></symbol>
+        <symbol id="i-comment" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></symbol>
+        <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></symbol>
+        <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h9a7 7 0 0 1 7 7"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></symbol>
+        <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.4"/><path d="m4.5 17 4.7-4.7 3.4 3.4 2.4-2.4 4.5 4.5"/></symbol>
+        <symbol id="i-emoji" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M8 14.5c1.3 1.5 2.6 2.2 4 2.2s2.7-.7 4-2.2"/></symbol>
+        <symbol id="i-draft" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4M9 12h6M9 15.5h6"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+        <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+        <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4h10l-2.2 4.2L16 12H6"/></symbol>
+        <symbol id="i-block" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+        <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5h3l1.5-2h7L17 8.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="14" r="3.5"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 4.2-.9L20 7.3 16.7 4 4.9 15.8zM14.8 5.9l3.3 3.3"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></symbol>
+        <symbol id="i-stack" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21 20H3zM12 9v5M12 17h.01"/></symbol>
+        <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></symbol>
+        <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 4v15M6 13l6 6 6-6"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9M5.5 12a6.5 6.5 0 0 0 11 4.6L18 15"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+        <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v9.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M9.5 13h5"/></symbol>
+        <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M20 12.5A8.5 8.5 0 1 1 11.5 4a2.7 2.7 0 0 0 3.7 3.4A2.7 2.7 0 0 0 20 12.5Z"/><circle cx="8.5" cy="10" r="1"/><circle cx="11.5" cy="15.5" r="1"/><circle cx="15.5" cy="13" r="1"/></symbol>
+        <symbol id="i-message" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
+        <symbol id="i-collapse" viewBox="0 0 24 24"><path d="m6 8 6 5 6-5M6 13l6 5 6-5"/></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+        <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></symbol>
+        <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4M7 12h10"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 2.7 4.2 5.7 4.2 9s-1.4 6.3-4.2 9c-2.8-2.7-4.2-5.7-4.2-9S9.2 5.7 12 3Z"/></symbol>
+        <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M18 10h.01M7 14h10"/></symbol>
+      </defs>
+    </svg>
+
+    <header class="site-header">
+      <div class="wrap header-grid">
+        <div>
+          <div class="brand-row">
+            <span class="brandmark" aria-hidden="true">
+              <svg viewBox="0 0 32 32">
+                <path d="M8 6.5c4.8 4.5 11.3 14.7 16 19M24 6.5C19.2 11 12.7 21.2 8 25.5"
+                  fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+                <path d="M19.8 15.5 23.3 19.8 20 24.5" fill="none" stroke="currentColor"
+                  stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <div>
+              <div class="brand-name">X岛 · CustomImageBoardViewer</div>
+              <div class="brand-sub">4.45 → UI uplift study</div>
+            </div>
+          </div>
+          <h1>A calmer, clearer X岛 for reading and posting.</h1>
+          <p class="lede">
+            A screen-by-screen redesign of the 4.45 iOS app, grounded in native iOS patterns and the
+            community's existing identity. Every “Existing 4.45” panel is a real simulator capture from
+            the Release build; every “UI uplift” panel is a high-fidelity HTML mockup built from the same
+            content and feature set.
+          </p>
+          <div class="meta-row">
+            <span class="meta-chip"><b>35</b> screens &amp; states</span>
+            <span class="meta-chip"><b>iPhone 17 Pro</b> · iOS 26.4.1</span>
+            <span class="meta-chip"><b>Release 4.45</b> (4.45.1)</span>
+            <span class="meta-chip"><b>fcb5496d</b> · 4.45 state</span>
+            <span class="meta-chip"><b>Simulator</b> shut down after capture</span>
+          </div>
+        </div>
+        <aside class="deliverable" aria-label="Capture details">
+          <h2>Capture details</h2>
+          <dl>
+            <dt>Device</dt>
+            <dd>iPhone 17 Pro · 402 × 874 pt (1206 × 2622 px)</dd>
+            <dt>Build</dt>
+            <dd>Release 4.45 (4.45.1), built from commit fcb5496d</dd>
+            <dt>Method</dt>
+            <dd>Real app driven in simulator; screenshots taken with xcrun simctl io booted screenshot</dd>
+            <dt>Content</dt>
+            <dd>Live nmbxd1.com threads and images; local states seeded for cookie, markers, notifications and drafts</dd>
+            <dt>Files</dt>
+            <dd>existing/ · 35 captures · assets/ · cropped post images</dd>
+          </dl>
+        </aside>
+      </div>
+    </header>
+
+    <main>
+      <section class="section wrap" id="skills">
+        <div class="section-head">
+          <h2>Skills searched and applied</h2>
+          <p class="section-note">
+            Searched the local skill library (<code>~/.agents/skills</code>) for UI, mobile, accessibility,
+            design-direction and interaction guidance. These are the skills that shaped the audit,
+            the uplift system, and the comparison page itself.
+          </p>
+        </div>
+        <div class="skills">
+          <article class="skill">
+            <div class="skill-top"><h3>Native iOS craft</h3><code>impeccable · ios.md</code></div>
+            <p>
+              Used the iOS platform reference, Operate-mode notes, craft floor, and native audit/adapt
+              guidance: safe areas, Dynamic Type, semantic colors, system controls, dark mode, and 44pt
+              touch targets. Also drove the “verify from the rendered screen” habit.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Anti-slop UI</h3><code>ui-craft</code></div>
+            <p>
+              Applied the hierarchy, one-accent, varied-radius, real-icon and restraint rules. Rejected
+              default blue-purple gradients, glass everywhere, padded cards inside cards, and decorative
+              shadow stacks.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Mobile layout &amp; tap targets</h3><code>antislop-layoutmobile</code></div>
+            <p>
+              Checked mobile reflow, stable control sizes, 44pt tap targets, overflow, and the
+              “mobile is a different layout, not a squeezed desktop” rule. Every toolbar action gets room
+              to breathe and a label.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>General UI rules</h3><code>antislop-ui</code></div>
+            <p>
+              Used the UI-specific anti-pattern catalogue: avoid excessive glass, glow, uniform pill
+              shapes, decorative borders and default dark themes. Kept surfaces matte and let content
+              carry the page.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Design direction &amp; states</h3><code>frontend-design-direction</code></div>
+            <p>
+              Set purpose, audience, tone and constraints before drawing. Used its content-state contract
+              (loading, empty, error, partial, success, permission) to redesign empty downloads, empty
+              cache, empty custom forums, and the seeded notification list.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Accessibility floor</h3><code>accessibility</code></div>
+            <p>
+              Checked WCAG 2.2 AA contrast (4.5:1 body / 3:1 large), touch target size, semantic
+              labels and roles, screen-reader hints, focus order, and Dynamic Type. Token pairs were
+              measured rather than eyeballed.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Interface polish</h3><code>make-interfaces-feel-better</code></div>
+            <p>
+              Applied concentric radii (image 12 inside card 16), optical alignment, hairline borders
+              instead of constant shadows, tabular numerals for counts and dates, and restrained
+              interaction states.
+            </p>
+          </article>
+          <article class="skill">
+            <div class="skill-top"><h3>Presentation taste</h3><code>design-taste-frontend</code></div>
+            <p>
+              Used for this comparison page: real captures over invented art, equal edge alignment,
+              strong type hierarchy, no decorative noise, and a browser-rendered finish check at wide
+              and narrow widths.
+            </p>
+          </article>
+        </div>
+        <p class="skills-foot">
+          Style references consulted: ui-craft-minimal and ui-craft-editorial. The resulting direction
+          takes the restrained chrome of minimal product UI and the comfortable reading rhythm of
+          editorial layouts.
+        </p>
+      </section>
+
+      <section class="section wrap" id="direction">
+        <div class="section-head">
+          <h2>Design direction</h2>
+          <p class="section-note">
+            Warm paper surfaces, structural type, and X岛's signal orange kept for the few places that
+            need attention. Native iOS patterns first; the brand lives in typography, color discipline
+            and the X mark, not in decorative chrome.
+          </p>
+        </div>
+        <div class="direction-grid">
+          <div class="principles">
+            <article class="principle">
+              <div>
+                <h3>Keep the signal orange; spend it carefully</h3>
+                <p>
+                  Accent only for PO badges, primary actions, active states, unread dots and links.
+                  No full-bleed orange navigation bar; the brand reads as a confident signal, not a
+                  warning banner.
+                </p>
+              </div>
+            </article>
+            <article class="principle">
+              <div>
+                <h3>Reading first</h3>
+                <p>
+                  16–17px body text at 1.55 line-height, OP surfaces gently tinted, replies separated
+                  by hairlines inside one grouped surface, large rounded images, and metadata reduced to
+                  tabular IDs, time and reply count.
+                </p>
+              </div>
+            </article>
+            <article class="principle">
+              <div>
+                <h3>Native structure, familiar controls</h3>
+                <p>
+                  Navigation stacks for hierarchy, inset grouped lists for settings, standard switches,
+                  segmented controls, and bottom sheets. Every touch target is at least 44pt.
+                </p>
+              </div>
+            </article>
+            <article class="principle">
+              <div>
+                <h3>Labels over mystery icons</h3>
+                <p>
+                  The existing toolbar hides “post, bookmark, jump, settings” behind unlabeled circles.
+                  The uplift keeps the icons and adds labels; icon-only buttons still get accessible names.
+                </p>
+              </div>
+            </article>
+            <article class="principle">
+              <div>
+                <h3>Design the empty and partial states</h3>
+                <p>
+                  Image downloads, image cache, custom forums and notifications all have real empty or
+                  partial states. Each gets a clear explanation and a useful next action instead of a
+                  grey box or a blank white page.
+                </p>
+              </div>
+            </article>
+            <article class="principle">
+              <div>
+                <h3>Dark mode is a first-class theme</h3>
+                <p>
+                  Layered graphite surfaces, a brighter accent for dark backgrounds, and measured
+                  contrast. Use the “Dark mockups” switch above the gallery to preview every uplift in
+                  dark appearance.
+                </p>
+              </div>
+            </article>
+          </div>
+          <aside class="token-board" aria-label="Design tokens">
+            <div class="token-block">
+              <h3>Color — light / dark</h3>
+              <div class="swatches">
+                <div class="swatch"><i style="background:#f4f2ee"></i><b>Canvas</b><code>#F4F2EE / #0F1012</code></div>
+                <div class="swatch"><i style="background:#ffffff"></i><b>Surface</b><code>#FFFFFF / #191A1D</code></div>
+                <div class="swatch"><i style="background:#17181a"></i><b>Ink</b><code>#17181A / #F3F2EF</code></div>
+                <div class="swatch"><i style="background:#5e636a"></i><b>Secondary</b><code>#5E636A / #A8ADB5</code></div>
+                <div class="swatch"><i style="background:#c93d18"></i><b>Signal</b><code>#C93D18 / #FF6B44</code></div>
+                <div class="swatch"><i style="background:#fce8e1"></i><b>Signal soft</b><code>#FCE8E1 / #3A211A</code></div>
+              </div>
+            </div>
+            <div class="token-block">
+              <h3>Typography — SF Pro / PingFang SC</h3>
+              <div class="type-specimen"><span class="sample" style="font-size:26px;font-weight:740;">综合版1</span><span class="meta">Large title · 30 / 34 · 740</span></div>
+              <div class="type-specimen"><span class="sample" style="font-size:19px;font-weight:700;">回复 #69968010</span><span class="meta">Sheet title · 19 / 24 · 700</span></div>
+              <div class="type-specimen"><span class="sample" style="font-size:16px;font-weight:400;">和同学聊天时讨论未来的工作…</span><span class="meta">Body · 16 / 25 · 400</span></div>
+              <div class="type-specimen"><span class="sample" style="font-size:13px;font-weight:550;color:#5e636a;">69968010 · 21/12/2026, 8:52</span><span class="meta">Meta · 12–13 / 18 · 550 · tabular</span></div>
+            </div>
+            <div class="token-block">
+              <h3>Shape &amp; spacing</h3>
+              <div class="radius-demo">
+                <span style="border-radius:8px">8 field</span>
+                <span style="border-radius:12px">12 image</span>
+                <span style="border-radius:16px">16 card</span>
+                <span style="border-radius:20px">20 sheet</span>
+                <span style="border-radius:999px">999 pill</span>
+              </div>
+              <p class="skills-foot" style="margin-top:12px;">Spacing: 4 · 8 · 12 · 16 · 24 · 32. Touch targets 44pt. Hairline borders do the separation; shadows only for floating bars and sheets.</p>
+            </div>
+            <div class="token-block">
+              <h3>Iconography &amp; contrast</h3>
+              <div class="icon-strip" aria-hidden="true">
+                <span><svg><use href="#i-menu"></use></svg></span>
+                <span><svg><use href="#i-search"></use></svg></span>
+                <span><svg><use href="#i-bookmark"></use></svg></span>
+                <span><svg><use href="#i-comment"></use></svg></span>
+                <span><svg><use href="#i-reply"></use></svg></span>
+                <span><svg><use href="#i-share"></use></svg></span>
+                <span><svg><use href="#i-star"></use></svg></span>
+                <span><svg><use href="#i-image"></use></svg></span>
+                <span><svg><use href="#i-emoji"></use></svg></span>
+                <span><svg><use href="#i-flag"></use></svg></span>
+                <span><svg><use href="#i-qr"></use></svg></span>
+                <span><svg><use href="#i-settings"></use></svg></span>
+              </div>
+              <p class="skills-foot" style="margin-top:12px;">
+                White on <code>#C93D18</code> = 5.04:1; dark ink on <code>#FF6B44</code> = 6.16:1.
+                Secondary text is measured above 4.5:1 in both themes. Icons use one 24px / 1.8px stroke set.
+              </p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section wrap" id="screens">
+        <div class="section-head">
+          <h2>Screen-by-screen comparison</h2>
+          <p class="section-note">
+            Existing 4.45 on the left, proposed UI on the right. Filter by workflow, switch the mockups
+            to dark appearance, or zoom any pair. Each note states what was wrong and what changed.
+          </p>
+        </div>
+        <div class="screen-toolbar" role="region" aria-label="Comparison controls">
+          <div class="filters" id="filters" role="group" aria-label="Filter screens"></div>
+          <div class="theme-controls" role="group" aria-label="Mockup appearance">
+            <span class="theme-label">Mockup preview</span>
+            <button class="theme-btn" type="button" data-theme-set="light" aria-pressed="true">Light</button>
+            <button class="theme-btn" type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+          </div>
+        </div>
+        <div class="screen-list" id="screen-list"></div>
+      </section>
+
+      <section class="section wrap" id="notes">
+        <div class="section-head">
+          <h2>Coverage and notes</h2>
+          <p class="section-note">
+            What was captured, how it was captured, and what remains a recommendation rather than a
+            shipped change.
+          </p>
+        </div>
+        <div class="footnotes">
+          <article class="footnote">
+            <h3>Coverage</h3>
+            <ul>
+              <li>35 captured states: 31 reachable screens/states in Release 4.45, 2 dark-appearance references, 1 DEBUG-only settings screen, 1 legacy custom-forum screen that is unreachable in 4.45.</li>
+              <li>Reachable coverage includes launch notice, home, quick-scroll overlay, forum drawer, thread detail/replies/load-more, mini thread, photo browser, four composer flows, emoji and draft pickers, favourites/history, settings, text-size and theme pickers, image manager, feedback, marker manager/picker, cookie manager/detail/QR/scanner, download sheet, more-info/rules, and notifications.</li>
+              <li>Unreachable in 4.45: custom-forum management (the section is hidden after the segmented control was removed) and DEBUG settings (only present in DEBUG builds). The dormant notification banner controller is noted in the README rather than shown as a screen.</li>
+            </ul>
+          </article>
+          <article class="footnote">
+            <h3>How the existing screenshots were made</h3>
+            <ul>
+              <li>Built the Release 4.45 target (MARKETING_VERSION 4.45, CURRENT_PROJECT_VERSION 4.45.1) from commit fcb5496d at HEAD, installed on iPhone 17 Pro simulator (402 × 874 pt, iOS 26.4.1).</li>
+              <li>A temporary screenshot tour drove the real view controllers with live data from nmbxd1.com and the image.nmb.best CDN, then captured each screen with <code>xcrun simctl io booted screenshot</code>.</li>
+              <li>Local-only states were seeded inside an isolated simulator container so otherwise-empty screens could be evaluated: one cookie, four markers, three notifications, two drafts, and one favourited thread. No source code in the app changed.</li>
+              <li>The simulator was shut down and the Simulator app quit after the screenshot pass completed.</li>
+            </ul>
+          </article>
+          <article class="footnote">
+            <h3>What this is — and is not</h3>
+            <ul>
+              <li>This is a design proposal and comparison artifact. The mockups are HTML/CSS concepts, not implemented app code.</li>
+              <li>All redesigns point to existing features of 4.45; no new accounts, backend endpoints, or social mechanics were invented.</li>
+              <li>Recommended next verification before implementation: VoiceOver pass, Dynamic Type XXL audit, iPad Split View layouts, real-device keyboard and camera checks, and measured motion (150–220 ms ease-out, Reduce Motion respected).</li>
+              <li>The mockup theme switch previews the dark palette only; the existing captures stay as captured.</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap site-footer">
+      <span>X岛 / CustomImageBoardViewer · 4.45 UI uplift study</span>
+      <span>Existing screenshots: Release 4.45 simulator · Mockups: HTML/CSS · No app code changed</span>
+    </footer>
+
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+      <div class="lightbox-panel">
+        <div class="lightbox-head">
+          <div>
+            <h2 id="lightbox-title">Comparison</h2>
+            <p id="lightbox-meta"></p>
+          </div>
+          <button class="lightbox-close" type="button" id="lightbox-close">Close</button>
+        </div>
+        <div class="lightbox-body" id="lightbox-body"></div>
+      </div>
+    </div>
+
+    <script src="mockups.js" defer></script>
+    <script src="screens.js" defer></script>
+    <script src="app.js" defer></script>
+  </body>
+</html>
