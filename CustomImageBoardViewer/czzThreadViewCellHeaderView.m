@@ -104,7 +104,7 @@
     _dateLabel = [self createLabelWithColor:[CIVPalette tertiaryInk] weight:UIFontWeightRegular size:12];
     _dateLabel.font = [self tabularFont:[CIVTypography caption]];
     _dateLabel.textAlignment = NSTextAlignmentRight;
-    [_dateLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_dateLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
 
     _titleLabel = [self createLabelWithColor:[CIVPalette secondaryInk] weight:UIFontWeightMedium size:13];
     _titleLabel.numberOfLines = 0;
@@ -122,7 +122,17 @@
     [idStack setCustomSpacing:8 afterView:_idLabel];
     [idStack setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
 
-    UIStackView *metaRow = [[UIStackView alloc] initWithArrangedSubviews:@[idStack, _dateLabel]];
+    // A flexible spacer absorbs any spare width. Without it, the outer stack
+    // can stretch either the id stack or the date label depending on the
+    // self-sizing pass, which made the PO badge drift across cells.
+    UIView *flexSpacer = [[UIView alloc] init];
+    flexSpacer.translatesAutoresizingMaskIntoConstraints = NO;
+    [flexSpacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [flexSpacer setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [idStack setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_dateLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *metaRow = [[UIStackView alloc] initWithArrangedSubviews:@[idStack, flexSpacer, _dateLabel]];
     metaRow.axis = UILayoutConstraintAxisHorizontal;
     metaRow.alignment = UIStackViewAlignmentCenter;
     metaRow.spacing = 8;
