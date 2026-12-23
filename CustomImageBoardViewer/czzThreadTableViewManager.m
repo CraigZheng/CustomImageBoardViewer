@@ -9,7 +9,6 @@
 #import "czzThreadTableViewManager.h"
 
 #import "PartialTransparentView.h"
-#import "czzThreadRefButton.h"
 #import "czzMenuEnabledTableViewCell.h"
 #import "czzReplyUtil.h"
 #import "czzMarkerManager.h"

@@ -36,7 +36,6 @@
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
     if (self) {
         self.modalPresentationStyle = UIModalPresentationPageSheet;
-        self.dismissOnTap = NO;
     }
     return self;
 }

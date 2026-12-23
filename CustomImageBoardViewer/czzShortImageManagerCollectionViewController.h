@@ -10,7 +10,6 @@
 
 #import <UIKit/UIKit.h>
 
-#import "czzModalViewController.h"
 #import "czzImageCacheManager.h"
 #import "czzAppDelegate.h"
 

@@ -12,7 +12,6 @@
 #import "czzMenuEnabledTableViewCell.h"
 #import "czzAppDelegate.h"
 #import "czzImageCacheManager.h"
-#import "czzThreadRefButton.h"
 #import "czzSettingsCentre.h"
 #import "czzImageDownloader.h"
 #import "czzThreadViewCellHeaderView.h"
@@ -34,7 +33,6 @@ NSInteger kCellImageViewHeight = 120;
 @property (strong, nonatomic) NSString *thumbnailFolder;
 @property (strong, nonatomic) NSString *imageFolder;
 @property (strong, nonatomic) NSDateFormatter *dateFormatter;
-@property (strong, nonatomic) NSMutableArray<czzThreadRefButton *> *referenceButtons;
 @property (readonly, nonatomic) NSAttributedString *threadContent;
 @property (strong, nonatomic) NSMutableParagraphStyle *increasedLineSpacingParagraphStyle;
 @end
@@ -179,7 +177,6 @@ static CGFloat const kImageMinimumWidth = 36;
 -(void)commonInit {
     self.thumbnailFolder = [czzAppDelegate thumbnailFolder];
     self.imageFolder = [czzAppDelegate imageFolder];
-    self.referenceButtons = [NSMutableArray new];
     self.shouldBlock = NO;
     self.allowImage = YES;
     self.shouldAllowClickOnImage = YES;
@@ -422,12 +419,6 @@ static CGFloat const kImageMinimumWidth = 36;
 - (void)showThreadWithID:(NSString *)threadID {
     if ([self.delegate respondsToSelector:@selector(userTapInQuotedText:)]) {
         [self.delegate userTapInQuotedText:threadID];
-    }
-}
-
-- (void)userTapInRefButton:(id)sender {
-    if ([sender isKindOfClass:[czzThreadRefButton class]]) {
-        [self showThreadWithID:[NSString stringWithFormat:@"%ld", (long)[(czzThreadRefButton *)sender threadRefNumber]]];
     }
 }
 

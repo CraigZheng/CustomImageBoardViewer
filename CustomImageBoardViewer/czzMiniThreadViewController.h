@@ -8,7 +8,6 @@
 
 #import <UIKit/UIKit.h>
 
-#import "czzModalViewController.h"
 #import "czzThread.h"
 
 @class czzMiniThreadViewController;
@@ -17,10 +16,12 @@
 - (void)miniThreadViewController:(czzMiniThreadViewController *)viewController didSelectedQuotedThread:(NSString *)threadID;
 @end
 
-@interface czzMiniThreadViewController : czzModalViewController
+@interface czzMiniThreadViewController : UIViewController
 @property (weak, nonatomic) NSLayoutConstraint *threadTableViewHeight;
 @property (weak, nonatomic) UITableView *threadTableView;
 @property (nonatomic) czzThread *myThread;
 @property (weak, nonatomic) id<czzMiniThreadViewControllerDelegate> delegate;
+
+- (void)modalShow;
 
 @end
