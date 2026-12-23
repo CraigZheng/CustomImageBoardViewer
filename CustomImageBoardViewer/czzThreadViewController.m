@@ -233,6 +233,9 @@ static CGFloat const kThreadContainerTrailingInset = 20;
 }
 
 - (void)applyDownloadItemVisibility:(BOOL)visible {
+  if (!self.replyBarButtonItem || !self.jumpBarButtonItem) {
+    return;
+  }
   if (self.downloadBarButtonItemShown == visible && self.toolbarItems.count) {
     return;
   }

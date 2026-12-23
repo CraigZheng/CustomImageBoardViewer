@@ -17,6 +17,7 @@
 @property (nonatomic, strong) NSMutableArray *acCookies;
 @property (nonatomic, readonly) NSString *archiveFilePath;
 @property (nonatomic, readonly) NSString *inUseFilePath;
+- (NSURL *)storageURLForCookie:(NSHTTPCookie *)cookie preferredURL:(NSURL *)url;
 @end
 
 @implementation czzCookieManager
