@@ -373,6 +373,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
                                                                  style:UIBarButtonItemStyleDone
                                                                 target:self
                                                                 action:@selector(postAction:)];
+    sendItem.tintColor = [CIVPalette accent];
     sendItem.accessibilityLabel = @"发送";
     self.postButton = sendItem;
     self.navigationItem.rightBarButtonItem = sendItem;

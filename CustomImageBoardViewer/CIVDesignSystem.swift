@@ -988,6 +988,7 @@ final class CIVSheet: NSObject {
 }
 
 @objcMembers
+@objc(CIVStyle)
 final class CIVStyle: NSObject {
     @objc static func configure(largeTitleNavigationController nav: UINavigationController) {
         let appearance = UINavigationBarAppearance()
@@ -1008,7 +1009,9 @@ final class CIVStyle: NSObject {
         if #available(iOS 15.0, *) {
             nav.navigationBar.compactScrollEdgeAppearance = appearance
         }
-        nav.navigationBar.tintColor = CIVPalette.accent()
+        // Neutral bar items use ink; primary actions opt into the accent
+        // explicitly on their own item/button.
+        nav.navigationBar.tintColor = CIVPalette.ink()
 
         let toolbarAppearance = UIToolbarAppearance()
         toolbarAppearance.configureWithOpaqueBackground()
