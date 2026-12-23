@@ -52,6 +52,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UIStackView *reportTypeRow;
 @property (strong, nonatomic) UIView *reportTypeContainer;
 @property (strong, nonatomic) NSMutableArray<CIVButton *> *reportTypeButtons;
+@property (strong, nonatomic) UILabel *reportExplanationLabel;
 @property (strong, nonatomic) NSString *selectedReportType;
 @property (strong, nonatomic) UIView *imageSlotContainer;
 @property (strong, nonatomic) UIView *previewWrapper;
@@ -64,6 +65,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UILabel *postTitleLabel;
 @property (strong, nonatomic) UILabel *postSubtitleLabel;
 @property (strong, nonatomic) NSLayoutConstraint *contentBottomConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *postTextViewMinHeightConstraint;
+@property (assign, nonatomic) BOOL keyboardVisible;
 
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
@@ -229,7 +232,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [self.reportTypeButtons addObject:chip];
         [reportTypes addArrangedSubview:chip];
     }
-    [self.reportTypeButtons.firstObject setPrimaryAppearance:YES];
+    [self.reportTypeButtons.firstObject setSoftAccentAppearance:YES];
 
     UIStackView *reportContainer = [[UIStackView alloc] initWithArrangedSubviews:@[reportTypeLabel, reportTypes]];
     reportContainer.axis = UILayoutConstraintAxisVertical;
@@ -238,6 +241,15 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.reportTypeRow = reportTypes;
     self.reportTypeContainer = reportContainer;
     [stack addArrangedSubview:reportContainer];
+
+    UILabel *explanationLabel = [[UILabel alloc] init];
+    explanationLabel.font = [CIVTypography caption];
+    explanationLabel.adjustsFontForContentSizeCategory = YES;
+    explanationLabel.textColor = [CIVPalette secondaryInk];
+    explanationLabel.text = @"补充说明";
+    explanationLabel.hidden = YES;
+    self.reportExplanationLabel = explanationLabel;
+    [stack addArrangedSubview:explanationLabel];
 
     UITextView *textView = [[UITextView alloc] init];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -254,12 +266,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     CIVCardView *writingSurface = [[CIVCardView alloc] initWithCornerRadius:12];
     writingSurface.backgroundColor = [CIVPalette surface];
     [writingSurface addSubview:textView];
+    self.postTextViewMinHeightConstraint = [textView.heightAnchor constraintGreaterThanOrEqualToConstant:176];
     [NSLayoutConstraint activateConstraints:@[
         [textView.topAnchor constraintEqualToAnchor:writingSurface.topAnchor],
         [textView.bottomAnchor constraintEqualToAnchor:writingSurface.bottomAnchor],
         [textView.leadingAnchor constraintEqualToAnchor:writingSurface.leadingAnchor],
         [textView.trailingAnchor constraintEqualToAnchor:writingSurface.trailingAnchor],
-        [textView.heightAnchor constraintGreaterThanOrEqualToConstant:176]
+        self.postTextViewMinHeightConstraint
     ]];
     [stack addArrangedSubview:writingSurface];
 
@@ -469,6 +482,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = YES;
         self.reportTypeContainer.hidden = YES;
+        self.reportExplanationLabel.hidden = YES;
         self.composerHintLabel.text = nil;
         [self updateImageSlotAppearance];
         self.postButton.enabled = NO;
@@ -550,6 +564,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         postTextView.text = content;
     }
     [self configureContextForMode];
+    self.reportExplanationLabel.hidden = self.postMode != postViewControllerModeReport;
     [self configureComposerHintForMode];
     [self updateImageSlotAppearance];
     [self updateCharacterCount];
@@ -733,7 +748,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)updateImageSlotAppearance {
     BOOL hasImage = self.postImageView.image != nil;
     BOOL displayOnly = self.postMode == postViewControllerModeDisplayOnly;
-    self.imageSlotContainer.hidden = displayOnly && !hasImage;
+    BOOL hideEmptySlotForKeyboard = self.keyboardVisible && !hasImage &&
+        (self.postMode == postViewControllerModeReply || self.postMode == postViewControllerModeReport);
+    self.imageSlotContainer.hidden = (displayOnly && !hasImage) || hideEmptySlotForKeyboard;
     self.previewWrapper.hidden = !hasImage;
     self.removeImageButton.hidden = !hasImage || displayOnly;
     self.addImageButton.hidden = hasImage || displayOnly;
@@ -779,7 +796,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     self.selectedReportType = title;
     for (CIVButton *button in self.reportTypeButtons) {
-        [button setPrimaryAppearance:button == sender];
+        [button setSoftAccentAppearance:button == sender];
     }
     [self applySelectedReportTypeToText];
 }
@@ -1111,25 +1128,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 #pragma mark - Keyboard events.
 -(void)keyboardWillShow:(NSNotification*)notification{
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
-    // Leave room for the keyboard accessory bar so the composer hint can scroll
-    // clear of it instead of being cut in half.
+    self.keyboardVisible = YES;
+    // Shrink the writing surface and drop the empty image placeholder in reply/
+    // report modes so the context card and hint both fit above the keyboard.
     NSTimeInterval duration = [[notification.userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     self.contentBottomConstraint.constant = -120;
+    self.postTextViewMinHeightConstraint.constant = 140;
+    [self updateImageSlotAppearance];
     [UIView animateWithDuration:duration animations:^{
+        self.contentScrollView.contentOffset = CGPointZero;
         [self.view layoutIfNeeded];
-    } completion:^(BOOL finished) {
-        UILabel *hint = self.composerHintLabel;
-        if (hint.text.length && !hint.hidden && self.postTextView.isFirstResponder) {
-            CGRect hintRect = [hint convertRect:hint.bounds toView:self.contentScrollView];
-            [self.contentScrollView scrollRectToVisible:CGRectInset(hintRect, 0, -8) animated:YES];
-        }
     }];
 }
 
 -(void)keyboardWillHide:(NSNotification*)notification{
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
+    self.keyboardVisible = NO;
     NSTimeInterval duration = [[notification.userInfo objectForKey:UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     self.contentBottomConstraint.constant = -24;
+    self.postTextViewMinHeightConstraint.constant = 176;
+    [self updateImageSlotAppearance];
     [UIView animateWithDuration:duration animations:^{
         [self.view layoutIfNeeded];
     }];

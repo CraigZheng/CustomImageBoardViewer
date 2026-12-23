@@ -329,7 +329,7 @@ final class CIVBadgeLabel: UILabel {
 @objcMembers
 final class CIVButton: UIButton {
     private enum Style {
-        case primary, secondary, ghost, danger
+        case primary, secondary, ghost, danger, softAccent
     }
 
     private var style: Style = .primary
@@ -392,6 +392,8 @@ final class CIVButton: UIButton {
             return (.clear, CIVPalette.accent(), nil)
         case .danger:
             return (.clear, CIVPalette.danger(), nil)
+        case .softAccent:
+            return (CIVPalette.accentSoft(), CIVPalette.accentInk(), nil)
         }
     }
 
@@ -432,6 +434,14 @@ final class CIVButton: UIButton {
 
     @objc func setPrimaryAppearance(_ primary: Bool) {
         style = primary ? .primary : .secondary
+        applyStyle()
+        if !isEnabled {
+            alpha = 0.45
+        }
+    }
+
+    @objc func setSoftAccentAppearance(_ selected: Bool) {
+        style = selected ? .softAccent : .secondary
         applyStyle()
         if !isEnabled {
             alpha = 0.45
