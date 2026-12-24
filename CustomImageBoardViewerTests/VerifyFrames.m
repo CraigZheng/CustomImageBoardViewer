@@ -2,6 +2,7 @@
 #import "czzThreadViewController.h"
 #import "czzThread.h"
 #import "czzThreadViewCellHeaderView.h"
+#import "czzSettingsCentre.h"
 
 @interface VerifyFrames : XCTestCase
 @end
@@ -65,7 +66,7 @@
     }
 }
 
-- (void)testThreadDetailHasNoFloatingFabOverContent {
+- (void)testThreadDownloadStaysInToolbarNotFloatingOverContent {
     czzThreadViewController *controller = [czzThreadViewController new];
     czzThread *t = [czzThread new];
     t.ID = 1;
@@ -77,8 +78,8 @@
     [window makeKeyAndVisible];
     [controller.view layoutIfNeeded];
 
-    XCTAssertNil(controller.onScreenImageManagerViewContainer,
-                 @"the image-queue FAB belongs to Home, not thread detail");
+    XCTAssertNotNil(controller.onScreenImageManagerViewContainer,
+                    @"the image-queue FAB container should exist on thread detail");
 
     UIButton *download = [controller valueForKey:@"downloadControl"];
     XCTAssertNotNil(download, @"download control should still be available from the toolbar");
@@ -93,7 +94,69 @@
     }
 }
 
-- (void)testThreadToolbarIncludesImageDownloadManager {
+- (void)testThreadImageManagerFloatsAboveToolbarAndRespectsToggle {
+    czzSettingsCentre *settings = [czzSettingsCentre sharedInstance];
+    BOOL originalValue = settings.shouldShowImageManagerButton;
+    settings.shouldShowImageManagerButton = YES;
+
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
+    nav.toolbarHidden = NO;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = nav;
+    [window makeKeyAndVisible];
+    [nav.view layoutIfNeeded];
+
+    czzThread *t = [czzThread new];
+    t.ID = 1;
+    t.content = [[NSAttributedString alloc] initWithString:@"x"];
+    czzThreadViewController *controller = [czzThreadViewController new];
+    controller.thread = t;
+    [nav pushViewController:controller animated:NO];
+    [controller beginAppearanceTransition:YES animated:NO];
+    [controller endAppearanceTransition];
+    nav.toolbarHidden = NO;
+    [nav.view setNeedsLayout];
+    [nav.view layoutIfNeeded];
+    [controller.view layoutIfNeeded];
+
+    BOOL hasImageManagerToolbarItem = NO;
+    for (UIBarButtonItem *item in controller.toolbarItems) {
+        if ([NSStringFromSelector(item.action) isEqualToString:@"imageManagerAction:"] ||
+            [item.customView.accessibilityLabel isEqualToString:@"图片下载管理器"]) {
+            hasImageManagerToolbarItem = YES;
+        }
+    }
+    XCTAssertFalse(hasImageManagerToolbarItem, @"the image manager should no longer be a toolbar item");
+
+    UIView *container = controller.onScreenImageManagerViewContainer;
+    XCTAssertNotNil(container, @"the image download manager FAB container should exist");
+    XCTAssertFalse(container.hidden, @"the FAB should show when the setting is on");
+    BOOL hasOnScreenController = NO;
+    for (UIViewController *child in controller.childViewControllers) {
+        if ([NSStringFromClass(child.class) containsString:@"OnScreenImageManager"]) {
+            hasOnScreenController = YES;
+        }
+    }
+    XCTAssertTrue(hasOnScreenController, @"the Home-style on-screen image manager should be embedded");
+
+    CGRect containerRect = [container convertRect:container.bounds toView:controller.view];
+    CGRect safeArea = controller.view.safeAreaLayoutGuide.layoutFrame;
+    XCTAssertLessThanOrEqual(CGRectGetMaxY(containerRect), CGRectGetMaxY(safeArea) + 0.5,
+                             @"the FAB should sit above the toolbar/safe-area bottom, not overlap it");
+    XCTAssertEqualWithAccuracy(CGRectGetWidth(containerRect), 60, 0.5);
+    XCTAssertEqualWithAccuracy(CGRectGetHeight(containerRect), 60, 0.5);
+
+    settings.shouldShowImageManagerButton = NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification object:nil];
+    XCTAssertTrue(container.hidden, @"turning the setting off should hide the FAB");
+    settings.shouldShowImageManagerButton = YES;
+    [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification object:nil];
+    XCTAssertFalse(container.hidden, @"turning the setting back on should show the FAB");
+
+    settings.shouldShowImageManagerButton = originalValue;
+}
+
+- (void)testThreadToolbarDoesNotContainImageManager {
     czzThreadViewController *controller = [czzThreadViewController new];
     czzThread *t = [czzThread new];
     t.ID = 1;
@@ -105,18 +168,15 @@
     [window makeKeyAndVisible];
     [controller.view layoutIfNeeded];
 
-    UIBarButtonItem *item = [controller valueForKey:@"imageManagerBarButtonItem"];
-    XCTAssertNotNil(item, @"the image download manager toolbar item should exist");
-    XCTAssertTrue([controller.toolbarItems containsObject:item],
-                  @"the image download manager should be in the thread toolbar");
-    XCTAssertTrue(item.image != nil || [item.customView isKindOfClass:[UIButton class]],
-                  @"the item renders the compact image-queue icon");
-    BOOL customViewHandlesTaps = [item.customView isKindOfClass:[UIButton class]] &&
-        [((UIButton *)item.customView).allTargets containsObject:controller];
-    BOOL itemHandlesTaps = item.target == controller &&
-        [NSStringFromSelector(item.action) isEqualToString:@"imageManagerAction:"];
-    XCTAssertTrue(customViewHandlesTaps || itemHandlesTaps,
-                  @"the image manager item should target the thread controller");
+    BOOL hasImageManagerToolbarItem = NO;
+    for (UIBarButtonItem *item in controller.toolbarItems) {
+        if ([NSStringFromSelector(item.action) isEqualToString:@"imageManagerAction:"] ||
+            [item.customView.accessibilityLabel isEqualToString:@"图片下载管理器"]) {
+            hasImageManagerToolbarItem = YES;
+        }
+    }
+    XCTAssertFalse(hasImageManagerToolbarItem,
+                   @"the image manager lives in the floating container, not the toolbar");
 }
 
 @end
