@@ -23,6 +23,9 @@
 		A11C00000000000000000024 /* czzMyPostsManager.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000023 /* czzMyPostsManager.m */; };
 		A11C00000000000000000027 /* czzMyPostsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000026 /* czzMyPostsViewController.m */; };
 		A11C00000000000000000029 /* czzMyPostsTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000028 /* czzMyPostsTests.m */; };
+		A11C0000000000000000002C /* czzAccountClient.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0000000000000000002B /* czzAccountClient.m */; };
+		A11C0000000000000000002F /* czzAccountLoginViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0000000000000000002E /* czzAccountLoginViewController.m */; };
+		A11C00000000000000000031 /* czzAccountClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000030 /* czzAccountClientTests.m */; };
 		440A62A01B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */; };
 		440A62A81B8EBC160046E4CE /* UIViewController+Util.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A62A71B8EBC160046E4CE /* UIViewController+Util.m */; };
 		440B2F6117F5EED800544926 /* GTMNSString+HTML.m in Sources */ = {isa = PBXBuildFile; fileRef = 440B2F6017F5EED800544926 /* GTMNSString+HTML.m */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
@@ -782,6 +785,11 @@
 		A11C00000000000000000025 /* czzMyPostsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzMyPostsViewController.h; sourceTree = "<group>"; };
 		A11C00000000000000000026 /* czzMyPostsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzMyPostsViewController.m; sourceTree = "<group>"; };
 		A11C00000000000000000028 /* czzMyPostsTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzMyPostsTests.m; sourceTree = "<group>"; };
+		A11C0000000000000000002A /* czzAccountClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzAccountClient.h; sourceTree = "<group>"; };
+		A11C0000000000000000002B /* czzAccountClient.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzAccountClient.m; sourceTree = "<group>"; };
+		A11C0000000000000000002D /* czzAccountLoginViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzAccountLoginViewController.h; sourceTree = "<group>"; };
+		A11C0000000000000000002E /* czzAccountLoginViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzAccountLoginViewController.m; sourceTree = "<group>"; };
+		A11C00000000000000000030 /* czzAccountClientTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzAccountClientTests.m; sourceTree = "<group>"; };
 		2EAF70280924172FA972C2D5 /* VerifyReviewPlan.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = VerifyReviewPlan.m; sourceTree = "<group>"; };
 		440A629E1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzThreadViewCommandStatusCellViewController.h; sourceTree = "<group>"; };
 		440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzThreadViewCommandStatusCellViewController.m; sourceTree = "<group>"; };
@@ -1836,6 +1844,7 @@
 		441E5CF617F4691300289DBD /* CustomImageBoardViewerTests */ = {
 			isa = PBXGroup;
 			children = (
+				A11C00000000000000000030 /* czzAccountClientTests.m */,
 				A11C00000000000000000028 /* czzMyPostsTests.m */,
 				A11C00000000000000000020 /* czzTimelineTests.m */,
 				A11C00000000000000000015 /* czzSubscriptionTests.m */,
@@ -1915,6 +1924,10 @@
 		441E5D2117F46FBC00289DBD /* czzXMLDownloader */ = {
 			isa = PBXGroup;
 			children = (
+				A11C0000000000000000002A /* czzAccountClient.h */,
+				A11C0000000000000000002B /* czzAccountClient.m */,
+				A11C0000000000000000002D /* czzAccountLoginViewController.h */,
+				A11C0000000000000000002E /* czzAccountLoginViewController.m */,
 				A11C00000000000000000022 /* czzMyPostsManager.h */,
 				A11C00000000000000000023 /* czzMyPostsManager.m */,
 				A11C00000000000000000025 /* czzMyPostsViewController.h */,
@@ -3965,6 +3978,8 @@
 				A11C0000000000000000001F /* czzTimelinePicker.m in Sources */,
 				A11C00000000000000000024 /* czzMyPostsManager.m in Sources */,
 				A11C00000000000000000027 /* czzMyPostsViewController.m in Sources */,
+				A11C0000000000000000002C /* czzAccountClient.m in Sources */,
+				A11C0000000000000000002F /* czzAccountLoginViewController.m in Sources */,
 				B7ABF07B1FFF295A0071D939 /* ContentPage.swift in Sources */,
 				4411B2EA1AFF472900E94A5B /* czzForumManager.m in Sources */,
 				442A901D19DB9C3C00A3516E /* HTMLNode.m in Sources */,
@@ -4109,6 +4124,7 @@
 				A11C00000000000000000016 /* czzSubscriptionTests.m in Sources */,
 				A11C00000000000000000021 /* czzTimelineTests.m in Sources */,
 				A11C00000000000000000029 /* czzMyPostsTests.m in Sources */,
+				A11C00000000000000000031 /* czzAccountClientTests.m in Sources */,
 				4490A80F1CA54C3A00F73027 /* czzMassiveThreadDownloaderTest.m in Sources */,
 				4446B5AF1C1CD4500069A5B6 /* NSObject+NSCodingCompatibleObject.m in Sources */,
 				442F1FE31B15FC8500267698 /* UINavigationController+Util.m in Sources */,

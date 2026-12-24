@@ -13,6 +13,7 @@
 #import "czzBannerNotificationUtil.h"
 #import "UIApplication+Util.h"
 #import "czzMyPostsManager.h"
+#import "czzAccountLoginViewController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
@@ -473,8 +474,22 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 }
 
 - (IBAction)addCookieAction:(id)sender {
-    QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
-    [self.navigationController pushViewController:scanner animated:YES];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"添加或管理饼干"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"扫描 / 导入饼干二维码" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
+        [weakSelf.navigationController pushViewController:scanner animated:YES];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"账号登录 / 管理账号饼干" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf.navigationController pushViewController:[czzAccountLoginViewController new] animated:YES];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                                                CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)verifyCookieAction:(id)sender {
