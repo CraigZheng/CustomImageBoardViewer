@@ -1,5 +1,8 @@
 # API fixtures & liveness check
 
+> For the newer endpoints discovered after this fixture set (subscriptions, timelines, PO filter,
+> last-post/cookie flows, backup API), see `API-DISCOVERY-2026-12-24.md`.
+
 This folder holds live responses from the public endpoints the app talks to, captured so development,
 tests and debugging can run against a stable sample instead of hitting `nmbxd1.com` (and the legacy
 notice/forum hosts) on every run.

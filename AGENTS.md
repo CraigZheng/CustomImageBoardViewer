@@ -13,6 +13,9 @@
 - Never commit real cookies/tokens. `nmbxd1.com` invalidates synthetic `userhash` cookies with
   `set-cookie: userhash=deleted`, which is not an outage.
 - Details, endpoint list and caveats: `api-fixtures/README.md`.
+- 2026-12-24 API discovery: `api-fixtures/API-DISCOVERY-2026-12-24.md` records newer endpoints
+  (`getTimelineList`, `po`, `feed/addFeed/delFeed`, `getLastPost`, `backupUrl`) and account/cookie
+  HTML flows; official `Api/search` is broken and image uploads are capped at 2048 KB.
 
 ## UI uplift build review loop
 
