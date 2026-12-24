@@ -14,7 +14,6 @@
 #import "Toast+UIView.h"
 #import "ValueFormatter.h"
 #import "czzAppDelegate.h"
-#import "czzBlacklistSender.h"
 #import "czzEmojiCollectionViewController.h"
 #import "czzForumManager.h"
 #import "czzForumsViewController.h"
@@ -878,15 +877,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
             [czzBannerNotificationUtil displayMessage:@"正在发送..."
                                              position:BannerNotificationPositionTop];
         }];
-        //if blacklist entity is not nil, then also send a copy to my server
-        if (self.blacklistEntity){
-            if ([self.blacklistEntity isReady]){
-                self.blacklistEntity.reason = postTextView.text;
-                czzBlacklistSender *blacklistSender = [czzBlacklistSender new];
-                blacklistSender.blacklistEntity = self.blacklistEntity;
-                [blacklistSender sendBlacklistUpdate];
-            }
-        }
+        // Reports are posted only as a normal thread in 值班室; the legacy
+        // blacklist reporting server path has been retired.
         
         // Google Analytic integration.
         NSString *label = @"Post Text";
