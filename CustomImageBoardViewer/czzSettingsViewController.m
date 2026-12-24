@@ -30,6 +30,7 @@
 #import "czzTimeline.h"
 #import "czzTimelinePicker.h"
 #import "czzForumsViewController.h"
+#import "czzLocalDataBackup.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kSettingsRowCellIdentifier = @"CIVSettingsRowCell";
@@ -51,6 +52,7 @@ static NSString * const kSubscriptionsCommand = @"订阅";
 static NSString * const kMyPostsCommand = @"我的发言";
 static NSString * const kMarkerManagerCommand = @"标记管理器";
 static NSString * const kClearCacheCommand = @"清空缓存";
+static NSString * const kLocalBackupCommand = @"备份与恢复";
 static NSString * const kAuthorPageCommand = @"作者主页";
 static NSString * const kDonationCommand = @"捐款给App的作者";
 static NSString * const kVersionCommand = @"版本";
@@ -300,7 +302,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [imageCommands insertObject:kAutoDownloadCommand atIndex:1];
     }
     NSMutableArray<NSString *> *toolCommands = [NSMutableArray arrayWithObjects:
-        kImageManagerCommand, kCookieManagerCommand, kSubscriptionsCommand, kMyPostsCommand, kMarkerManagerCommand, kClearCacheCommand, kAuthorPageCommand, nil];
+        kImageManagerCommand, kCookieManagerCommand, kSubscriptionsCommand, kMyPostsCommand, kMarkerManagerCommand, kLocalBackupCommand, kClearCacheCommand, kAuthorPageCommand, nil];
     NSURL *donationURL = [NSURL URLWithString:settingsCentre.donationLink ?: @""];
     if (donationURL && settingsCentre.donationLink.length > 0) {
         [toolCommands insertObject:kDonationCommand atIndex:toolCommands.count - 1];
@@ -431,6 +433,10 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         symbol = @"trash";
         dangerIcon = YES;
         subtitle = @"缩图与网络缓存";
+    } else if ([command isEqualToString:kLocalBackupCommand]) {
+        symbol = @"externaldrive";
+        detail = @"JSON";
+        showChevron = YES;
     } else if ([command isEqualToString:kAuthorPageCommand]) {
         symbol = @"person.crop.circle";
         detail = @"打开";
@@ -566,6 +572,8 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [self presentViewController:nav animated:YES completion:nil];
     } else if ([command isEqualToString:kClearCacheCommand]) {
         [self presentClearCacheSheet];
+    } else if ([command isEqualToString:kLocalBackupCommand]) {
+        [self presentLocalBackupSheet];
     } else if ([command isEqualToString:kDonationCommand]) {
         [self openDonationLink];
     } else if ([command isEqualToString:kAuthorPageCommand]) {
@@ -602,6 +610,65 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
     actionSheet.popoverPresentationController.sourceView = self.view;
     actionSheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
     [self presentViewController:actionSheet animated:YES completion:nil];
+}
+
+- (void)presentLocalBackupSheet {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"备份与恢复"
+                                                                   message:@"导出/导入订阅、我的发言、标记、草稿、收藏、历史与阅读进度（JSON，仅本机数据，不含饼干）。"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"复制备份到剪贴板" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSError *error = nil;
+        NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
+        if (!json.length) {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
+            return;
+        }
+        [[UIPasteboard generalPasteboard] setString:json];
+        [czzBannerNotificationUtil displayMessage:@"备份 JSON 已复制到剪贴板" position:BannerNotificationPositionTop];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"分享备份" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSError *error = nil;
+        NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
+        if (!json.length) {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[json] applicationActivities:nil];
+            activity.popoverPresentationController.sourceView = weakSelf.view;
+            activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(weakSelf.view.bounds), CGRectGetMidY(weakSelf.view.bounds), 1, 1);
+            [weakSelf presentViewController:activity animated:YES completion:nil];
+        });
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"从剪贴板恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        NSString *json = [[UIPasteboard generalPasteboard] string];
+        if (!json.length) {
+            [czzBannerNotificationUtil displayMessage:@"剪贴板没有备份内容" position:BannerNotificationPositionTop];
+            return;
+        }
+        UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"恢复本地数据？"
+                                                                         message:@"将用剪贴板中的备份覆盖当前订阅、我的发言、标记、草稿、收藏与历史。"
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *confirmAction) {
+            NSError *error = nil;
+            if ([czzLocalDataBackup importJSONString:json error:&error]) {
+                [czzBannerNotificationUtil displayMessage:@"本地数据已恢复" position:BannerNotificationPositionTop];
+                [weakSelf.settingsTableView reloadData];
+                [[czzHomeViewManager sharedManager] reloadData];
+            } else {
+                [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"备份格式无效" position:BannerNotificationPositionTop];
+            }
+        }]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf presentViewController:confirm animated:YES completion:nil];
+        });
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)debugAction:(id)sender {

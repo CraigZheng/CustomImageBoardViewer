@@ -67,6 +67,11 @@
                                                                                            target:self
                                                                                            action:@selector(importAction:)];
     self.navigationItem.rightBarButtonItem.accessibilityLabel = @"导入订阅 UUID";
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"配置"
+                                                                             style:UIBarButtonItemStylePlain
+                                                                            target:self
+                                                                            action:@selector(profilesAction:)];
+    self.navigationItem.leftBarButtonItem.accessibilityLabel = @"切换订阅配置";
     [self buildHeader];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(stateDidChange:)
@@ -172,9 +177,15 @@
     czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
     self.uuidLabel.text = manager.activeUUID;
     self.qrImageView.image = [czzSubscriptionViewController QRCodeImageForString:manager.activeUUID];
-    self.summaryLabel.text = [NSString stringWithFormat:@"当前订阅配置：%@ · 本地 %lu 个订阅。UUID 不需要登录，请勿公开分享。",
-                              manager.profiles.count > 0 ? (manager.profiles.firstObject.name ?: @"默认") : @"默认",
-                              (unsigned long)manager.records.count];
+    NSString *activeName = @"默认";
+    for (czzSubscriptionProfile *profile in manager.profiles) {
+        if ([profile.uuid isEqualToString:manager.activeUUID]) {
+            activeName = profile.name.length ? profile.name : @"默认";
+            break;
+        }
+    }
+    self.summaryLabel.text = [NSString stringWithFormat:@"当前订阅配置：%@（%lu 个配置）· 本地 %lu 个订阅。UUID 不需要登录，请勿公开分享。",
+                              activeName, (unsigned long)manager.profiles.count, (unsigned long)manager.records.count];
     self.threads = [manager cachedSubscribedThreads];
     [self.tableView reloadData];
 }
@@ -245,6 +256,44 @@
         }
     }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (IBAction)profilesAction:(id)sender {
+    czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"订阅配置"
+                                                                   message:@"每个配置对应一个独立的订阅 UUID。"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (czzSubscriptionProfile *profile in manager.profiles) {
+        NSString *title = profile.name.length ? profile.name : @"未命名配置";
+        if ([profile.uuid isEqualToString:manager.activeUUID]) {
+            title = [NSString stringWithFormat:@"✓ %@", title];
+        }
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if ([manager selectProfileWithUUID:profile.uuid]) {
+                [weakSelf reloadFromCache];
+                [weakSelf refreshAction:nil];
+            }
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"新建订阅配置" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+        [manager addProfileWithUUIDString:uuid name:nil];
+        [czzBannerNotificationUtil displayMessage:@"已新建订阅配置" position:BannerNotificationPositionTop];
+        [weakSelf reloadFromCache];
+        [weakSelf refreshAction:nil];
+    }]];
+    if (manager.profiles.count > 1) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"删除当前配置" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [manager removeProfileWithUUID:manager.activeUUID];
+            [weakSelf reloadFromCache];
+            [weakSelf refreshAction:nil];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 #pragma mark - Table
