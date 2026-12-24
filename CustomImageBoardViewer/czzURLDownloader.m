@@ -33,6 +33,15 @@
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:urlDownloader.targetURL completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
         downloadedData = data;
         taskError = error;
+        if (taskError == nil && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSInteger statusCode = [(NSHTTPURLResponse *)response statusCode];
+            if (statusCode < 200 || statusCode >= 300) {
+                taskError = [NSError errorWithDomain:@"czzURLDownloader"
+                                                code:statusCode
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                           [NSString stringWithFormat:@"HTTP %ld", (long)statusCode]}];
+            }
+        }
         dispatch_semaphore_signal(sema);
     }];
     [task resume];
@@ -62,11 +71,19 @@
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
             [strongSelf removeProgressObserver];
+            BOOL requestSucceeded = error == nil;
+            if (requestSucceeded && [response isKindOfClass:[NSHTTPURLResponse class]]) {
+                NSInteger statusCode = [(NSHTTPURLResponse *)response statusCode];
+                if (statusCode < 200 || statusCode >= 300) {
+                    requestSucceeded = NO;
+                    DDLogDebug(@"HTTP %ld for %@", (long)statusCode, response.URL);
+                }
+            }
             // NSURLSession callbacks run off the main queue; UI delegates expect main-thread delivery.
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 [strongSelf notifyDelegateAboutStateChanged];
                 if ([strongSelf.delegate respondsToSelector:@selector(downloadOf:successed:result:)]){
-                    [strongSelf.delegate downloadOf:response.URL successed:error == nil result:data];
+                    [strongSelf.delegate downloadOf:response.URL successed:requestSucceeded result:data];
                 }
             }];
         }];

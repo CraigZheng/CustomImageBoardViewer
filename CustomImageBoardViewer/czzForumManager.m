@@ -11,6 +11,7 @@
 #import "czzForum.h"
 #import "czzForumGroup.h"
 #import "czzSettingsCentre.h"
+#import "czzAPIClient.h"
 
 static NSString * kCustomForumsRawStringsKey = @"kCustomForumsRawStringsKey";
 static NSString * kDefaultForumJsonFileName = @"default_forums.json";
@@ -24,6 +25,8 @@ static NSString * kDefaultForumJsonFileName = @"default_forums.json";
 @property (strong, nonatomic) NSData *forumsJSONData;
 @property (strong, nonatomic) NSData *aDaoForumJSONData;
 @property (strong, nonatomic) NSURL *getForumURL;
+@property (nonatomic, assign) BOOL backupHostsRefreshAttempted;
+@property (nonatomic, strong) NSURLSessionDataTask *forumListTask;
 @end
 
 @implementation czzForumManager
@@ -54,23 +57,38 @@ static NSString * kDefaultForumJsonFileName = @"default_forums.json";
 - (void)updateForums:(void (^)(BOOL, NSError *))completionHandler {
     if (self.forumDownloader.isDownloading)
         [self.forumDownloader stop];
+    [self.forumListTask cancel];
+    self.completionHandler = completionHandler;
+    if (!self.backupHostsRefreshAttempted) {
+        self.backupHostsRefreshAttempted = YES;
+        [[czzAPIClient sharedClient] refreshBackupHostsWithCompletion:nil];
+    }
 
     NSString *forumString = [[settingCentre forum_list_url] stringByAppendingString:[NSString stringWithFormat:@"?version=%@", [UIApplication bundleVersion]]];
     DDLogDebug(@"Forum config URL: %@", forumString);
     self.forumDownloader = [[czzURLDownloader alloc] initWithTargetURL:[NSURL URLWithString:forumString] delegate:self startNow:YES];
     __weak typeof(self) weakSelf = self;
-    [[NSURLSession.sharedSession dataTaskWithRequest:[[NSURLRequest alloc] initWithURL:self.getForumURL] completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-        if (data) {
-            weakSelf.aDaoForumJSONData = data;
+    self.forumListTask = [[czzAPIClient sharedClient] GETJSONPath:@"/Api/getForumList"
+                                                            query:nil
+                                                allowBackupRetry:YES
+                                                       completion:^(id jsonObject, NSError *error) {
+        if ([jsonObject isKindOfClass:[NSArray class]] && [(NSArray *)jsonObject count]) {
+            weakSelf.aDaoForumJSONData = [NSJSONSerialization dataWithJSONObject:jsonObject options:0 error:nil];
             [weakSelf resetForums];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (weakSelf.completionHandler) {
-                    weakSelf.completionHandler(YES, nil);
-                }
-            });
+            if (weakSelf.completionHandler) {
+                weakSelf.completionHandler(YES, nil);
+            }
+        } else {
+            if (!error) {
+                error = [NSError errorWithDomain:czzAPIErrorDomain
+                                             code:czzAPIErrorCodeInvalidJSON
+                                         userInfo:@{NSLocalizedDescriptionKey: @"论坛列表格式错误"}];
+            }
+            if (weakSelf.completionHandler) {
+                weakSelf.completionHandler(NO, error);
+            }
         }
-    }] resume];
-    self.completionHandler = completionHandler;
+    }];
 }
 
 - (void)addCustomForumWithName:(NSString *)forumName forumID:(NSInteger)forumID {
@@ -201,7 +219,11 @@ static NSString * kDefaultForumJsonFileName = @"default_forums.json";
 -(void)downloadOf:(NSURL *)xmlURL successed:(BOOL)successed result:(NSData *)xmlData {
   @try {
     if (successed) {
-      NSArray *jsonArray = [NSJSONSerialization JSONObjectWithData:xmlData options:NSJSONReadingMutableContainers error:nil];
+      NSError *error = nil;
+      NSArray *jsonArray = [czzAPIClient JSONObjectFromData:xmlData HTTPStatus:200 isNull:NULL error:&error];
+      if (error || ![jsonArray isKindOfClass:[NSArray class]]) {
+        jsonArray = nil;
+      }
       if (jsonArray.count) {
         self.forumsJSONData = xmlData;
         [self resetForums];

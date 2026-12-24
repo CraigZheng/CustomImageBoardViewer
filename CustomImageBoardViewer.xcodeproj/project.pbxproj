@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A11C00000000000000000003 /* czzAPIClient.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000002 /* czzAPIClient.m */; };
+		A11C00000000000000000005 /* czzAPIClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000004 /* czzAPIClientTests.m */; };
+		A11C00000000000000000007 /* api-fixtures in Resources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000006 /* api-fixtures */; };
 		440A62A01B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */; };
 		440A62A81B8EBC160046E4CE /* UIViewController+Util.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A62A71B8EBC160046E4CE /* UIViewController+Util.m */; };
 		440B2F6117F5EED800544926 /* GTMNSString+HTML.m in Sources */ = {isa = PBXBuildFile; fileRef = 440B2F6017F5EED800544926 /* GTMNSString+HTML.m */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
@@ -741,6 +744,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A11C00000000000000000001 /* czzAPIClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzAPIClient.h; sourceTree = "<group>"; };
+		A11C00000000000000000002 /* czzAPIClient.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzAPIClient.m; sourceTree = "<group>"; };
+		A11C00000000000000000004 /* czzAPIClientTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzAPIClientTests.m; sourceTree = "<group>"; };
+		A11C00000000000000000006 /* api-fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = api-fixtures; sourceTree = SOURCE_ROOT; };
 		2EAF70280924172FA972C2D5 /* VerifyReviewPlan.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = VerifyReviewPlan.m; sourceTree = "<group>"; };
 		440A629E1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzThreadViewCommandStatusCellViewController.h; sourceTree = "<group>"; };
 		440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzThreadViewCommandStatusCellViewController.m; sourceTree = "<group>"; };
@@ -1795,6 +1802,8 @@
 		441E5CF617F4691300289DBD /* CustomImageBoardViewerTests */ = {
 			isa = PBXGroup;
 			children = (
+				A11C00000000000000000004 /* czzAPIClientTests.m */,
+				A11C00000000000000000006 /* api-fixtures */,
 				4425A285199700F000671B88 /* test_image.png */,
 				441E5CFC17F4691300289DBD /* CustomImageBoardViewerTests.m */,
 				C1AD0000F1C0DE00000000D1 /* VerifyFavouriteHistoryDeletion.m */,
@@ -1867,6 +1876,8 @@
 		441E5D2117F46FBC00289DBD /* czzXMLDownloader */ = {
 			isa = PBXGroup;
 			children = (
+				A11C00000000000000000001 /* czzAPIClient.h */,
+				A11C00000000000000000002 /* czzAPIClient.m */,
 				441E5D1E17F46FB600289DBD /* czzURLDownloader.h */,
 				441E5D1F17F46FB600289DBD /* czzURLDownloader.m */,
 			);
@@ -3851,6 +3862,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11C00000000000000000007 /* api-fixtures in Resources */,
 				44C73BE11A496D6E0051D4C2 /* ipad horizontal launch screen.png in Resources */,
 				44C73BDB1A496CBD0051D4C2 /* ipad 768 launch screen.png in Resources */,
 				441E5CFB17F4691300289DBD /* InfoPlist.strings in Resources */,
@@ -3889,6 +3901,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11C00000000000000000003 /* czzAPIClient.m in Sources */,
 				B7ABF07B1FFF295A0071D939 /* ContentPage.swift in Sources */,
 				4411B2EA1AFF472900E94A5B /* czzForumManager.m in Sources */,
 				442A901D19DB9C3C00A3516E /* HTMLNode.m in Sources */,
@@ -4027,6 +4040,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11C00000000000000000005 /* czzAPIClientTests.m in Sources */,
 				4490A80F1CA54C3A00F73027 /* czzMassiveThreadDownloaderTest.m in Sources */,
 				4446B5AF1C1CD4500069A5B6 /* NSObject+NSCodingCompatibleObject.m in Sources */,
 				442F1FE31B15FC8500267698 /* UINavigationController+Util.m in Sources */,

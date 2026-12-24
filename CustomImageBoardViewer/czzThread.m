@@ -16,6 +16,7 @@
 #import "czzSettingsCentre.h"
 #import "czzURLDownloader.h"
 #import "NSDictionary+Util.h"
+#import "czzAPIClient.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 @interface czzThread()
@@ -34,13 +35,27 @@
 -(instancetype)initWithThreadID:(NSInteger)threadID {
     NSString *threadURLString = [[settingCentre quote_thread_host] stringByReplacingOccurrencesOfString:kThreadID withString:[NSString stringWithFormat:@"%ld", (long)threadID]];
     __block czzThread *thread;
-    [czzURLDownloader sendSynchronousRequestWithURL:[NSURL URLWithString:threadURLString] completionHandler:^(BOOL success, NSData *downloadedData, NSError *error) {
-        if (success) {
-            NSDictionary *rawJson = [NSJSONSerialization JSONObjectWithData:downloadedData options:NSJSONReadingMutableContainers error:&error];
-            if (!error)
+    NSURL *primaryURL = [NSURL URLWithString:threadURLString];
+    NSArray<NSURL *> *candidates = primaryURL ? @[primaryURL] : @[];
+    NSURL *backupURL = [czzAPIClient backupURLForPrimaryURL:primaryURL];
+    if (backupURL) {
+        candidates = [candidates arrayByAddingObject:backupURL];
+    }
+    for (NSURL *candidate in candidates) {
+        [czzURLDownloader sendSynchronousRequestWithURL:candidate completionHandler:^(BOOL success, NSData *downloadedData, NSError *error) {
+            if (!success || thread) {
+                return;
+            }
+            NSError *validationError = nil;
+            id rawJson = [czzAPIClient JSONObjectFromData:downloadedData HTTPStatus:200 isNull:NULL error:&validationError];
+            if (!validationError && [rawJson isKindOfClass:[NSDictionary class]]) {
                 thread = [[czzThread alloc] initWithJSONDictionary:rawJson];
+            }
+        }];
+        if (thread) {
+            break;
         }
-    }];
+    }
     
     return thread;
 }
@@ -48,14 +63,27 @@
 -(instancetype)initWithParentID:(NSInteger)parentID {
     NSString *threadURLString = [[[settingCentre thread_content_host] stringByReplacingOccurrencesOfString:kParentID withString:[NSString stringWithFormat:@"%ld", (long)parentID]] stringByReplacingOccurrencesOfString:kPageNumber withString:@"1"];
     __block czzThread *thread;
-    [czzURLDownloader sendSynchronousRequestWithURL:[NSURL URLWithString:threadURLString] completionHandler:^(BOOL success, NSData *downloadedData, NSError *error) {
-        if (success) {
-            NSDictionary *rawJson = [NSJSONSerialization JSONObjectWithData:downloadedData options:NSJSONReadingMutableContainers error:&error];
-            if (!error) {
+    NSURL *primaryURL = [NSURL URLWithString:threadURLString];
+    NSArray<NSURL *> *candidates = primaryURL ? @[primaryURL] : @[];
+    NSURL *backupURL = [czzAPIClient backupURLForPrimaryURL:primaryURL];
+    if (backupURL) {
+        candidates = [candidates arrayByAddingObject:backupURL];
+    }
+    for (NSURL *candidate in candidates) {
+        [czzURLDownloader sendSynchronousRequestWithURL:candidate completionHandler:^(BOOL success, NSData *downloadedData, NSError *error) {
+            if (!success || thread) {
+                return;
+            }
+            NSError *validationError = nil;
+            id rawJson = [czzAPIClient JSONObjectFromData:downloadedData HTTPStatus:200 isNull:NULL error:&validationError];
+            if (!validationError && [rawJson isKindOfClass:[NSDictionary class]]) {
                 thread = [[czzThread alloc] initWithJSONDictionary:rawJson];
             }
+        }];
+        if (thread) {
+            break;
         }
-    }];
+    }
     
     return thread;
 }

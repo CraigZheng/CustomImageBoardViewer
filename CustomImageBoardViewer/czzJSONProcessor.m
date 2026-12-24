@@ -11,6 +11,7 @@
 #import "czzSettingsCentre.h"
 #import "czzAppDelegate.h"
 #import "NSDictionary+Util.h"
+#import "czzAPIClient.h"
 
 @interface czzJSONProcessor()
 @property NSMutableArray *processedThreads;
@@ -38,10 +39,11 @@
 
 -(void)processThreadListFromData:(NSData *)jsonData forForum:(czzForum*)forum{
     processedThreads = [NSMutableArray new];
-    NSError *error;
-    id parsedObjects;
-    if (jsonData)
-        parsedObjects = [NSJSONSerialization JSONObjectWithData:jsonData options:NSJSONReadingMutableContainers error:&error];
+    NSError *error = nil;
+    id parsedObjects = nil;
+    if (jsonData) {
+        parsedObjects = [czzAPIClient JSONObjectFromData:jsonData HTTPStatus:200 isNull:NULL error:&error];
+    }
 
     // Bail out with a single, shared failure path if the data cannot be used at all.
     NSString *failureReason = [self failureReasonForThreadListData:jsonData parsedObjects:parsedObjects error:error];
@@ -105,19 +107,28 @@
 
 -(void)processSubThreadFromData:(NSData *)jsonData forForum:(czzForum *)forum{
     processedThreads = [NSMutableArray new];
-    NSError *error;
-    NSDictionary *parsedObjects;
-    if (jsonData)
-        parsedObjects = [NSJSONSerialization JSONObjectWithData:jsonData options:NSJSONReadingMutableContainers error:&error];
-    else
+    NSError *error = nil;
+    NSDictionary *parsedObjects = nil;
+    if (jsonData) {
+        id parsed = [czzAPIClient JSONObjectFromData:jsonData HTTPStatus:200 isNull:NULL error:&error];
+        if ([parsed isKindOfClass:[NSDictionary class]]) {
+            parsedObjects = parsed;
+        } else if (!error) {
+            error = [NSError errorWithDomain:czzAPIErrorDomain
+                                         code:czzAPIErrorCodeInvalidJSON
+                                     userInfo:@{NSLocalizedDescriptionKey: @"Expected a thread object"}];
+        }
+    } else {
         error = [NSError errorWithDomain:@"Empty Data!" code:999 userInfo:nil];
-    if (error) {
+    }
+    if (error || !parsedObjects) {
         DDLogDebug(@"%@", error);
         if ([delegate respondsToSelector:@selector(subThreadProcessedForThread:::)]) {
             [delegate subThreadProcessedForThread:nil :nil :NO];
         } else {
             [delegate subThreadProcessedForThread:self :nil :nil :NO];
         }
+        return;
     }
     @try {
         //        if (forum.parserType == FORUM_PARSER_AISLE) {

@@ -11,10 +11,12 @@
 #import "czzThread.h"
 #import "czzForum.h"
 #import "czzSettingsCentre.h"
+#import "czzAPIClient.h"
 
 @interface czzThreadDownloader()
 @property (nonatomic, strong) czzURLDownloader *urlDownloader;
 @property (nonatomic, strong) czzJSONProcessor *jsonProcessor;
+@property (nonatomic, assign) BOOL backupRetryAttempted;
 
 @end
 
@@ -45,6 +47,7 @@
     // Start only after the downloader has been assigned. Starting from within the initialiser
     // would notify our delegate before self.urlDownloader is set, so isDownloading (which reads
     // through to that property) would report NO and the loading indicator would never start.
+    self.backupRetryAttempted = NO;
     czzURLDownloader *downloader = [[czzURLDownloader alloc] initWithTargetURL:targetURL
                                                                      delegate:self
                                                                      startNow:NO];
@@ -138,6 +141,19 @@
 #pragma mark - czzURLDownloaderDelegate
 
 - (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
+    if (!successed && !self.backupRetryAttempted) {
+        NSURL *backupURL = [czzAPIClient backupURLForPrimaryURL:url];
+        if (backupURL && ![backupURL.absoluteString isEqualToString:url.absoluteString]) {
+            self.backupRetryAttempted = YES;
+            DDLogDebug(@"Primary API failed, retrying backup: %@", backupURL.absoluteString);
+            czzURLDownloader *downloader = [[czzURLDownloader alloc] initWithTargetURL:backupURL
+                                                                             delegate:self
+                                                                             startNow:NO];
+            self.urlDownloader = downloader;
+            [downloader start];
+            return;
+        }
+    }
     if (successed) {
         if (self.parentThread) {
             [self.jsonProcessor processSubThreadFromData:downloadedData
