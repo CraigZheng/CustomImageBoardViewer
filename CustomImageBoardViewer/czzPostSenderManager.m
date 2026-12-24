@@ -14,6 +14,7 @@
 #import "czzThreadDownloader.h"
 #import "czzWeakReferenceDelegate.h"
 #import "czzSettingsCentre.h"
+#import "czzMyPostsManager.h"
 
 @interface czzPostSenderManager() <czzPostSenderDelegate>
 @property (nonatomic, strong) NSMutableOrderedSet *postSenders;
@@ -124,6 +125,9 @@
         } else {
             // Remove the last failed post sender.
             self.lastFailedPostSender = nil;
+            // Confirm the post through getLastPost and record it in the local
+            // "my posts" list using the same cookie that uploaded it.
+            [czzMyPostsManager confirmPostSender:postSender completion:nil];
             // Record the thread the user replied to.
             if (postSender.parentThread) {
                 [historyManager addToRespondedList:postSender.parentThread];

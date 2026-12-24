@@ -24,6 +24,8 @@
 #import "czzAddForumTableViewController.h"
 #import "czzSubscriptionManager.h"
 #import "czzSubscriptionViewController.h"
+#import "czzMyPostsManager.h"
+#import "czzMyPostsViewController.h"
 #import "czzTimelineManager.h"
 #import "czzTimeline.h"
 #import "czzTimelinePicker.h"
@@ -46,6 +48,7 @@ static NSString * const kTimelineCommand = @"时间线";
 static NSString * const kImageManagerCommand = @"图片管理器";
 static NSString * const kCookieManagerCommand = @"饼干管理器";
 static NSString * const kSubscriptionsCommand = @"订阅";
+static NSString * const kMyPostsCommand = @"我的发言";
 static NSString * const kMarkerManagerCommand = @"标记管理器";
 static NSString * const kClearCacheCommand = @"清空缓存";
 static NSString * const kAuthorPageCommand = @"作者主页";
@@ -297,7 +300,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [imageCommands insertObject:kAutoDownloadCommand atIndex:1];
     }
     NSMutableArray<NSString *> *toolCommands = [NSMutableArray arrayWithObjects:
-        kImageManagerCommand, kCookieManagerCommand, kSubscriptionsCommand, kMarkerManagerCommand, kClearCacheCommand, kAuthorPageCommand, nil];
+        kImageManagerCommand, kCookieManagerCommand, kSubscriptionsCommand, kMyPostsCommand, kMarkerManagerCommand, kClearCacheCommand, kAuthorPageCommand, nil];
     NSURL *donationURL = [NSURL URLWithString:settingsCentre.donationLink ?: @""];
     if (donationURL && settingsCentre.donationLink.length > 0) {
         [toolCommands insertObject:kDonationCommand atIndex:toolCommands.count - 1];
@@ -410,6 +413,12 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         accentIcon = YES;
         NSInteger count = [czzSubscriptionManager sharedManager].records.count;
         detail = [NSString stringWithFormat:@"%ld 个", (long)count];
+        showChevron = YES;
+    } else if ([command isEqualToString:kMyPostsCommand]) {
+        symbol = @"text.bubble";
+        accentIcon = YES;
+        NSInteger count = [czzMyPostsManager sharedManager].posts.count;
+        detail = [NSString stringWithFormat:@"%ld 条", (long)count];
         showChevron = YES;
     } else if ([command isEqualToString:kMarkerManagerCommand]) {
         symbol = @"flag.fill";
@@ -543,6 +552,8 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [self.navigationController pushViewController:[czzCookieManagerViewController new] animated:YES];
     } else if ([command isEqualToString:kSubscriptionsCommand]) {
         [self.navigationController pushViewController:[czzSubscriptionViewController new] animated:YES];
+    } else if ([command isEqualToString:kMyPostsCommand]) {
+        [self.navigationController pushViewController:[czzMyPostsViewController new] animated:YES];
     } else if ([command isEqualToString:kTimelineCommand]) {
         [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
             [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification

@@ -12,6 +12,7 @@
 #import "czzAppDelegate.h"
 #import "czzBannerNotificationUtil.h"
 #import "UIApplication+Util.h"
+#import "czzMyPostsManager.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
@@ -283,6 +284,9 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     CIVButton *scanButton = [CIVButton primaryButtonWithTitle:@"扫描 / 导入饼干" systemImageName:@"qrcode.viewfinder"];
     [scanButton addTarget:self action:@selector(addCookieAction:) forControlEvents:UIControlEventTouchUpInside];
     [footer addSubview:scanButton];
+    CIVButton *verifyButton = [CIVButton secondaryButtonWithTitle:@"验证当前饼干" systemImageName:@"checkmark.shield"];
+    [verifyButton addTarget:self action:@selector(verifyCookieAction:) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:verifyButton];
     UILabel *footnote = [[UILabel alloc] init];
     footnote.translatesAutoresizingMaskIntoConstraints = NO;
     footnote.font = [CIVTypography caption];
@@ -295,7 +299,10 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
         [scanButton.topAnchor constraintEqualToAnchor:archiveRow.bottomAnchor constant:8],
         [scanButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
         [scanButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
-        [footnote.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
+        [verifyButton.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
+        [verifyButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [verifyButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [footnote.topAnchor constraintEqualToAnchor:verifyButton.bottomAnchor constant:8],
         [footnote.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
         [footnote.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
         [footnote.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-4]
@@ -468,6 +475,18 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 - (IBAction)addCookieAction:(id)sender {
     QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
     [self.navigationController pushViewController:scanner animated:YES];
+}
+
+- (void)verifyCookieAction:(id)sender {
+    if (![cookieManager currentInUseCookie]) {
+        [czzBannerNotificationUtil displayMessage:@"还没有可验证的饼干" position:BannerNotificationPositionTop];
+        return;
+    }
+    [czzBannerNotificationUtil displayMessage:@"正在验证饼干…" position:BannerNotificationPositionTop];
+    [czzMyPostsManager validateCurrentCookieWithCompletion:^(BOOL valid, BOOL hasPost, NSDictionary *lastPost, NSString *message) {
+        [czzBannerNotificationUtil displayMessage:message ?: (valid ? @"饼干有效" : @"饼干无效")
+                                         position:BannerNotificationPositionTop];
+    }];
 }
 
 - (void)refreshData {
