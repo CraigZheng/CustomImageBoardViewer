@@ -22,6 +22,8 @@
 #import "czzMarkerManager.h"
 #import "czzURLHandler.h"
 #import "czzAddForumTableViewController.h"
+#import "czzSubscriptionManager.h"
+#import "czzSubscriptionViewController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kSettingsRowCellIdentifier = @"CIVSettingsRowCell";
@@ -38,6 +40,7 @@ static NSString * const kDraftCommand = @"显示草稿";
 static NSString * const kRecordPageCommand = @"记录页码";
 static NSString * const kImageManagerCommand = @"图片管理器";
 static NSString * const kCookieManagerCommand = @"饼干管理器";
+static NSString * const kSubscriptionsCommand = @"订阅";
 static NSString * const kMarkerManagerCommand = @"标记管理器";
 static NSString * const kClearCacheCommand = @"清空缓存";
 static NSString * const kAuthorPageCommand = @"作者主页";
@@ -289,7 +292,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [imageCommands insertObject:kAutoDownloadCommand atIndex:1];
     }
     NSMutableArray<NSString *> *toolCommands = [NSMutableArray arrayWithObjects:
-        kImageManagerCommand, kCookieManagerCommand, kMarkerManagerCommand, kClearCacheCommand, kAuthorPageCommand, nil];
+        kImageManagerCommand, kCookieManagerCommand, kSubscriptionsCommand, kMarkerManagerCommand, kClearCacheCommand, kAuthorPageCommand, nil];
     NSURL *donationURL = [NSURL URLWithString:settingsCentre.donationLink ?: @""];
     if (donationURL && settingsCentre.donationLink.length > 0) {
         [toolCommands insertObject:kDonationCommand atIndex:toolCommands.count - 1];
@@ -391,6 +394,12 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         symbol = @"key.fill";
         accentIcon = YES;
         NSInteger count = [CookieManager currentACCookies].count;
+        detail = [NSString stringWithFormat:@"%ld 个", (long)count];
+        showChevron = YES;
+    } else if ([command isEqualToString:kSubscriptionsCommand]) {
+        symbol = @"bell.fill";
+        accentIcon = YES;
+        NSInteger count = [czzSubscriptionManager sharedManager].records.count;
         detail = [NSString stringWithFormat:@"%ld 个", (long)count];
         showChevron = YES;
     } else if ([command isEqualToString:kMarkerManagerCommand]) {
@@ -523,6 +532,8 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [self.navigationController pushViewController:[czzImageManagerViewController new] animated:YES];
     } else if ([command isEqualToString:kCookieManagerCommand]) {
         [self.navigationController pushViewController:[czzCookieManagerViewController new] animated:YES];
+    } else if ([command isEqualToString:kSubscriptionsCommand]) {
+        [self.navigationController pushViewController:[czzSubscriptionViewController new] animated:YES];
     } else if ([command isEqualToString:kMarkerManagerCommand]) {
         AddMarkerViewController *markerViewController = [[AddMarkerViewController alloc] initWithStyle:UITableViewStylePlain];
         CustomAppearanceNavigationController *nav = [[CustomAppearanceNavigationController alloc] initWithRootViewController:markerViewController];

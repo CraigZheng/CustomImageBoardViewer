@@ -30,6 +30,7 @@
 #import "czzReplyUtil.h"
 #import "czzAutoEndingRefreshControl.h"
 #import "czzThreadViewManager.h"
+#import "czzSubscriptionManager.h"
 #import "UIBarButtonItem+CIVLayout.h"
 
 #import "UIImage+animatedGIF.h"
@@ -57,6 +58,8 @@
 @property (strong, nonatomic) UIBarButtonItem *downloadBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *replyBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *shareBarButtonItem;
+@property (strong, nonatomic) CIVToolbarButton *subscribeControl;
+@property (strong, nonatomic) UIBarButtonItem *subscribeBarButtonItem;
 @property (assign, nonatomic) BOOL downloadBarButtonItemShown;
 @property (strong, nonatomic) CIVPageButton *pageNumberButton;
 @property (strong, nonatomic) UIStackView *navTitleStack;
@@ -129,6 +132,12 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
   upload.accessibilityLabel = @"分享";
   self.shareBarButtonItem = upload;
+
+  CIVToolbarButton *subscribeControl = [[CIVToolbarButton alloc] initWithTitle:@"订阅" systemImageName:@"bell" target:self action:@selector(subscribeAction:)];
+  UIBarButtonItem *subscribe = [[UIBarButtonItem alloc] initWithCustomView:subscribeControl];
+  subscribe.accessibilityLabel = @"订阅";
+  self.subscribeControl = subscribeControl;
+  self.subscribeBarButtonItem = subscribe;
 
   // The advance button doubles as the page counter, so there is one control for
   // both: it shows the current page and jumps when tapped.
@@ -258,6 +267,8 @@ static CGFloat const kThreadContainerTrailingInset = 8;
                                               self.replyBarButtonItem,
                                               flex(),
                                               self.starButton,
+                                              flex(),
+                                              self.subscribeBarButtonItem,
                                               flex(),
                                               self.shareBarButtonItem,
                                               flex(),
@@ -403,7 +414,45 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   }
   [self.threadViewManager setOnlyShowUserID:userID];
   [self updateNavigationTitle];
+  [self updateSubscribeButton];
   [self.threadTableViewManager reloadData];
+}
+
+- (void)updateSubscribeButton {
+  czzThread *parentThread = self.threadViewManager.parentThread ?: self.thread;
+  BOOL subscribed = parentThread.ID > 0 && [[czzSubscriptionManager sharedManager] isSubscribedToThreadID:parentThread.ID];
+  [self.subscribeControl setTitleText:subscribed ? @"已订阅" : @"订阅"];
+  [self.subscribeControl setIcon:[CIVIcon imageWithSystemName:subscribed ? @"bell.fill" : @"bell" pointSize:18 weight:UIImageSymbolWeightMedium]];
+  self.subscribeBarButtonItem.accessibilityLabel = subscribed ? @"取消订阅" : @"订阅";
+  self.subscribeControl.accessibilityLabel = self.subscribeBarButtonItem.accessibilityLabel;
+}
+
+- (void)subscribeAction:(id)sender {
+  czzThread *parentThread = self.threadViewManager.parentThread ?: self.thread;
+  if (parentThread.ID <= 0) {
+    return;
+  }
+  czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+  __weak typeof(self) weakSelf = self;
+  if ([manager isSubscribedToThreadID:parentThread.ID]) {
+    [manager unsubscribeThreadID:parentThread.ID completion:^(BOOL success, NSString *message) {
+      if (success) {
+        [czzBannerNotificationUtil displayMessage:@"已取消订阅" position:BannerNotificationPositionTop];
+      } else {
+        [czzBannerNotificationUtil displayMessage:message ?: @"取消订阅失败" position:BannerNotificationPositionTop];
+      }
+      [weakSelf updateSubscribeButton];
+    }];
+  } else {
+    [manager subscribeToThread:parentThread completion:^(BOOL success, NSString *message) {
+      if (success) {
+        [czzBannerNotificationUtil displayMessage:@"已订阅本串" position:BannerNotificationPositionTop];
+      } else {
+        [czzBannerNotificationUtil displayMessage:message ?: @"订阅失败" position:BannerNotificationPositionTop];
+      }
+      [weakSelf updateSubscribeButton];
+    }];
+  }
 }
 
 - (void)updateNavigationTitle {
@@ -555,6 +604,11 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 
 -(void)homeViewManager:(czzHomeViewManager *)threadViewManager threadContentProcessed:(BOOL)wasSuccessul newThreads:(NSArray *)newThreads allThreads:(NSArray *)allThreads {
     if (wasSuccessul) {
+        czzThread *parentThread = self.threadViewManager.parentThread;
+        if (parentThread) {
+            [[czzSubscriptionManager sharedManager] markThreadSeen:parentThread
+                                                         replyCount:parentThread.responseCount];
+        }
         if (newThreads.count) {
             self.threadViewManager = (czzThreadViewManager*)threadViewManager;
         }

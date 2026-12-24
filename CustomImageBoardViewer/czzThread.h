@@ -34,6 +34,8 @@
 // The "Tips" pseudo-reply injected on page one is not a real reply and must
 // not be counted or paged as one.
 @property (assign, nonatomic) BOOL isTips;
+// Client-side unread hint used by the subscription list (not part of the API).
+@property (assign, nonatomic) NSInteger unreadCount;
 @property (strong, nonatomic) NSDate *postDateTime;
 @property (strong, nonatomic) NSDate *updateDateTime;
 @property (assign, nonatomic) NSInteger parentID;

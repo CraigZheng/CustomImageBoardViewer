@@ -1,0 +1,320 @@
+//
+//  czzSubscriptionViewController.m
+//  CustomImageBoardViewer
+//
+
+#import "czzSubscriptionViewController.h"
+#import "czzSubscriptionManager.h"
+#import "czzThread.h"
+#import "czzBannerNotificationUtil.h"
+#import "czzURLHandler.h"
+#import "czzSettingsCentre.h"
+#import "czzReplyUtil.h"
+#import "czzThreadViewController.h"
+#import "czzNavigationManager.h"
+#import "CustomImageBoardViewer-Swift.h"
+#import <CoreImage/CoreImage.h>
+
+@interface czzSubscriptionViewController ()
+@property (nonatomic, strong) NSArray<czzThread *> *threads;
+@property (nonatomic, strong) UIView *headerView;
+@property (nonatomic, strong) UIImageView *qrImageView;
+@property (nonatomic, strong) UILabel *uuidLabel;
+@property (nonatomic, strong) UILabel *summaryLabel;
+@property (nonatomic, assign) BOOL loading;
+@end
+
+@implementation czzSubscriptionViewController
+
++ (UIImage *)QRCodeImageForString:(NSString *)string {
+    if (!string.length) {
+        return nil;
+    }
+    CIFilter *filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
+    [filter setValue:[string dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+    [filter setValue:@"M" forKey:@"inputCorrectionLevel"];
+    CIImage *output = filter.outputImage;
+    if (!output) {
+        return nil;
+    }
+    CIImage *scaled = [output imageByApplyingTransform:CGAffineTransformMakeScale(10, 10)];
+    CIContext *context = [CIContext contextWithOptions:nil];
+    CGImageRef cgImage = [context createCGImage:scaled fromRect:scaled.extent];
+    if (!cgImage) {
+        return nil;
+    }
+    UIImage *image = [UIImage imageWithCGImage:cgImage];
+    CGImageRelease(cgImage);
+    return image;
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"订阅";
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.tableView.backgroundColor = [CIVPalette canvas];
+    self.tableView.separatorColor = [CIVPalette line];
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 64;
+    [self.tableView registerClass:[UITableViewCell class] forCellReuseIdentifier:@"subscription_cell"];
+    self.refreshControl = [[UIRefreshControl alloc] init];
+    [self.refreshControl addTarget:self action:@selector(refreshAction:) forControlEvents:UIControlEventValueChanged];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                                                           target:self
+                                                                                           action:@selector(importAction:)];
+    self.navigationItem.rightBarButtonItem.accessibilityLabel = @"导入订阅 UUID";
+    [self buildHeader];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(stateDidChange:)
+                                                 name:kSubscriptionStateDidChangeNotification
+                                               object:nil];
+    [self reloadFromCache];
+    [self refreshAction:nil];
+}
+
+- (void)buildHeader {
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 340)];
+    header.backgroundColor = [CIVPalette canvas];
+    self.headerView = header;
+
+    UIImageView *qrView = [[UIImageView alloc] init];
+    qrView.translatesAutoresizingMaskIntoConstraints = NO;
+    qrView.contentMode = UIViewContentModeScaleAspectFit;
+    qrView.backgroundColor = [UIColor whiteColor];
+    qrView.layer.cornerRadius = 12;
+    qrView.layer.cornerCurve = kCACornerCurveContinuous;
+    qrView.clipsToBounds = YES;
+    qrView.accessibilityLabel = @"订阅二维码";
+    self.qrImageView = qrView;
+    [header addSubview:qrView];
+
+    UILabel *uuidLabel = [[UILabel alloc] init];
+    uuidLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    uuidLabel.font = [CIVTypography monoSmall];
+    uuidLabel.adjustsFontForContentSizeCategory = YES;
+    uuidLabel.textColor = [CIVPalette ink];
+    uuidLabel.textAlignment = NSTextAlignmentCenter;
+    uuidLabel.numberOfLines = 0;
+    uuidLabel.lineBreakMode = NSLineBreakByCharWrapping;
+    self.uuidLabel = uuidLabel;
+    [header addSubview:uuidLabel];
+
+    UILabel *summary = [[UILabel alloc] init];
+    summary.translatesAutoresizingMaskIntoConstraints = NO;
+    summary.font = [CIVTypography caption];
+    summary.adjustsFontForContentSizeCategory = YES;
+    summary.textColor = [CIVPalette secondaryInk];
+    summary.textAlignment = NSTextAlignmentCenter;
+    summary.numberOfLines = 0;
+    summary.text = @"订阅列表只由这串 UUID 标识，不需要登录；请像密码一样保存，不要公开分享。";
+    self.summaryLabel = summary;
+    [header addSubview:summary];
+
+    CIVButton *shareButton = [CIVButton secondaryButtonWithTitle:@"分享" systemImageName:@"square.and.arrow.up"];
+    [shareButton addTarget:self action:@selector(shareAction:) forControlEvents:UIControlEventTouchUpInside];
+    CIVButton *copyButton = [CIVButton secondaryButtonWithTitle:@"复制" systemImageName:@"doc.on.doc"];
+    [copyButton addTarget:self action:@selector(copyAction:) forControlEvents:UIControlEventTouchUpInside];
+    CIVButton *importButton = [CIVButton secondaryButtonWithTitle:@"导入" systemImageName:@"square.and.arrow.down"];
+    [importButton addTarget:self action:@selector(importAction:) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[shareButton, copyButton, importButton]];
+    buttons.translatesAutoresizingMaskIntoConstraints = NO;
+    buttons.axis = UILayoutConstraintAxisHorizontal;
+    buttons.spacing = 8;
+    buttons.distribution = UIStackViewDistributionFillEqually;
+    [header addSubview:buttons];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [qrView.topAnchor constraintEqualToAnchor:header.topAnchor constant:16],
+        [qrView.centerXAnchor constraintEqualToAnchor:header.centerXAnchor],
+        [qrView.widthAnchor constraintEqualToConstant:176],
+        [qrView.heightAnchor constraintEqualToConstant:176],
+        [uuidLabel.topAnchor constraintEqualToAnchor:qrView.bottomAnchor constant:10],
+        [uuidLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:20],
+        [uuidLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-20],
+        [summary.topAnchor constraintEqualToAnchor:uuidLabel.bottomAnchor constant:6],
+        [summary.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
+        [summary.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
+        [buttons.topAnchor constraintEqualToAnchor:summary.bottomAnchor constant:12],
+        [buttons.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
+        [buttons.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
+        [buttons.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [buttons.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-12]
+    ]];
+    self.tableView.tableHeaderView = header;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (self.headerView && CGRectGetWidth(self.tableView.bounds) > 0) {
+        CGFloat width = CGRectGetWidth(self.tableView.bounds);
+        CGSize fitted = [self.headerView systemLayoutSizeFittingSize:CGSizeMake(width, 0)
+                                      withHorizontalFittingPriority:UILayoutPriorityRequired
+                                            verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+        CGRect frame = self.headerView.frame;
+        if (CGRectGetWidth(frame) != width || fabs(CGRectGetHeight(frame) - fitted.height) > 0.5) {
+            frame.size = CGSizeMake(width, fitted.height);
+            self.headerView.frame = frame;
+            [self.headerView layoutIfNeeded];
+            self.tableView.tableHeaderView = self.headerView;
+        }
+    }
+}
+
+- (void)stateDidChange:(NSNotification *)notification {
+    [self reloadFromCache];
+}
+
+- (void)reloadFromCache {
+    czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+    self.uuidLabel.text = manager.activeUUID;
+    self.qrImageView.image = [czzSubscriptionViewController QRCodeImageForString:manager.activeUUID];
+    self.summaryLabel.text = [NSString stringWithFormat:@"当前订阅配置：%@ · 本地 %lu 个订阅。UUID 不需要登录，请勿公开分享。",
+                              manager.profiles.count > 0 ? (manager.profiles.firstObject.name ?: @"默认") : @"默认",
+                              (unsigned long)manager.records.count];
+    self.threads = [manager cachedSubscribedThreads];
+    [self.tableView reloadData];
+}
+
+- (void)refreshAction:(UIRefreshControl *)control {
+    if (self.loading) {
+        [control endRefreshing];
+        return;
+    }
+    self.loading = YES;
+    __weak typeof(self) weakSelf = self;
+    [[czzSubscriptionManager sharedManager] refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.loading = NO;
+        [strongSelf.refreshControl endRefreshing];
+        if (error) {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"订阅刷新失败"
+                                             position:BannerNotificationPositionTop];
+            [strongSelf reloadFromCache];
+            return;
+        }
+        strongSelf.threads = threads ?: @[];
+        [strongSelf reloadFromCache];
+    }];
+}
+
+- (IBAction)shareAction:(id)sender {
+    NSMutableArray *items = [NSMutableArray new];
+    UIImage *qr = [czzSubscriptionViewController QRCodeImageForString:[czzSubscriptionManager sharedManager].activeUUID];
+    if (qr) [items addObject:qr];
+    if ([czzSubscriptionManager sharedManager].activeUUID.length) {
+        [items addObject:[czzSubscriptionManager sharedManager].activeUUID];
+    }
+    if (!items.count) return;
+    UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil];
+    activity.popoverPresentationController.sourceView = self.view;
+    activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:activity animated:YES completion:nil];
+}
+
+- (IBAction)copyAction:(id)sender {
+    NSString *uuid = [czzSubscriptionManager sharedManager].activeUUID;
+    if (!uuid.length) return;
+    [[UIPasteboard generalPasteboard] setString:uuid];
+    [czzBannerNotificationUtil displayMessage:@"订阅 UUID 已复制" position:BannerNotificationPositionTop];
+}
+
+- (IBAction)importAction:(id)sender {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导入订阅 UUID"
+                                                                   message:@"粘贴另一台设备上的订阅 UUID，即可恢复那里的订阅列表。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.placeholder = @"订阅 UUID";
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"导入" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *value = alert.textFields.firstObject.text;
+        if ([[czzSubscriptionManager sharedManager] importUUIDString:value]) {
+            [czzBannerNotificationUtil displayMessage:@"已切换订阅 UUID" position:BannerNotificationPositionTop];
+            [weakSelf reloadFromCache];
+            [weakSelf refreshAction:nil];
+        } else {
+            [czzBannerNotificationUtil displayMessage:@"UUID 格式无效（8-64 位字母数字/-/_）" position:BannerNotificationPositionTop];
+        }
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.threads.count;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return self.threads.count ? [NSString stringWithFormat:@"已订阅串 · %lu 个", (unsigned long)self.threads.count] : nil;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"subscription_cell" forIndexPath:indexPath];
+    czzThread *thread = self.threads[indexPath.row];
+    cell.backgroundColor = [CIVPalette surface];
+    cell.textLabel.font = [CIVTypography body];
+    cell.textLabel.textColor = [CIVPalette ink];
+    cell.textLabel.numberOfLines = 1;
+    cell.detailTextLabel.font = [CIVTypography caption];
+    cell.detailTextLabel.textColor = [CIVPalette secondaryInk];
+    cell.detailTextLabel.numberOfLines = 1;
+    NSString *title = thread.title.length && ![thread.title isEqualToString:@"无标题"] ? thread.title : (thread.content.string.length ? thread.content.string : @"无标题");
+    cell.textLabel.text = [NSString stringWithFormat:@"No.%ld  %@", (long)thread.ID, title];
+    NSMutableArray<NSString *> *parts = [NSMutableArray new];
+    if (thread.UID.length) [parts addObject:thread.UID];
+    [parts addObject:[NSString stringWithFormat:@"%ld 条回复", (long)thread.responseCount]];
+    if (thread.unreadCount > 0) {
+        [parts addObject:[NSString stringWithFormat:@"%ld 条新回复", (long)thread.unreadCount]];
+        cell.detailTextLabel.textColor = [CIVPalette accentInk];
+    }
+    cell.detailTextLabel.text = [parts componentsJoinedByString:@" · "];
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    cell.accessibilityLabel = [parts componentsJoinedByString:@"，"];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    czzThread *thread = self.threads[indexPath.row];
+    [[czzSubscriptionManager sharedManager] markThreadSeen:thread replyCount:thread.responseCount];
+    czzThread *full = [[czzThread alloc] initWithThreadID:thread.ID];
+    if (full) {
+        czzThreadViewController *threadVC = [czzThreadViewController new];
+        threadVC.thread = full;
+        [[czzNavigationManager sharedManager] pushViewController:threadVC animated:YES];
+    } else {
+        NSString *share = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
+                                                                                     withString:[NSString stringWithFormat:@"%ld", (long)thread.ID]];
+        [czzURLHandler handleURL:[NSURL URLWithString:share]];
+    }
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    czzThread *thread = self.threads[indexPath.row];
+    __weak typeof(self) weakSelf = self;
+    UIContextualAction *delete = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+                                                                         title:@"取消订阅"
+                                                                       handler:^(UIContextualAction *action, UIView *source, void (^done)(BOOL)) {
+        [[czzSubscriptionManager sharedManager] unsubscribeThreadID:thread.ID completion:^(BOOL success, NSString *message) {
+            if (success) {
+                [czzBannerNotificationUtil displayMessage:@"已取消订阅" position:BannerNotificationPositionTop];
+                [weakSelf reloadFromCache];
+            } else {
+                [czzBannerNotificationUtil displayMessage:message ?: @"取消订阅失败" position:BannerNotificationPositionTop];
+            }
+            done(success);
+        }];
+    }];
+    return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
+}
+
+@end
