@@ -14,6 +14,7 @@
 @interface czzThreadViewCellFooterView ()
 @property (strong, nonatomic) CIVBadgeLabel *sageLabel;
 @property (strong, nonatomic) CIVBadgeLabel *lockedLabel;
+@property (strong, nonatomic) CIVBadgeLabel *hiddenLabel;
 @property (strong, nonatomic) UILabel *responseCountLabel;
 @property (strong, nonatomic) UILabel *forumLabel;
 @property (strong, nonatomic) UIImageView *chatImageView;
@@ -49,6 +50,7 @@
 
     _sageLabel = [CIVBadgeLabel neutralBadgeWithText:@"SAGE"];
     _lockedLabel = [CIVBadgeLabel dangerBadgeWithText:@"已锁"];
+    _hiddenLabel = [CIVBadgeLabel amberBadgeWithText:@"隐藏"];
 
     _responseCountLabel = [[UILabel alloc] init];
     _responseCountLabel.font = [CIVTypography caption];
@@ -64,7 +66,7 @@
     [_chatImageView.widthAnchor constraintEqualToConstant:16].active = YES;
     [_chatImageView.heightAnchor constraintEqualToConstant:16].active = YES;
 
-    _stackView = [[UIStackView alloc] initWithArrangedSubviews:@[_forumLabel, _sageLabel, _lockedLabel, _chatImageView, _responseCountLabel]];
+    _stackView = [[UIStackView alloc] initWithArrangedSubviews:@[_forumLabel, _sageLabel, _lockedLabel, _hiddenLabel, _chatImageView, _responseCountLabel]];
     _stackView.translatesAutoresizingMaskIntoConstraints = NO;
     _stackView.axis = UILayoutConstraintAxisHorizontal;
     _stackView.alignment = UIStackViewAlignmentCenter;
@@ -75,7 +77,7 @@
     // Add a flexible spacer between status labels and the reply count.
     UIView *spacer = [[UIView alloc] init];
     [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [_stackView insertArrangedSubview:spacer atIndex:3];
+    [_stackView insertArrangedSubview:spacer atIndex:4];
 
     [NSLayoutConstraint activateConstraints:@[
         [_stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
@@ -89,6 +91,7 @@
     _thread = myThread;
     self.sageLabel.hidden = !myThread.sage;
     self.lockedLabel.hidden = !myThread.lock;
+    self.hiddenLabel.hidden = !myThread.hidden;
     self.responseCountLabel.hidden = myThread.responseCount <= 0;
     self.chatImageView.hidden = myThread.responseCount <= 0;
     self.responseCountLabel.text = myThread.responseCount > 0 ? [NSString stringWithFormat:@"%ld", (long)myThread.responseCount] : nil;

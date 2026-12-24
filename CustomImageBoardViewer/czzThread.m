@@ -197,6 +197,9 @@
                                                                                NSCharacterEncodingDocumentAttribute: @(NSUTF8StringEncoding)}
                                                           documentAttributes:nil error:nil];
         }
+        if (renderedString) {
+            [self applyMarkupStylingToAttributedString:renderedString];
+        }
         
         //fine all >> quoted text
         NSArray *segments = [renderedString.string componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
@@ -220,6 +223,48 @@
         DDLogDebug(@"%@", exception);
     }
     return [[NSAttributedString alloc] initWithString:htmlString.length ? htmlString : @""];
+}
+
+// Server/community markup rendered after HTML parsing:
+// - [h]hidden text[/h] spoiler blocks become visually concealed text.
+// - server dice results include a <small>[min,max]</small> range, which is
+//   styled as a compact bold range next to the rolled number.
+- (void)applyMarkupStylingToAttributedString:(NSMutableAttributedString *)attributed {
+    if (!attributed.length) {
+        return;
+    }
+    NSRegularExpression *spoiler = [NSRegularExpression regularExpressionWithPattern:@"\\[h\\]([\\s\\S]*?)\\[/h\\]"
+                                                                             options:NSRegularExpressionCaseInsensitive
+                                                                               error:nil];
+    NSArray<NSTextCheckingResult *> *matches = [[spoiler matchesInString:attributed.string
+                                                                  options:0
+                                                                    range:NSMakeRange(0, attributed.length)] sortedArrayUsingComparator:^NSComparisonResult(NSTextCheckingResult *a, NSTextCheckingResult *b) {
+        return a.range.location > b.range.location ? NSOrderedAscending : NSOrderedDescending;
+    }];
+    UIColor *concealed = [UIColor colorWithWhite:0.12 alpha:1.0];
+    for (NSTextCheckingResult *match in matches) {
+        if (match.numberOfRanges < 2) {
+            continue;
+        }
+        NSString *inner = [attributed.string substringWithRange:[match rangeAtIndex:1]];
+        [attributed replaceCharactersInRange:match.range withString:inner ?: @""];
+        if (inner.length) {
+            [attributed addAttributes:@{
+                NSBackgroundColorAttributeName: concealed,
+                NSForegroundColorAttributeName: concealed
+            } range:NSMakeRange(match.range.location, inner.length)];
+        }
+    }
+    NSRegularExpression *dice = [NSRegularExpression regularExpressionWithPattern:@"\\[\\d+,\\d+\\]" options:0 error:nil];
+    UIFont *bold = [UIFont boldSystemFontOfSize:12];
+    [dice enumerateMatchesInString:attributed.string options:0 range:NSMakeRange(0, attributed.length) usingBlock:^(NSTextCheckingResult * _Nullable result, NSMatchingFlags flags, BOOL * _Nonnull stop) {
+        if (result) {
+            [attributed addAttributes:@{
+                NSFontAttributeName: bold,
+                NSForegroundColorAttributeName: [UIColor darkGrayColor]
+            } range:result.range];
+        }
+    }];
 }
 
 #pragma mark - Accessor

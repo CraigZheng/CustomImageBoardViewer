@@ -9,6 +9,8 @@
 #import "czzThreadDownloader.h"
 #import "czzThreadViewManager.h"
 #import "czzAPIClient.h"
+#import "czzThreadViewCellFooterView.h"
+#import "czzThreadViewCellHeaderView.h"
 
 @interface CZJSONProcessorRecorder : NSObject <czzJSONProcessorDelegate>
 @property (nonatomic, assign) BOOL called;
@@ -151,6 +153,67 @@
     manager.shouldUseServerSidePOFilter = NO;
     XCTAssertFalse(manager.downloader.usePOEndpoint);
     XCTAssertTrue([manager.downloader.targetURLString containsString:@"/Api/thread"]);
+}
+
+- (void)testSpoilerAndDiceMarkupStyling {
+    czzThread *thread = [czzThread new];
+    NSAttributedString *rendered = [thread renderHTMLToAttributedString:@"<b>4</b><small>[1,6]</small> [h]隐藏内容[/h]"];
+    NSString *plain = rendered.string;
+    XCTAssertTrue([plain containsString:@"隐藏内容"]);
+    XCTAssertFalse([plain containsString:@"[h]"]);
+    XCTAssertFalse([plain containsString:@"[/h]"]);
+    XCTAssertTrue([plain containsString:@"[1,6]"]);
+    NSRange spoilerRange = [plain rangeOfString:@"隐藏内容"];
+    XCTAssertNotEqual(spoilerRange.location, NSNotFound);
+    NSDictionary *spoilerAttributes = [rendered attributesAtIndex:spoilerRange.location effectiveRange:nil];
+    XCTAssertNotNil(spoilerAttributes[NSBackgroundColorAttributeName]);
+    NSRange diceRange = [plain rangeOfString:@"[1,6]"];
+    XCTAssertNotEqual(diceRange.location, NSNotFound);
+    NSDictionary *diceAttributes = [rendered attributesAtIndex:diceRange.location effectiveRange:nil];
+    XCTAssertNotNil(diceAttributes[NSFontAttributeName]);
+    XCTAssertNotNil(diceAttributes[NSForegroundColorAttributeName]);
+}
+
+- (void)collectVisibleLabelTexts:(UIView *)view into:(NSMutableArray<NSString *> *)texts {
+    if (view.isHidden) {
+        return;
+    }
+    if ([view isKindOfClass:[UILabel class]] && ((UILabel *)view).text.length) {
+        [texts addObject:((UILabel *)view).text];
+    }
+    for (UIView *subview in view.subviews) {
+        [self collectVisibleLabelTexts:subview into:texts];
+    }
+}
+
+- (void)testSageAdminAndHiddenBadges {
+    NSDictionary *dict = @{
+        @"id": @123, @"fid": @4, @"ReplyCount": @3, @"sage": @1, @"admin": @1,
+        @"Hide": @1, @"now": @"2026-12-25(五)10:00:00", @"user_hash": @"Admin",
+        @"name": @"无名氏", @"title": @"无标题", @"content": @"body"
+    };
+    czzThread *thread = [[czzThread alloc] initWithJSONDictionary:dict];
+    XCTAssertTrue(thread.sage);
+    XCTAssertTrue(thread.admin);
+    XCTAssertTrue(thread.hidden);
+
+    czzThreadViewCellFooterView *footer = [[czzThreadViewCellFooterView alloc] initWithFrame:CGRectMake(0, 0, 320, 40)];
+    footer.thread = thread;
+    [footer layoutIfNeeded];
+    NSMutableArray<NSString *> *footerTexts = [NSMutableArray new];
+    [self collectVisibleLabelTexts:footer into:footerTexts];
+    XCTAssertTrue([footerTexts containsObject:@"SAGE"]);
+    XCTAssertTrue([footerTexts containsObject:@"隐藏"]);
+    XCTAssertTrue([footerTexts containsObject:@"3"]);
+
+    czzThreadViewCellHeaderView *header = [[czzThreadViewCellHeaderView alloc] initWithFrame:CGRectMake(0, 0, 320, 120)];
+    header.thread = thread;
+    header.parentUID = thread.UID;
+    [header layoutIfNeeded];
+    NSMutableArray<NSString *> *headerTexts = [NSMutableArray new];
+    [self collectVisibleLabelTexts:header into:headerTexts];
+    XCTAssertTrue([headerTexts containsObject:@"Admin"]);
+    XCTAssertTrue([headerTexts containsObject:@"PO"]);
 }
 
 @end
