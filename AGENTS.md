@@ -41,3 +41,8 @@
   processing VALID. Xcode 26.5 SDK warning (90725): from April 2027 uploads require Xcode 27.
 - 4.46.3 (build 4.46.3) uploaded 2026-12-24, delivery `87d28d3c-257d-4b94-83d8-dfd8bb9882fe`,
   IMPORT-STATUS/VALID, processing VALID, APP_STORE_ELIGIBLE, min iOS 15.0. Same SDK 90725 warning.
+- 4.46 (build 4.46.4) uploaded 2026-12-24, delivery/build `3a776a0d-166d-4444-ab55-e485ba99f78e`,
+  processing VALID. App Store version 4.46 submitted for review (review submission
+  `87dbbbaa-2cd5-41d1-a017-bfa488705863`, state WAITING_FOR_REVIEW). Fresh screenshots uploaded for
+  APP_IPHONE_61 (1206×2622), APP_IPHONE_67 (1320×2868), APP_IPAD_PRO_3GEN_129 (2064×2752); legacy
+  inherited sets were removed from 4.46. App Store previously live at 4.45.

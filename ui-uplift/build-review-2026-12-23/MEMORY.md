@@ -242,3 +242,33 @@ and iterate.
   visual + accessibility spec; opened in Safari for review).
 - Feature review report: `ui-uplift/FEATURE-REVIEW-2026-12-24.md` — capability map from the existing
   code, Tier A/B/C opportunity matrix, recommended sequence and risks.
+
+### Step 9 — 4.46 (build 4.46.4) TestFlight upload, fresh App Store screenshots, review submission
+
+- Version decision: App Store was live at 4.45 (confirmed via App Store Connect `--list-apps`), so
+  marketing version `4.46` and build `4.46.4` were used (4.6 would be a downgrade below 4.45).
+  Bump commit `12a57e88` set Debug/Release `MARKETING_VERSION = 4.46`,
+  `CURRENT_PROJECT_VERSION = 4.46.4`, `AC-emoticon/Info.plist` 4.46 / 4.46.4, Settings fallbacks.
+- Archive/export: `/tmp/CIVRelease-464/CustomImageBoardViewer-4.46.4.xcarchive` →
+  `/tmp/CIVRelease-464/export/CustomImageBoardViewer.ipa` (4,070,694 bytes; info 4.46 / 4.46.4;
+  bundle `com.craig.ac-channel-browser`, manual profile `X岛匿名版 4.46 App Store`).
+  `altool --validate-app` → VERIFY SUCCEEDED (only SDK 90725 warning).
+- Upload: **UPLOAD SUCCEEDED**, delivery/build ID `3a776a0d-166d-4444-ab55-e485ba99f78e`;
+  build status VERSION 4.46.4, IMPORT-STATUS VALID, PROCESSINGSTATE VALID, APP_STORE_ELIGIBLE.
+- Fresh App Store screenshots (captured on simulator with the temporary tour harness):
+  - iPhone 17 Pro: 1206×2622 (6 screens: home, thread-detail, post-new-picked, forums-menu,
+    favourites, settings-top) → new `APP_IPHONE_61` set.
+  - iPhone 17 Pro Max: 1320×2868 (same 6) → new `APP_IPHONE_67` set.
+  - iPad Pro 13-inch (M5): 2064×2752 (same 6) → `APP_IPAD_PRO_3GEN_129` (old 3 screenshots deleted
+    first).
+  - Removed inherited legacy sets on 4.46: APP_IPHONE_55, APP_IPHONE_65, APP_IPAD_PRO_129, all 4
+    IMESSAGE_APP sets, APP_WATCH_SERIES_3. Final sets: APP_IPHONE_67, APP_IPAD_PRO_3GEN_129,
+    APP_IPHONE_61; all 18 images COMPLETE in App Store Connect.
+  - Simulator hygiene: after each capture pass ran `xcrun simctl shutdown all`; verified no booted
+    devices before finishing (standing rule to avoid mediaanalysisd CPU spin).
+- App Store version 4.46 created (`ffadb3f3-9cdf-4d3c-9fd7-fe3458224444`), localization
+  `e6811b23-03d7-404d-8b71-79a43cc34cff` (zh-Hans; inherited description/keywords/support URL/review
+  detail; new release notes written), build 4.46.4 attached.
+- Review submission `87dbbbaa-2cd5-41d1-a017-bfa488705863` created, version 4.46 item added, and
+  submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-24T04:29:30.334Z; appStoreVersion
+  state WAITING_FOR_REVIEW.
