@@ -19,6 +19,7 @@
 @property (nonatomic, assign) BOOL isDownloading;
 @property (nonatomic, strong) LatestResponseDownloader *latestResponseDownloader;
 @property (nonatomic, strong, readwrite) NSError *lastDownloadError;
+@property (nonatomic, strong) id timelineObserver;
 @end
 
 @implementation czzHomeViewManager
@@ -38,10 +39,10 @@
     self.latestResponseDownloader = [LatestResponseDownloader new];
     self.latestResponseDownloader.delegate = self;
     __weak typeof(self) weakSelf = self;
-    [[NSNotificationCenter defaultCenter] addObserverForName:kSelectedTimelineDidChangeNotification
-                                                      object:nil
-                                                       queue:[NSOperationQueue mainQueue]
-                                                  usingBlock:^(NSNotification * _Nonnull note) {
+    self.timelineObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kSelectedTimelineDidChangeNotification
+                                                                               object:nil
+                                                                                queue:[NSOperationQueue mainQueue]
+                                                                           usingBlock:^(NSNotification * _Nonnull note) {
         if (weakSelf.isShowingLatestResponse) {
             [weakSelf refresh];
             [weakSelf reloadData];
@@ -52,6 +53,9 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (self.timelineObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.timelineObserver];
+    }
 }
 
 #pragma mark - reload/refresh actions

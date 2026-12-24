@@ -74,6 +74,9 @@ extension czzSettingsCentre {
         URLSession(configuration: .default).dataTask(with: cdnConfigurationURL) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let data = data, error == nil, (200..<300).contains(status) else {
+                DispatchQueue.main.async {
+                    _ = self.applyImageCDNConfigurationData(nil)
+                }
                 return
             }
             DispatchQueue.main.async {

@@ -230,9 +230,7 @@ static NSUInteger const kMaxMyPosts = 200;
 + (void)validateCurrentCookieWithCompletion:(void (^)(BOOL, BOOL, NSDictionary *, NSString *))completion {
     [self fetchLastPostWithCompletion:^(id jsonObject, BOOL isNull, BOOL validCookie, NSError *error) {
         BOOL hasPost = NO;
-        if ([self isValidLastPostResponse:jsonObject isNull:isNull hasPost:&hasPost]) {
-            // handled below
-        }
+        [self isValidLastPostResponse:jsonObject isNull:isNull hasPost:&hasPost];
         NSDictionary *post = [jsonObject isKindOfClass:[NSDictionary class]] ? jsonObject : nil;
         NSString *message;
         if (error) {

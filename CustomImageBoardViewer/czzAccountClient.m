@@ -155,7 +155,12 @@
 }
 
 + (NSURL *)URLForPath:(NSString *)path query:(NSDictionary<NSString *, NSString *> *)query {
-    NSString *host = settingCentre.ac_isle_host.length ? settingCentre.ac_isle_host : @"https://www.nmbxd1.com/";
+    // Account/cookie HTML flows only exist on the main X岛 site; ignore
+    // alternate/BT or test-mutated hosts.
+    NSString *host = settingCentre.ac_isle_host;
+    if ([host rangeOfString:@"nmbxd" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+        host = @"https://www.nmbxd1.com/";
+    }
     NSURL *base = [NSURL URLWithString:host];
     NSURLComponents *components = [NSURLComponents componentsWithURL:base resolvingAgainstBaseURL:NO];
     components.path = path;
