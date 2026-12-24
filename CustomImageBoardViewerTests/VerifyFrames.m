@@ -145,6 +145,21 @@
                              @"the FAB should sit above the toolbar/safe-area bottom, not overlap it");
     XCTAssertEqualWithAccuracy(CGRectGetWidth(containerRect), 60, 0.5);
     XCTAssertEqualWithAccuracy(CGRectGetHeight(containerRect), 60, 0.5);
+    XCTAssertEqualWithAccuracy(CGRectGetMaxX(containerRect), CGRectGetMaxX(safeArea) - 8, 0.5,
+                               @"the FAB container should be inset 8pt from the trailing edge like Home");
+    BOOL foundFAB = NO;
+    for (UIView *subview in container.subviews) {
+        for (UIView *nested in subview.subviews) {
+            if (fabs(CGRectGetWidth(nested.bounds) - 52) < 0.5 &&
+                fabs(CGRectGetHeight(nested.bounds) - 52) < 0.5) {
+                foundFAB = YES;
+                CGRect buttonRect = [nested convertRect:nested.bounds toView:controller.view];
+                XCTAssertLessThanOrEqual(CGRectGetMaxX(buttonRect), CGRectGetMaxX(safeArea) - 12,
+                                         @"the circular FAB must not be clipped at the right edge");
+            }
+        }
+    }
+    XCTAssertTrue(foundFAB, @"the 52pt circular FAB should be laid out inside its container");
 
     settings.shouldShowImageManagerButton = NO;
     [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification object:nil];

@@ -81,7 +81,7 @@
 /// Layout constants carried over from the retired thread view scene.
 static CGFloat const kThreadContainerSize = 60;
 static CGFloat const kThreadContainerInset = 8;
-static CGFloat const kThreadContainerTrailingInset = 20;
+static CGFloat const kThreadContainerTrailingInset = 8;
 
 - (void)loadView {
   UIView *rootView = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
@@ -231,8 +231,8 @@ static CGFloat const kThreadContainerTrailingInset = 20;
 
   UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[
-    [safeArea.trailingAnchor constraintEqualToAnchor:postContainer.trailingAnchor constant:-kThreadContainerTrailingInset],
-    [safeArea.bottomAnchor constraintEqualToAnchor:postContainer.bottomAnchor constant:-kThreadContainerInset],
+    [postContainer.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-kThreadContainerTrailingInset],
+    [postContainer.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor constant:-kThreadContainerInset],
     [postContainer.widthAnchor constraintEqualToConstant:kThreadContainerSize],
     [postContainer.heightAnchor constraintEqualToConstant:kThreadContainerSize],
 
