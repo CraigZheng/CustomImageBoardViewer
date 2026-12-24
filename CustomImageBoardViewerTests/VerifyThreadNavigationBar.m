@@ -58,8 +58,12 @@
                   @"advance button hosts a UIButton so it can show a number");
     XCTAssertTrue([controller.toolbarItems containsObject:advance],
                   @"advance with the page number belongs in the toolbar");
-    // Four actions (reply, star, upload, advance) and three spacers.
-    XCTAssertEqual(controller.toolbarItems.count, 7, @"four actions plus three spacers");
+    UIBarButtonItem *imageManager = [controller valueForKey:@"imageManagerBarButtonItem"];
+    XCTAssertNotNil(imageManager, @"the image download manager entry exists");
+    XCTAssertTrue([controller.toolbarItems containsObject:imageManager],
+                  @"the image download manager belongs in the toolbar");
+    // Five actions (reply, star, share, image manager, advance) and four spacers.
+    XCTAssertEqual(controller.toolbarItems.count, 9, @"five actions plus four spacers");
 }
 
 @end

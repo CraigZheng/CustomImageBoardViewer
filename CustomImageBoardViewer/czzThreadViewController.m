@@ -24,6 +24,8 @@
 #import "czzMiniThreadViewController.h"
 #import "czzNavigationController.h"
 #import "czzOnScreenImageManagerViewController.h"
+#import "czzShortImageManagerCollectionViewController.h"
+#import "czzImageDownloaderManager.h"
 #import "czzThreadTableViewManager.h"
 #import "czzFavouriteManager.h"
 #import "czzPostSenderManagerViewController.h"
@@ -55,6 +57,7 @@
 @property (weak, nonatomic) IBOutlet UIButton *massiveDownloadButton;
 @property (strong, nonatomic) CIVToolbarButton *downloadControl;
 @property (strong, nonatomic) UIBarButtonItem *downloadBarButtonItem;
+@property (strong, nonatomic) UIBarButtonItem *imageManagerBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *replyBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *shareBarButtonItem;
 @property (assign, nonatomic) BOOL downloadBarButtonItemShown;
@@ -129,6 +132,16 @@ static CGFloat const kThreadContainerTrailingInset = 20;
   UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
   upload.accessibilityLabel = @"分享";
   self.shareBarButtonItem = upload;
+
+  // Image download queue: a compact icon-only toolbar item so it never covers
+  // replies or the load-more footer and does not crowd the toolbar labels.
+  UIBarButtonItem *imageManager = [[UIBarButtonItem alloc] initWithImage:[CIVIcon imageWithSystemName:@"photo.stack" pointSize:20 weight:UIImageSymbolWeightMedium]
+                                                                   style:UIBarButtonItemStylePlain
+                                                                  target:self
+                                                                  action:@selector(imageManagerAction:)];
+  imageManager.accessibilityLabel = @"图片下载管理器";
+  imageManager.tintColor = [CIVPalette secondaryInk];
+  self.imageManagerBarButtonItem = imageManager;
 
   // The advance button doubles as the page counter, so there is one control for
   // both: it shows the current page and jumps when tapped.
@@ -250,6 +263,8 @@ static CGFloat const kThreadContainerTrailingInset = 20;
                                               flex(),
                                               self.shareBarButtonItem,
                                               flex(),
+                                              self.imageManagerBarButtonItem,
+                                              flex(),
                                               nil];
   if (visible) {
     [items addObject:self.downloadBarButtonItem];
@@ -267,6 +282,7 @@ static CGFloat const kThreadContainerTrailingInset = 20;
 {
     [super viewDidLoad];
     [self civ_sanitizeBarButtonLayout];
+    [self applyImageManagerItemStyle];
     // If self.thread is not ready, the whole view controller is not ready.
     if (self.thread) {
         [self commonInit];
@@ -280,6 +296,7 @@ static CGFloat const kThreadContainerTrailingInset = 20;
 -(void)viewWillAppear:(BOOL)animated{
     [super viewWillAppear:animated];
     [self civ_sanitizeBarButtonLayout];
+    [self applyImageManagerItemStyle];
     self.navigationController.navigationBar.prefersLargeTitles = NO;
     self.navigationController.navigationBar.prefersLargeTitles = NO;
     // The navigation controller owns the toolbar it displays; a view controller's
@@ -289,6 +306,14 @@ static CGFloat const kThreadContainerTrailingInset = 20;
     self.threadTableView.backgroundColor = [CIVPalette surface];
     self.view.backgroundColor = [CIVPalette canvas];
     [self updateNavigationTitle];
+}
+
+- (void)applyImageManagerItemStyle {
+    UIView *customView = self.imageManagerBarButtonItem.customView;
+    if ([customView isKindOfClass:[UIButton class]]) {
+        customView.tintColor = [CIVPalette secondaryInk];
+        ((UIButton *)customView).accessibilityLabel = @"图片下载管理器";
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -640,6 +665,13 @@ static CGFloat const kThreadContainerTrailingInset = 20;
             activityViewController.popoverPresentationController.sourceView = self.view;
         [self presentViewController:activityViewController animated:YES completion:nil];
     }
+}
+
+- (IBAction)imageManagerAction:(id)sender {
+    [czzImageDownloaderManager sharedManager].unviewedImageCount = 0;
+    czzShortImageManagerCollectionViewController *shortImageManager = [czzShortImageManagerCollectionViewController new];
+    [CIVSheet configure:shortImageManager];
+    [self presentViewController:shortImageManager animated:YES completion:nil];
 }
 
 - (IBAction)togglePOOnlyModeAction:(id)sender {

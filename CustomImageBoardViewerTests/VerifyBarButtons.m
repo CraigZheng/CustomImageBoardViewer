@@ -58,7 +58,15 @@
     for (UIBarButtonItem *item in controller.navigationItem.leftBarButtonItems) {
         [self assertItemIsUsable:item name:[NSString stringWithFormat:@"home.left[%lu]", (unsigned long)index++]];
     }
-    [self assertItemIsUsable:controller.navigationItem.rightBarButtonItem name:@"home.right"];
+    // The Home page pill is intentionally display-only, so it renders the
+    // current page but must not carry a target/action.
+    UIBarButtonItem *pagePill = controller.navigationItem.rightBarButtonItem;
+    XCTAssertNotNil(pagePill.customView, @"home.right renders the page pill");
+    XCTAssertTrue([NSStringFromClass(pagePill.customView.class) containsString:@"CIVPageButton"],
+                  @"home.right is the page pill, got %@", NSStringFromClass(pagePill.customView.class));
+    XCTAssertFalse(pagePill.customView.isUserInteractionEnabled,
+                   @"the page pill is display-only");
+    XCTAssertTrue(pagePill.action == NULL, @"the display-only page pill has no action");
 
     index = 0;
     for (UIBarButtonItem *item in controller.toolbarItems) {
