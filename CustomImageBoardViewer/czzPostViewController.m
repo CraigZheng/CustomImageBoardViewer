@@ -25,11 +25,11 @@
 #import "czzHistoryManager.h"
 #import "czzBannerNotificationUtil.h"
 #import "czzPostSenderManager.h"
+#import "czzImageUploadPreparer.h"
 #import "UIBarButtonItem+CIVLayout.h"
 #import "CustomImageBoardViewer-Swift.h"
 #import <AssetsLibrary/AssetsLibrary.h>
 
-static CGFloat compressScale = 0.9;
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
 
@@ -1049,71 +1049,92 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info{
     UIImage *pickedImage = [info valueForKey:UIImagePickerControllerOriginalImage];
     NSURL *originalURL = [info valueForKey:UIImagePickerControllerReferenceURL];
+    NSURL *imageURL = [info valueForKey:UIImagePickerControllerImageURL];
+
+    // Prefer the original file bytes so PNG/JPEG/GIF pass through untouched and
+    // the true format can be sniffed before applying the 2048 KB upload limit.
+    NSData *originalData = nil;
+    if (imageURL.isFileURL) {
+        originalData = [NSData dataWithContentsOfURL:imageURL];
+    }
 
     // Gif image, need to load from ALAssets representation.
-    if ([originalURL.pathExtension.lowercaseString isEqualToString:@"gif"]) {
+    if (!originalData && [originalURL.pathExtension.lowercaseString isEqualToString:@"gif"]) {
         [[ALAssetsLibrary new] assetForURL:originalURL resultBlock:^(ALAsset *asset) {
             ALAssetRepresentation *rep = [asset defaultRepresentation];
             Byte *buffer = (Byte*)malloc(rep.size);
             NSUInteger buffered = [rep getBytes:buffer fromOffset:0.0 length:rep.size error:nil];
             NSData *assetData = [NSData dataWithBytesNoCopy:buffer length:buffered freeWhenDone:YES];
-            self.pickedImageData = assetData;
-            self.pickedImageFormat = @"gif";
-            [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@", originalURL.lastPathComponent]
-                                   duration:1.5
-                                   position:@"top"
-                                      title:nil
-                                      image:pickedImage];
+            [self finishPickingImageData:assetData picker:picker];
         } failureBlock:^(NSError *error) {
             DDLogDebug(@"%@", error);
         }];
     } else {
-        // JPG or PNG image, upload straight away.
-        NSData *imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        NSString *titleWithSize = [ValueFormatter convertByte:imageData.length];
-        //resize the image if the picked image is too big
-        CGFloat scale = pickedImage.size.width * pickedImage.size.height / settingCentre.upload_image_pixel_limit;
-        if (scale > 1){
-            CGFloat scaleFactor = sqrt(scale);
-            NSInteger newLongEdge = MAX(pickedImage.size.width, pickedImage.size.height) / scaleFactor;
-            pickedImage = [self imageWithImage:pickedImage scaleLongEdgeTo:newLongEdge];
-            NSString *newSizeString = [ValueFormatter convertByte:UIImageJPEGRepresentation(pickedImage, compressScale).length];
-            [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", titleWithSize, newSizeString]
-                                   duration:1.5
-                                   position:@"top"
-                                      title:@"由于图片尺寸太大，已进行压缩"
-                                      image:pickedImage];
-            imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        } else {
-            [[AppDelegate window] makeToast:titleWithSize duration:1.5 position:@"top" image:pickedImage];
+        if (!originalData.length && pickedImage) {
+            originalData = UIImageJPEGRepresentation(pickedImage, 1.0);
         }
-        imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        // No need to specify the format
-        self.pickedImageData = imageData;
-        // Confirm watermark after the picker is gone. UIAlertController cannot
-        // present over another presented controller the way UIAlertView could.
-        __weak typeof(self) weakSelf = self;
+        [self finishPickingImageData:originalData picker:picker];
+    }
+}
+
+- (void)finishPickingImageData:(NSData *)originalData picker:(UIImagePickerController *)picker {
+    if (!originalData.length) {
         [picker dismissViewControllerAnimated:YES completion:^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-            UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
-                                                                                    message:@"是否包含水印？"
-                                                                             preferredStyle:UIAlertControllerStyleAlert];
-            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-                [weakSelf.postTextView becomeFirstResponder];
-            }]];
-            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                weakSelf.postSender.watermark = YES;
-                [weakSelf.postTextView becomeFirstResponder];
-            }]];
-            [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+            [self.postTextView becomeFirstResponder];
         }];
         return;
     }
+    czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:originalData];
+    if (!prepared) {
+        [czzBannerNotificationUtil displayMessage:@"无法读取这张图片，请换一张尝试"
+                                         position:BannerNotificationPositionTop];
+        [picker dismissViewControllerAnimated:YES completion:^{
+            [self.postTextView becomeFirstResponder];
+        }];
+        return;
+    }
+    self.pickedImageFormat = prepared.format;
+    self.pickedImageData = prepared.data;
+    NSString *originalSize = [ValueFormatter convertByte:originalData.length];
+    NSString *finalSize = [ValueFormatter convertByte:prepared.data.length];
+    UIImage *previewImage = [UIImage imageWithData:prepared.data];
+    if (prepared.resized) {
+        [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                               duration:1.5
+                               position:@"top"
+                                  title:@"图片超过 2 MB，已压缩"
+                                  image:previewImage];
+    } else if (prepared.converted) {
+        [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                               duration:1.5
+                               position:@"top"
+                                  title:[NSString stringWithFormat:@"已转换为 %@", prepared.format.uppercaseString]
+                                  image:previewImage];
+    } else {
+        [[AppDelegate window] makeToast:finalSize
+                               duration:1.5
+                               position:@"top"
+                                  image:previewImage];
+    }
+    // Confirm watermark after the picker is gone. UIAlertController cannot
+    // present over another presented controller the way UIAlertView could.
+    __weak typeof(self) weakSelf = self;
     [picker dismissViewControllerAnimated:YES completion:^{
-        [postTextView becomeFirstResponder];
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                message:@"是否包含水印？"
+                                                                         preferredStyle:UIAlertControllerStyleAlert];
+        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            [weakSelf.postTextView becomeFirstResponder];
+        }]];
+        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            weakSelf.postSender.watermark = YES;
+            [weakSelf.postTextView becomeFirstResponder];
+        }]];
+        [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
     }];
 }
 

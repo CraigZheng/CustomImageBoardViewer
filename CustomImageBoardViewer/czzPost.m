@@ -100,7 +100,7 @@
             }
         
             if (imgData){
-                [params setValue:@(self.watermark) forKey:@"water"];
+                [params setObject:self.watermark ? @"true" : @"false" forKey:@"water"];
                 for (NSString *key in params.allKeys) {
                     [body appendData:[[NSString stringWithFormat:@"--%@\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
                     [body appendData:[[NSString stringWithFormat:@"Content-Disposition: form-data; name=\"%@\"\r\n\r\n", key] dataUsingEncoding:NSUTF8StringEncoding]];
