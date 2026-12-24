@@ -1,17 +1,18 @@
 # API fixtures & liveness check
 
-> For the newer endpoints discovered after this fixture set (subscriptions, timelines, PO filter,
-> last-post/cookie flows, backup API), see `API-DISCOVERY-2026-12-24.md`.
+> For endpoint notes, account/cookie HTML flows and feature ideas, see
+> `API-DISCOVERY-2026-12-24.md`.
 
 This folder holds live responses from the public endpoints the app talks to, captured so development,
 tests and debugging can run against a stable sample instead of hitting `nmbxd1.com` (and the legacy
 notice/forum hosts) on every run.
 
-- **Captured:** 2026-12-23 (branch `feature/ui-uplift-implementation`, app identity
-  `appID=A-Island-IOS-App`, `version=com.craig.ac-channel-browser-4.45`).
+- **Captured:** 2026-12-23 (original 14 endpoints, branch `feature/ui-uplift-implementation`,
+  app identity `appID=A-Island-IOS-App`, `version=com.craig.ac-channel-browser-4.45`) and
+  2026-12-24 (new endpoints: timelines, PO, subscriptions, backup API, last-post, search error).
 - **Contents:** `manifest.json` describes every endpoint (URL, file, HTTP status, content type,
   byte count, SHA-256, capture time, whether it is critical for liveness, and a semantic check id).
-  `responses/` contains the raw JSON bodies.
+  `responses/` contains the raw JSON bodies; `samples/` holds a captured non-empty feed item example.
 - **Privacy:** no cookies, tokens, device IDs or authenticated requests are stored. The endpoints are
   public. Note `nmbxd1.com` answers *any* request carrying a synthetic `userhash` cookie with
   `set-cookie: userhash=deleted; Max-Age=0`, so the fixtures (and the app's cookie handling) must not
@@ -30,6 +31,14 @@ notice/forum hosts) on every run.
 | `responses/nmbxd1-getCdnPath.json` | `https://www.nmbxd1.com/Api/getCdnPath` | CDN host weights used by `ImageCDNConfiguration` |
 | `responses/my-realm-forums.json` | `http://www.my-realm.com/forums.php?version=...&appID=...` | Legacy forum list configuration; **optional** |
 | `responses/notice-nmb-ovear.json`, `notice-cover-acfunwiki.json` | `http://nmb.ovear.info/nmb-notice.json`, `http://cover.acfunwiki.org/nmb-notice.json` | Launch notice payloads; **optional** |
+| `responses/nmbxd1-getTimelineList.json` | `https://www.nmbxd1.com/Api/getTimelineList` | The 7 timeline descriptors (`id`, `name`, `display_name`, `notice`, `max_page`) |
+| `responses/nmbxd1-timeline-line1-page1.json` | `https://www.nmbxd1.com/Api/timeline?id=1&page=1` | Timeline via the query-style `id` route |
+| `responses/nmbxd1-po-52752005-page1.json` | `https://www.nmbxd1.com/Api/po?id=52752005&page=1` | Server-side PO filter response shape |
+| `responses/nmbxd1-feed-empty.json` + `samples/nmbxd1-feed-sample.json` | `https://www.nmbxd1.com/Api/feed?uuid=...&page=1` | Empty subscription list in liveness; feed item shape (no `ReplyCount`) in `samples/` |
+| `responses/nmbxd1-backupUrl.json` + `nmb-best-getForumList.json` | `https://www.nmbxd1.com/Api/backupUrl`, `https://api.nmb.best/api/getForumList` | Backup API discovery and mirror contract; mirror is optional |
+| `responses/nmbxd1-getLastPost-anonymous.json` | `https://www.nmbxd1.com/Api/getLastPost` | Cookie-less response (`null`): documents that this endpoint requires auth |
+| `responses/nmbxd1-search-error.json` | `https://www.nmbxd1.com/Api/search?q=test&pageNo=1` | Current broken-search error envelope; optional (a warning means it changed) |
+| `responses/nmbxd1-timeline-line7-login-gate.json` | `https://www.nmbxd1.com/Api/timeline?id=7&page=1` | Login-gated timeline error envelope; optional |
 
 The `nmbxd1` URLs include the query suffix the app appends in `czzURLDownloader`
 (`?&appID=A-Island-IOS-App&version=com.craig.ac-channel-browser-4.45`).
@@ -60,7 +69,9 @@ For every endpoint in `manifest.json` it:
    JSON types, arrays that were non-empty stay non-empty), ignoring dynamic values/counts,
 4. runs endpoint-specific semantic checks: forum index still contains 综合版1 (id 4), thread lists
    have the required fields, thread pages contain a non-empty `Replies` list with reply objects,
-   CDN entries have `url` + numeric `rate`, notices have `content` + `enable`.
+   CDN entries have `url` + numeric `rate`, notices have `content` + `enable`, timeline lists have
+   `id`/`name`/`notice`/`max_page`, feed responses are arrays, backup URLs are http(s) strings,
+   last-post is nullable/object, and error-envelope fixtures keep `success=false` + `error`.
 
 Exit code is `0` when every **critical** endpoint passes; failures on `critical: false` endpoints
 (legacy hosts, rotating sample threads) are printed as `WARN` and do not fail the run.
@@ -88,3 +99,9 @@ commit the refreshed fixtures together with the manifest.
   semantic check will flag it.
 - The server's `set-cookie: userhash=deleted` response to unauthenticated/synthetic requests is
   expected and is not stored.
+- Posting and account/cookie flows are HTML form endpoints (`Home/Forum/doPostThread.html`,
+  `doReplyThread.html`, `Member/User/...`); they are documented in `API-DISCOVERY-2026-12-24.md`
+  and are not captured here because they require session auth, captcha or mutating requests.
+- A subscription feed is keyed by a client-chosen UUID. Liveness only checks an empty list with a
+  fixed unused UUID; `samples/nmbxd1-feed-sample.json` was captured with a temporary UUID and the
+  tentative subscription was removed afterwards.

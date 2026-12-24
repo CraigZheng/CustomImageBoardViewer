@@ -293,5 +293,7 @@ reference designs):
   `Report.kt`; notes on feed ReplyCount, timeline query ids, posting headers, 2048 KB image cap)
 - `TransparentLC/xdcmd` — https://github.com/TransparentLC/xdcmd (`xdnmb/api.py`)
 - `SayaGoodBye/nmbxd-EX` — https://github.com/SayaGoodBye/nmbxd-EX (web feature list and endpoint usage)
-- Existing repo fixtures: `api-fixtures/manifest.json` and `api-fixtures/README.md` (captured
-  2026-12-23; covers 14 public endpoints, not the new subscription/timeline/account endpoints)
+- Existing repo fixtures: `api-fixtures/manifest.json` and `api-fixtures/README.md` (now 23
+  endpoints: the original 14 plus timeline list/line 1, PO, empty feed, backup URL + backup API,
+  anonymous last-post, broken search and login-gated timeline; a non-empty feed item sample is in
+  `api-fixtures/samples/nmbxd1-feed-sample.json`).

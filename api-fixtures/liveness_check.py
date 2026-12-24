@@ -147,6 +147,19 @@ def semantic_check(kind: str | None, live) -> list[str]:
     if not kind:
         return issues
 
+    if kind == "error_envelope":
+        if not isinstance(live, dict) or live.get("success") is not False:
+            issues.append("expected an error envelope with success=false")
+        elif not isinstance(live.get("error"), str) or not live.get("error"):
+            issues.append("$.error: expected a non-empty string")
+        return issues
+
+    # Every other semantic kind expects real data; surface API error envelopes
+    # (server returns HTTP 200 for many of these).
+    if isinstance(live, dict) and live.get("success") is False:
+        issues.append(f"API error envelope: {live.get('error')}")
+        return issues
+
     if kind == "forum_index":
         if not isinstance(live, list):
             return ["expected a list of forum groups"]
@@ -199,6 +212,33 @@ def semantic_check(kind: str | None, live) -> list[str]:
         require_keys(live, ["content", "enable"], "$", issues)
         if isinstance(live, dict) and not isinstance(live.get("content"), str):
             issues.append("$.content: expected string")
+
+    elif kind == "timeline_list":
+        if not isinstance(live, list) or not live:
+            issues.append("expected a non-empty timeline list")
+        else:
+            require_keys(live[0], ["id", "name", "display_name", "notice", "max_page"], "$[0]", issues)
+            if isinstance(live[0], dict) and not isinstance(live[0].get("max_page"), (int, float)):
+                issues.append("$[0].max_page: expected number")
+
+    elif kind == "feed_list":
+        if not isinstance(live, list):
+            issues.append("expected a subscription list")
+        elif live:
+            require_keys(live[0], ["id", "fid", "now", "user_hash", "content"], "$[0]", issues)
+
+    elif kind == "backup_url":
+        if not isinstance(live, list) or not live:
+            issues.append("expected a non-empty backup URL list")
+        elif not all(isinstance(item, str) and item.startswith(("http://", "https://")) for item in live):
+            issues.append("expected every backup URL to be an http(s) string")
+
+    elif kind == "last_post_optional":
+        # No cookie: null. Valid cookie: object (or [] when the account has no posts).
+        if live is not None and not isinstance(live, (dict, list)):
+            issues.append("expected null, an object, or an array")
+        elif isinstance(live, dict):
+            require_keys(live, ["id", "user_hash", "content"], "$", issues)
 
     return issues
 
