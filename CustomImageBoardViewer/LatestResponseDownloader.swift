@@ -11,7 +11,8 @@ import UIKit
 class LatestResponseDownloader: czzThreadDownloader {
 
     override var targetURLString: String! {
-        return czzSettingsCentre.sharedInstance().timeline_url
+        let manager = czzTimelineManager.shared()!
+        return manager.timelineURLString(forID: manager.selectedTimelineID, page: self.pageNumber)
     }
 
 }

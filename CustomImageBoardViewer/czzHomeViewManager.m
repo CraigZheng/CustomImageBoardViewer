@@ -12,10 +12,13 @@
 #import "czzMarkerManager.h"
 #import "czzNavigationController.h"
 #import "CustomImageBoardViewer-Swift.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
 
 @interface czzHomeViewManager ()
 @property (nonatomic, assign) BOOL isDownloading;
 @property (nonatomic, strong) LatestResponseDownloader *latestResponseDownloader;
+@property (nonatomic, strong, readwrite) NSError *lastDownloadError;
 @end
 
 @implementation czzHomeViewManager
@@ -34,6 +37,16 @@
     }
     self.latestResponseDownloader = [LatestResponseDownloader new];
     self.latestResponseDownloader.delegate = self;
+    __weak typeof(self) weakSelf = self;
+    [[NSNotificationCenter defaultCenter] addObserverForName:kSelectedTimelineDidChangeNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification * _Nonnull note) {
+        if (weakSelf.isShowingLatestResponse) {
+            [weakSelf refresh];
+            [weakSelf reloadData];
+        }
+    }];
     return self;
 }
 
@@ -55,10 +68,19 @@
 
 - (void)loadLatestResponse {
     [self.downloader stop];
+    self.latestResponseDownloader.pageNumber = MAX(1, self.pageNumber);
     [self.latestResponseDownloader start];
 }
 
 - (void)loadPreviousPage {
+  if (self.isShowingLatestResponse) {
+    if (self.pageNumber > 1) {
+      [self loadMoreThreads:self.pageNumber - 1];
+    } else {
+      [self refresh];
+    }
+    return;
+  }
   if (self.threads.firstObject.pageNumber > 1) {
     [self loadMoreThreads:self.threads.firstObject.pageNumber - 1];
   } else {
@@ -67,6 +89,12 @@
 }
 
 - (void)loadMoreThreads {
+  if (self.isShowingLatestResponse) {
+    NSInteger maxPage = MAX(1, [czzTimelineManager sharedManager].selectedTimeline.maxPage);
+    NSInteger nextPage = MIN(maxPage, self.pageNumber + 1);
+    [self loadMoreThreads:nextPage];
+    return;
+  }
   if (self.threads.lastObject) {
     [self loadMoreThreads:self.threads.lastObject.pageNumber +1 ];
   } else {
@@ -75,6 +103,21 @@
 }
 
 -(void)loadMoreThreads:(NSInteger)pageNumber {
+  if (self.isShowingLatestResponse) {
+#ifdef UNITTEST
+    NSData *mockData = [[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"threadList" ofType:@"json"]]];
+    [self downloadOf:nil successed:YES result:mockData];
+    return;
+#endif
+    if (self.latestResponseDownloader.isDownloading) {
+      [self.latestResponseDownloader stop];
+    }
+    NSInteger maxPage = MAX(1, [czzTimelineManager sharedManager].selectedTimeline.maxPage);
+    pageNumber = MAX(1, MIN(maxPage, pageNumber));
+    self.latestResponseDownloader.pageNumber = pageNumber;
+    [self.latestResponseDownloader start];
+    return;
+  }
   if (!self.forum) {
     DDLogDebug(@"Forum not set, cannot load more.");
     return;
@@ -148,6 +191,7 @@
 }
 
 - (void)threadDownloaderCompleted:(czzThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads error:(NSError *)error {
+  self.lastDownloadError = success ? nil : error;
   if (success){
     ContentPage *page = [[ContentPage alloc] init];
     page.threads = threads;
@@ -155,6 +199,8 @@
     page.forum = self.forum;
     if (downloader == self.latestResponseDownloader) {
       self.latestResponses = page;
+      self.pageNumber = downloader.pageNumber;
+      self.totalPages = MAX(1, [czzTimelineManager sharedManager].selectedTimeline.maxPage);
     } else {
       self.latestResponses = nil;
       if (self.shouldHideImageForThisForum)
@@ -183,7 +229,11 @@
 
 - (void)pageNumberUpdated:(NSInteger)currentPage allPage:(NSInteger)allPage {
     DDLogDebug(@"%s : %ld/%ld", __PRETTY_FUNCTION__, (long)currentPage, (long)allPage);
-    self.totalPages = allPage;
+    if (self.isShowingLatestResponse) {
+        self.totalPages = MAX(1, [czzTimelineManager sharedManager].selectedTimeline.maxPage);
+    } else {
+        self.totalPages = allPage;
+    }
 }
 
 #pragma mark - Setters

@@ -4,6 +4,7 @@
 #import "czzForum.h"
 #import "czzForumGroup.h"
 #import "czzThreadDownloader.h"
+#import "czzTimelineManager.h"
 #import "czzForumsViewController.h"
 #import "czzThread.h"
 #import "czzCookieManager.h"

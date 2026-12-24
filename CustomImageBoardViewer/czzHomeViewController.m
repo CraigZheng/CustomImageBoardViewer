@@ -34,6 +34,8 @@
 #import "czzMiniThreadViewController.h"
 #import "czzBannerNotificationUtil.h"
 #import "czzAutoEndingRefreshControl.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
 
 #import <CoreText/CoreText.h>
 
@@ -311,9 +313,13 @@ static CGFloat const kHomeContainerInset = 8;
  This method would update the contents related to the table view
  */
 -(void)updateTableView {
-    NSString *title = self.homeViewManager.isShowingLatestResponse
-        ? @"时间线"
-        : (self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"A岛");
+    NSString *title;
+    if (self.homeViewManager.isShowingLatestResponse) {
+        czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
+        title = timeline.displayName.length ? timeline.displayName : @"时间线";
+    } else {
+        title = self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"A岛";
+    }
     self.navigationItem.title = title;
     [self.pageButton setTitleText:[NSString stringWithFormat:@"第 %ld 页", (long)self.homeViewManager.pageNumber]];
     NSString *host = [[NSURL URLWithString:czzSettingsCentre.sharedInstance.activeHost] host];
@@ -452,6 +458,10 @@ static CGFloat const kHomeContainerInset = 8;
     self.threadTableView.lastCellType = czzThreadViewCommandStatusCellViewTypeLoadMore;
     if (!wasSuccessful) {
         [self showWarning];
+        NSString *message = homeViewManager.lastDownloadError.localizedDescription;
+        if (message.length && ![message isEqualToString:@"下载失败"]) {
+            [czzBannerNotificationUtil displayMessage:message position:BannerNotificationPositionTop];
+        }
     }
 }
 

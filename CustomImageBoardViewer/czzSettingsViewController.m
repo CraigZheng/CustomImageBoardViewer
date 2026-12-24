@@ -24,6 +24,10 @@
 #import "czzAddForumTableViewController.h"
 #import "czzSubscriptionManager.h"
 #import "czzSubscriptionViewController.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
+#import "czzTimelinePicker.h"
+#import "czzForumsViewController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kSettingsRowCellIdentifier = @"CIVSettingsRowCell";
@@ -38,6 +42,7 @@ static NSString * const kAutoOpenCommand = @"图片下载完毕自动打开";
 static NSString * const kImageManagerButtonCommand = @"显示图片下载管理器";
 static NSString * const kDraftCommand = @"显示草稿";
 static NSString * const kRecordPageCommand = @"记录页码";
+static NSString * const kTimelineCommand = @"时间线";
 static NSString * const kImageManagerCommand = @"图片管理器";
 static NSString * const kCookieManagerCommand = @"饼干管理器";
 static NSString * const kSubscriptionsCommand = @"订阅";
@@ -301,7 +306,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
     self.sectionCommands = @[
         @[kSwitchCommandImage, kQuickScrollCommand, kCollapseCommand, kTextSizeCommand, kThemeCommand],
         imageCommands,
-        @[kDraftCommand, kRecordPageCommand],
+        @[kDraftCommand, kRecordPageCommand, kTimelineCommand],
         toolCommands,
         @[kVersionCommand, kPrivacyCommand]
     ];
@@ -383,6 +388,10 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         symbol = @"doc.text";
     } else if ([command isEqualToString:kRecordPageCommand]) {
         symbol = @"clock";
+    } else if ([command isEqualToString:kTimelineCommand]) {
+        symbol = @"clock.arrow.circlepath";
+        detail = [czzTimelineManager sharedManager].selectedTimeline.displayName ?: @"综合线";
+        showChevron = YES;
     } else if ([command isEqualToString:kImageManagerCommand]) {
         symbol = @"photo.on.rectangle";
         accentIcon = YES;
@@ -534,6 +543,12 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [self.navigationController pushViewController:[czzCookieManagerViewController new] animated:YES];
     } else if ([command isEqualToString:kSubscriptionsCommand]) {
         [self.navigationController pushViewController:[czzSubscriptionViewController new] animated:YES];
+    } else if ([command isEqualToString:kTimelineCommand]) {
+        [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
+            [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
+                                                                object:self
+                                                              userInfo:@{kPickedTimeline: @YES}];
+        }];
     } else if ([command isEqualToString:kMarkerManagerCommand]) {
         AddMarkerViewController *markerViewController = [[AddMarkerViewController alloc] initWithStyle:UITableViewStylePlain];
         CustomAppearanceNavigationController *nav = [[CustomAppearanceNavigationController alloc] initWithRootViewController:markerViewController];

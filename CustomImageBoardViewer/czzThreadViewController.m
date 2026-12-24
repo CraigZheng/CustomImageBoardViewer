@@ -599,6 +599,10 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 -(void)homeViewManager:(czzHomeViewManager *)threadViewManager downloadSuccessful:(BOOL)wasSuccessful {
     if (!wasSuccessful) {
         [self showWarning];
+        NSString *message = threadViewManager.lastDownloadError.localizedDescription;
+        if (message.length && ![message isEqualToString:@"下载失败"]) {
+            [czzBannerNotificationUtil displayMessage:message position:BannerNotificationPositionTop];
+        }
     }
 }
 

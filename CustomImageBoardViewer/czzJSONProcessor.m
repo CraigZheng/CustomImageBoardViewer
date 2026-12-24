@@ -39,6 +39,7 @@
 
 -(void)processThreadListFromData:(NSData *)jsonData forForum:(czzForum*)forum{
     processedThreads = [NSMutableArray new];
+    _lastErrorMessage = nil;
     NSError *error = nil;
     id parsedObjects = nil;
     if (jsonData) {
@@ -49,6 +50,7 @@
     NSString *failureReason = [self failureReasonForThreadListData:jsonData parsedObjects:parsedObjects error:error];
     if (failureReason) {
         DDLogDebug(@"%@", failureReason);
+        _lastErrorMessage = failureReason;
         [self notifyThreadListProcessed:NO];
         return;
     }
@@ -65,6 +67,7 @@
     }
     @catch (NSException *exception) {
         DDLogDebug(@"%@", exception);
+        _lastErrorMessage = exception.reason ?: @"线程列表解析失败";
         [self notifyThreadListProcessed:NO];
     }
 }
@@ -107,6 +110,7 @@
 
 -(void)processSubThreadFromData:(NSData *)jsonData forForum:(czzForum *)forum{
     processedThreads = [NSMutableArray new];
+    _lastErrorMessage = nil;
     NSError *error = nil;
     NSDictionary *parsedObjects = nil;
     if (jsonData) {
@@ -123,6 +127,7 @@
     }
     if (error || !parsedObjects) {
         DDLogDebug(@"%@", error);
+        _lastErrorMessage = error.localizedDescription ?: @"串内容解析失败";
         if ([delegate respondsToSelector:@selector(subThreadProcessedForThread:::)]) {
             [delegate subThreadProcessedForThread:nil :nil :NO];
         } else {
@@ -157,6 +162,7 @@
     }
     @catch (NSException *exception) {
         DDLogDebug(@"%@", exception);
+        _lastErrorMessage = exception.reason ?: @"串内容解析失败";
         if (delegate) {
             if ([delegate respondsToSelector:@selector(subThreadProcessedForThread::::)]) {
                 [delegate subThreadProcessedForThread:self :nil :nil :NO];

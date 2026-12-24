@@ -164,7 +164,10 @@
         }
     } else {
         // Inform delegate about the failure.
-        [self notifyDelegateSuccess:NO downloadedThreads:nil error:nil];
+        NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                             code:czzAPIErrorCodeNetwork
+                                         userInfo:@{NSLocalizedDescriptionKey: @"下载失败"}];
+        [self notifyDelegateSuccess:NO downloadedThreads:nil error:error];
     }
 }
 
@@ -185,8 +188,14 @@
 
 - (void)threadListProcessed:(czzJSONProcessor *)processor :(NSArray *)newThread :(BOOL)success {
     // TODO: give proper error.
+    NSError *error = nil;
+    if (!success) {
+        error = [NSError errorWithDomain:czzAPIErrorDomain
+                                    code:czzAPIErrorCodeServerEnvelope
+                                userInfo:@{NSLocalizedDescriptionKey: processor.lastErrorMessage ?: @"下载失败"}];
+    }
     [self notifyDelegatePageNumberUpdated:success ? self.pageNumber : self.pageNumber-- total:INT32_MAX];
-    [self notifyDelegateSuccess:success downloadedThreads:newThread error:nil];
+    [self notifyDelegateSuccess:success downloadedThreads:newThread error:error];
 }
 
 - (void)subThreadProcessedForThread:(czzJSONProcessor *)processor :(czzThread *)parentThread :(NSArray *)newThread :(BOOL)success {
@@ -198,7 +207,13 @@
                                     total:self.totalPages];
     
     // Notify delegate about the successful download.
-    [self notifyDelegateSuccess:success downloadedThreads:newThread error:nil];
+    NSError *error = nil;
+    if (!success) {
+        error = [NSError errorWithDomain:czzAPIErrorDomain
+                                    code:czzAPIErrorCodeServerEnvelope
+                                userInfo:@{NSLocalizedDescriptionKey: processor.lastErrorMessage ?: @"下载失败"}];
+    }
+    [self notifyDelegateSuccess:success downloadedThreads:newThread error:error];
 }
 
 @end

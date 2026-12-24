@@ -26,5 +26,6 @@
 -(void)processSubThreadFromData:(NSData*)jsonData forForum:(czzForum*)forum;
 
 @property (weak, nonatomic) id<czzJSONProcessorDelegate> delegate;
+@property (nonatomic, copy, readonly) NSString *lastErrorMessage;
 @end
 

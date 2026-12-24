@@ -47,6 +47,7 @@
 @property (nonatomic, strong) ContentPage *latestResponses;
 @property (nonatomic, strong) czzThreadDownloader *downloader;
 @property (nonatomic, assign) BOOL isShowingLatestResponse;
+@property (nonatomic, strong, readonly) NSError *lastDownloadError;
 
 - (void)refresh;
 - (void)reloadData;

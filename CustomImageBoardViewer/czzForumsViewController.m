@@ -13,6 +13,9 @@
 #import "czzForum.h"
 #import "czzForumManager.h"
 #import "czzHomeViewManager.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
+#import "czzTimelinePicker.h"
 #import "czzMoreInfoViewController.h"
 #import "NSString+HTML.h"
 #import "SlideNavigationController.h"
@@ -413,7 +416,8 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     id item = self.sectionForums[indexPath.section][indexPath.row];
     if (item == [NSNull null]) {
         BOOL selected = [czzHomeViewManager sharedManager].isShowingLatestResponse;
-        [cell configureWithTitle:@"时间线" symbol:@"clock" selected:selected favourite:NO];
+        NSString *name = [czzTimelineManager sharedManager].selectedTimeline.displayName ?: @"综合线";
+        [cell configureWithTitle:[NSString stringWithFormat:@"时间线 · %@", name] symbol:@"clock" selected:selected favourite:NO];
         return cell;
     }
     czzForum *forum = (czzForum *)item;
@@ -431,9 +435,13 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     id item = self.sectionForums[indexPath.section][indexPath.row];
     if (item == [NSNull null]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
-                                                            object:self
-                                                          userInfo:@{kPickedTimeline: @YES}];
+        [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
+            [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
+                                                                object:self
+                                                              userInfo:@{kPickedTimeline: @YES}];
+            [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
+        }];
+        return;
     } else if ([item isKindOfClass:[czzForum class]]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
                                                             object:self
