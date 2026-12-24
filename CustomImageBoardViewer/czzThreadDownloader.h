@@ -30,6 +30,8 @@
 @property (nonatomic, strong) czzForum *parentForum;
 @property (nonatomic, readonly) BOOL isDownloading;
 @property (nonatomic, readonly) NSString * targetURLString;
+// Use the server-side PO filter endpoint (Api/po?id=&page=) instead of Api/thread.
+@property (nonatomic, assign) BOOL usePOEndpoint;
 @property (nonatomic, copy) void(^completionHandler)(BOOL success, NSArray *downloadedThreads, NSError *error);
 
 - (instancetype)initWithForum:(czzForum *)forum;

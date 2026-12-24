@@ -6,6 +6,9 @@
 #import <XCTest/XCTest.h>
 #import "czzThread.h"
 #import "czzJSONProcessor.h"
+#import "czzThreadDownloader.h"
+#import "czzThreadViewManager.h"
+#import "czzAPIClient.h"
 
 @interface CZJSONProcessorRecorder : NSObject <czzJSONProcessorDelegate>
 @property (nonatomic, assign) BOOL called;
@@ -115,6 +118,39 @@
     [processor processSubThreadFromData:gate forForum:nil];
     XCTAssertTrue(subRecorder.called);
     XCTAssertFalse(subRecorder.success);
+}
+
+- (void)testPOEndpointURL {
+    czzThread *thread = [czzThread new];
+    thread.ID = 52752005;
+    czzThreadDownloader *downloader = [[czzThreadDownloader alloc] initWithForum:nil andThread:thread];
+    downloader.pageNumber = 2;
+    downloader.usePOEndpoint = YES;
+    NSURLComponents *components = [NSURLComponents componentsWithString:downloader.targetURLString];
+    XCTAssertEqualObjects(components.path, @"/Api/po");
+    NSDictionary *items = [NSDictionary dictionaryWithObjects:[components.queryItems valueForKey:@"value"]
+                                                     forKeys:[components.queryItems valueForKey:@"name"]];
+    XCTAssertEqualObjects(items[@"id"], @"52752005");
+    XCTAssertEqualObjects(items[@"page"], @"2");
+
+    NSURL *backup = [czzAPIClient backupURLForPrimaryURL:components.URL];
+    XCTAssertEqualObjects(backup.host, @"api.nmb.best");
+    XCTAssertEqualObjects(backup.path, @"/api/po");
+    XCTAssertTrue([backup.query containsString:@"id=52752005"]);
+}
+
+- (void)testViewManagerForwardsServerPOFlag {
+    czzThread *thread = [czzThread new];
+    thread.ID = 52752005;
+    czzThreadViewManager *manager = [[czzThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.shouldUseServerSidePOFilter = YES;
+    manager.downloader.pageNumber = 3;
+    XCTAssertTrue(manager.downloader.usePOEndpoint);
+    XCTAssertTrue([manager.downloader.targetURLString containsString:@"/Api/po"]);
+    XCTAssertTrue([manager.downloader.targetURLString containsString:@"page=3"]);
+    manager.shouldUseServerSidePOFilter = NO;
+    XCTAssertFalse(manager.downloader.usePOEndpoint);
+    XCTAssertTrue([manager.downloader.targetURLString containsString:@"/Api/thread"]);
 }
 
 @end

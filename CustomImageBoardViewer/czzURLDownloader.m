@@ -163,11 +163,16 @@
     if ((!_targetURL)) {
         // Add bundle identifier and app ID to the target URL
         NSString *targetURLString = targetURL.absoluteString;
-        if ([targetURLString rangeOfString:@"?"].location == NSNotFound) {
+        BOOL hasQuery = [targetURLString rangeOfString:@"?"].location != NSNotFound;
+        if (!hasQuery) {
             targetURLString = [targetURLString stringByAppendingString:@"?"]; // Adding ? sign at the end to allow parsing by PHP.
         }
-        targetURLString = [targetURLString stringByAppendingFormat:@"&appID=%@", [UIApplication appId]];
-        targetURLString = [targetURLString stringByAppendingFormat:@"&version=%@", [UIApplication bundleVersion]];
+        if ([targetURLString rangeOfString:@"appID="].location == NSNotFound) {
+            targetURLString = [targetURLString stringByAppendingFormat:@"%@appID=%@", hasQuery ? @"&" : @"", [UIApplication appId]];
+        }
+        if ([targetURLString rangeOfString:@"version="].location == NSNotFound) {
+            targetURLString = [targetURLString stringByAppendingFormat:@"&version=%@", [UIApplication bundleVersion]];
+        }
 
         _targetURL = [NSURL URLWithString:targetURLString];
     } else {

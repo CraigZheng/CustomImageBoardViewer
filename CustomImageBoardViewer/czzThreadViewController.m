@@ -723,6 +723,10 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 }
 
 - (IBAction)togglePOOnlyModeAction:(id)sender {
+    self.threadViewManager.shouldUseServerSidePOFilter = self.poOnlySwitch.isOn;
+    if (self.threadViewManager.parentThread.ID > 0) {
+        [self.threadViewManager jumpToPage:MAX(1, self.threadViewManager.pageNumber)];
+    }
     [self updateTableView];
 }
 

@@ -100,6 +100,17 @@
 }
 
 - (NSString *)targetURLString {
+    if (self.parentThread && self.usePOEndpoint) {
+        NSString *base = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
+        if (!base.length) {
+            base = @"https://www.nmbxd1.com";
+        }
+        NSURL *url = [czzAPIClient URLForAPIPath:@"/Api/po"
+                                            query:@{@"id": @(self.parentThread.ID), @"page": @(self.pageNumber)}
+                                          baseURL:base
+                                           backup:NO];
+        return url.absoluteString;
+    }
     NSString *targetURLString;
 
     // Thread have higher priority than forum.

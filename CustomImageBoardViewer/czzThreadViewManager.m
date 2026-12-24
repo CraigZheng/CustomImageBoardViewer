@@ -313,6 +313,12 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     }];
 }
 
+- (void)setShouldUseServerSidePOFilter:(BOOL)shouldUseServerSidePOFilter {
+    _shouldUseServerSidePOFilter = shouldUseServerSidePOFilter;
+    _downloader.usePOEndpoint = shouldUseServerSidePOFilter;
+    self.massiveDownloader.usePOEndpoint = shouldUseServerSidePOFilter;
+}
+
 - (void)loadMoreThreads {
     if (self.threads.lastObject.realThreadCount >= settingCentre.response_per_page) {
         [self loadMoreThreads:self.threads.lastObject.pageNumber + 1];
@@ -389,6 +395,7 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     if (!_downloader) {
         _downloader = [[czzThreadDownloader alloc] initWithForum:self.forum andThread:self.parentThread];
     }
+    _downloader.usePOEndpoint = self.shouldUseServerSidePOFilter;
     _downloader.parentForum = self.forum;
     _downloader.parentThread = self.parentThread;
     _downloader.delegate = self;

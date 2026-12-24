@@ -21,6 +21,9 @@
 @property (weak, nonatomic) id<czzThreadViewManagerDelegate> delegate;
 @property (readonly, nonatomic) BOOL isMassiveDownloading;
 @property (readonly, nonatomic) NSInteger totalPages;
+// When enabled, pages are fetched from Api/po instead of Api/thread and then
+// filtered server-side (kept per-thread; the UI toggle drives this).
+@property (nonatomic, assign) BOOL shouldUseServerSidePOFilter;
 
 - (void)reset;
 - (void)loadAll;
