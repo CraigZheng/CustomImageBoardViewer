@@ -49,3 +49,11 @@
 - 4.46 (build 4.46.5) uploaded 2026-12-24 for **TestFlight only** (not submitted to App Store
   review), delivery/build `a2b2edec-5ad2-4c7c-badd-32c5ae7f925d`, processing VALID. Restores the
   image download manager as a compact icon-only thread toolbar item (`ee0676a6`, `eded55d3`).
+- 4.47 (build 4.47.3) uploaded and submitted for App Store review 2026-12-25; delivery/build
+  `ff78f441-29d9-46f6-9860-fd2b8692725d`, IMPORT-STATUS/VALID, processing VALID,
+  APP_STORE_ELIGIBLE, min iOS 15.0, same SDK 90725 warning. Fixes the Thread detail floating
+  image-manager FAB clipping (`e30f99bf`, `4074dd05`); 4.47.2 was a pre-fix TestFlight-only upload.
+  App Store version 4.47 `97629c64-3b47-4438-80aa-e4f0d4611ab3` kept the same 18 screenshots from
+  4.46, zh-Hans release notes `修复了一些小问题，提升使用体验。`, build 4.47.3 attached, review
+  submission `beaa09d1-688d-4e11-b7af-7dadcdde766b` state WAITING_FOR_REVIEW
+  (submitted 2026-12-24T14:37:02.565Z). 4.46 was READY_FOR_SALE before this submission.

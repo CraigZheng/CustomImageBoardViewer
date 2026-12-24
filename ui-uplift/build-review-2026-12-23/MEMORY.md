@@ -300,3 +300,35 @@ and iterate.
   PROCESSINGSTATE VALID, APP_STORE_ELIGIBLE.
 - **TestFlight only:** did not create or submit a review submission for 4.46.5. The existing App Store
   version 4.46 submission remains WAITING_FOR_REVIEW with build 4.46.4.
+
+### Step 11 — review Thread detail FAB fix, visual pass, 4.47 (4.47.3) TestFlight + App Store submission
+
+- Uncommitted changes reviewed: `czzThreadViewController.m` had the trailing/bottom constraints
+  reversed (`safeArea == postContainer - inset`, pushing both 60pt containers offscreen) with a
+  20pt trailing inset; reordered to `container == safeArea - 8` (Home parity, FAB maxX 12pt inside
+  the safe area). `VerifyFrames` asserts the container maxX and the unclipped 52pt FAB; added a
+  non-vacuous `foundFAB` assertion. Commit `e30f99bf`.
+- Verification: `VerifyFrames` targeted → 4/4 pass; full `xcodebuild test` (iPhone 17 Pro
+  simulator, iOS 26.4.1) → same 4 pre-existing failures (`testNotification`,
+  `testNotificationDownloader`, `testSettingsCentre`,
+  `czzMassiveThreadDownloaderTest/testMassiveDownloader`).
+- Visual pass: synced `/tmp/civ-tour` with HEAD, rebuilt the Debug simulator app and ran the
+  34-screen tour to `/tmp/civ-shots-r5`; downscaled (max 1200px) before viewing. Thread detail
+  (light/dark/replies/load-more) FAB is fully visible and unclipped; Home/quick-scroll/drawer/
+  composers/settings/library/cookie/image manager all match the mock. No remaining visual defects
+  found. Ran `xcrun simctl shutdown all` after every simulator run and confirmed none booted.
+- Version bump commit `4074dd05`: `CURRENT_PROJECT_VERSION = 4.47.3` (Debug + Release),
+  `AC-emoticon/Info.plist` 4.47.3, Settings fallback 4.47.3; `MARKETING_VERSION` stays 4.47.
+- Archive/export: `/tmp/CIVRelease-473/CustomImageBoardViewer-4.47.3.xcarchive` →
+  `/tmp/CIVRelease-473/export/CustomImageBoardViewer.ipa` (4,071,164 bytes; 4.47 / 4.47.3; manual
+  profile `X岛匿名版 4.46 App Store`). `altool --validate-app` → VERIFY SUCCEEDED (SDK 90725 only).
+- Upload: **UPLOAD SUCCEEDED**, delivery/build `ff78f441-29d9-46f6-9860-fd2b8692725d`; build status
+  VERSION 4.47.3, IMPORT-STATUS VALID, PROCESSINGSTATE VALID, APP_STORE_ELIGIBLE.
+- App Store version 4.47 created (`97629c64-3b47-4438-80aa-e4f0d4611ab3`; 4.46 was READY_FOR_SALE at
+  start). App Store Connect auto-carried the zh-Hans metadata and the 4.46 screenshots to
+  localization `b4a00903-2c63-457e-9d83-0f4b61893b84` (APP_IPHONE_61, APP_IPHONE_67,
+  APP_IPAD_PRO_3GEN_129; 6 COMPLETE screenshots each, checksums matched the 4.46 uploads). PATCHed
+  zh-Hans `whatsNew` to `修复了一些小问题，提升使用体验。`; attached build 4.47.3.
+- Review submission `beaa09d1-688d-4e11-b7af-7dadcdde766b` created, version 4.47 item added, and
+  submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-24T14:37:02.565Z; appStoreVersion
+  state WAITING_FOR_REVIEW.
