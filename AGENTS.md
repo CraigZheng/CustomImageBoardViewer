@@ -46,3 +46,6 @@
   `87dbbbaa-2cd5-41d1-a017-bfa488705863`, state WAITING_FOR_REVIEW). Fresh screenshots uploaded for
   APP_IPHONE_61 (1206×2622), APP_IPHONE_67 (1320×2868), APP_IPAD_PRO_3GEN_129 (2064×2752); legacy
   inherited sets were removed from 4.46. App Store previously live at 4.45.
+- 4.46 (build 4.46.5) uploaded 2026-12-24 for **TestFlight only** (not submitted to App Store
+  review), delivery/build `a2b2edec-5ad2-4c7c-badd-32c5ae7f925d`, processing VALID. Restores the
+  image download manager as a compact icon-only thread toolbar item (`ee0676a6`, `eded55d3`).

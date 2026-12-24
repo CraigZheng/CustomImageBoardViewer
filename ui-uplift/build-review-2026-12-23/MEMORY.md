@@ -272,3 +272,31 @@ and iterate.
 - Review submission `87dbbbaa-2cd5-41d1-a017-bfa488705863` created, version 4.46 item added, and
   submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-24T04:29:30.334Z; appStoreVersion
   state WAITING_FOR_REVIEW.
+
+### Step 10 — restore image download manager in thread detail; TestFlight 4.46 (4.46.5)
+
+- User asked to bring the image download manager icon back to Thread detail without covering content.
+  Implementation (commit `ee0676a6`):
+  - `czzThreadViewController.m`: added an icon-only `photo.stack` toolbar item (accessibility
+    “图片下载管理器”) between 分享 and 下载. The system bar item is sanitized to a compact 36 pt
+    custom-view button (`civ_sanitizeBarButtonLayout`) and tinted `secondaryInk` so it matches the
+    other toolbar items; it has no floating FAB and never overlaps replies.
+  - `imageManagerAction:` resets the unviewed count and presents
+    `czzShortImageManagerCollectionViewController` as the sheet (same “图片下载” sheet the old FAB
+    opened; includes 全部暂停 / 打开图片管理器).
+  - Toolbar order: 回复 / 收藏 / 分享 / [image queue icon] / [下载 when 3+ pages left] / page pill.
+  - Tests: `VerifyThreadNavigationBar` updated to 9 items (five actions + four spacers),
+    `VerifyBarButtons` updated for the display-only Home page pill, and a new
+    `VerifyFrames.testThreadToolbarIncludesImageDownloadManager` assertion; targeted tests
+    (VerifyBarButtons, VerifyDownloadButton, VerifyFrames, VerifyThreadNavigationBar) → **8/8 pass**.
+- Visual verification on simulator tour (`/tmp/civ-shots-threadimg3`): icon renders grey beside
+  分享; page pill (`1 / 40`) keeps right margin and is not clipped; no floating overlay. After every
+  simulator run executed `xcrun simctl shutdown all` and verified no booted devices.
+- Version: user requested 4.6 (4.6.5) but confirmed using **4.46 (4.46.5)** directly. Bump commit
+  `eded55d3` (project + `AC-emoticon/Info.plist` + Settings fallback).
+- Archive/export `/tmp/CIVRelease-465/...` → IPA 4.46 / 4.46.5 (4,071,143 bytes); validate succeeded
+  (SDK 90725 warning only); `altool --upload-app` → **UPLOAD SUCCEEDED**, delivery
+  `a2b2edec-5ad2-4c7c-badd-32c5ae7f925d`; build status `VERSION: 4.46.5`, IMPORT-STATUS VALID,
+  PROCESSINGSTATE VALID, APP_STORE_ELIGIBLE.
+- **TestFlight only:** did not create or submit a review submission for 4.46.5. The existing App Store
+  version 4.46 submission remains WAITING_FOR_REVIEW with build 4.46.4.
