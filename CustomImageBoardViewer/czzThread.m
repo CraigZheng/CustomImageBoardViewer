@@ -132,6 +132,23 @@
             self.lock = [[data objectForKey:@"lock"] boolValue];
             self.sage = [[data objectForKey:@"sage"] boolValue];
             self.admin = [[data objectForKey:@"admin"] boolValue];
+            id remain = [data objectForKey:@"RemainReplies"]
+                ?: [data objectForKey:@"remainReplies"]
+                ?: [data objectForKey:@"remainReplys"];
+            self.remainReplies = [remain respondsToSelector:@selector(integerValue)] ? [remain integerValue] : 0;
+            id hideValue = [data objectForKey:@"Hide"] ?: [data objectForKey:@"hide"];
+            self.hidden = [hideValue respondsToSelector:@selector(boolValue)] ? [hideValue boolValue] : NO;
+            id statusValue = [data objectForKey:@"status"];
+            if ([statusValue isKindOfClass:[NSString class]]) {
+                self.status = statusValue;
+            } else if ([statusValue respondsToSelector:@selector(stringValue)]) {
+                self.status = [statusValue stringValue];
+            }
+            NSString *rawUserHash = [data objectForKey:@"user_hash"];
+            NSString *rawTitle = [data objectForKey:@"title"];
+            BOOL missingFID = [data objectForKey:@"fid"] == nil || [[data objectForKey:@"fid"] isKindOfClass:[NSNull class]];
+            self.isTips = ([rawUserHash isKindOfClass:[NSString class]] && [rawUserHash isEqualToString:@"Tips"]) ||
+                ([rawTitle isKindOfClass:[NSString class]] && [rawTitle isEqualToString:@"Tips"] && missingFID);
             
             self.responseCount = [[data objectForKey:@"ReplyCount"] integerValue];
         }
@@ -271,6 +288,10 @@
     [encoder encodeBool:self.lock forKey:@"lock"];
     [encoder encodeBool:self.sage forKey:@"sage"];
     [encoder encodeBool:self.admin forKey:@"admin"];
+    [encoder encodeInteger:self.remainReplies forKey:@"remainReplies"];
+    [encoder encodeBool:self.hidden forKey:@"hidden"];
+    [encoder encodeObject:self.status forKey:@"status"];
+    [encoder encodeBool:self.isTips forKey:@"isTips"];
     [encoder encodeObject:self.postDateTime forKey:@"postDateTime"];
     [encoder encodeObject:self.updateDateTime forKey:@"updateDateTime"];
     [encoder encodeObject:self.replyToList forKey:@"replyToList"];
@@ -293,6 +314,10 @@
             self.lock = [decoder decodeBoolForKey:@"lock"];
             self.sage = [decoder decodeBoolForKey:@"sage"];
             self.admin = [decoder decodeBoolForKey:@"admin"];
+            self.remainReplies = [decoder decodeIntegerForKey:@"remainReplies"];
+            self.hidden = [decoder decodeBoolForKey:@"hidden"];
+            self.status = [decoder decodeObjectForKey:@"status"];
+            self.isTips = [decoder decodeBoolForKey:@"isTips"];
             self.postDateTime = [decoder decodeObjectForKey:@"postDateTime"];
             self.updateDateTime = [decoder decodeObjectForKey:@"updateDateTime"];
             self.replyToList = [decoder decodeObjectForKey:@"replyToList"];

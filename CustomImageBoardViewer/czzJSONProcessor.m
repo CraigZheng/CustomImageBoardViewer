@@ -57,7 +57,7 @@
         //thread list data
         for (NSDictionary *rawThreadData in (NSArray *)parsedObjects) {
             czzThread *newThread = [[czzThread alloc] initWithJSONDictionary:rawThreadData];
-            if (newThread) {
+            if (newThread && !newThread.isTips) {
                 [processedThreads addObject:newThread];
             }
         }
@@ -137,7 +137,9 @@
         NSArray* parsedThreadData = [parsedObjects jsonValueWithKey:@"Replies"];
         for (NSDictionary *rawThreadData in parsedThreadData) {
             czzThread *newThread = [[czzThread alloc] initWithJSONDictionary:rawThreadData];
-            if (newThread) {
+            // Tips is a pseudo-reply injected by the server, not a real reply;
+            // keeping it out here keeps short-page detection and counts honest.
+            if (newThread && !newThread.isTips) {
                 [processedThreads addObject:newThread];
             }
         }

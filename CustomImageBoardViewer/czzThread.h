@@ -26,6 +26,14 @@
 @property (assign, nonatomic) BOOL lock;
 @property (assign, nonatomic) BOOL sage;
 @property (assign, nonatomic) BOOL admin;
+// Reply count still remaining after the preview replies returned on list pages.
+@property (assign, nonatomic) NSInteger remainReplies;
+// Server-side moderation flag (Hide) and post status (e.g. "n" in ref replies).
+@property (assign, nonatomic) BOOL hidden;
+@property (strong, nonatomic) NSString *status;
+// The "Tips" pseudo-reply injected on page one is not a real reply and must
+// not be counted or paged as one.
+@property (assign, nonatomic) BOOL isTips;
 @property (strong, nonatomic) NSDate *postDateTime;
 @property (strong, nonatomic) NSDate *updateDateTime;
 @property (assign, nonatomic) NSInteger parentID;
