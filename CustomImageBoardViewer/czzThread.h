@@ -52,6 +52,13 @@ extern NSString * const kCZThreadSpoilerAttributeName;
 - (instancetype)initWithJSONDictionary:(NSDictionary*)data;
 - (instancetype)initWithThreadID:(NSInteger)threadID;
 - (instancetype)initWithParentID:(NSInteger)parentID;
+// Non-blocking equivalent of initWithThreadID: for UI paths that must not
+// freeze the main thread. Completion is always delivered on the main queue.
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion;
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                    session:(NSURLSession *)session
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion;
 
 -(czzWKThread *)watchKitThread;
 

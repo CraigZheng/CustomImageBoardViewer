@@ -343,6 +343,9 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   if (settingCentre.userDefRecordPageNumber) {
     [self.threadViewManager restorePreviousState];
   }
+  if (self.initialPage > 0) {
+    self.threadViewManager.pageNumber = MAX(1, self.initialPage);
+  }
   // The manager for the table view.
   self.threadTableView.dataSource = self.threadTableViewManager;
   self.threadTableView.delegate = self.threadTableViewManager;
@@ -391,9 +394,16 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   // Update bar buttons. The advance button shows the current page number.
   NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
   NSInteger totalPages = MAX(1, self.threadViewManager.totalPages);
-  [self.pageNumberButton setTitleText:totalPages > 1
-      ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
-      : [NSString stringWithFormat:@"%ld", (long)currentPage]];
+  BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
+  if (poMode) {
+    // Api/po keeps the total ReplyCount of the full thread, so showing
+    // "current / totalPages" would be misleading. Only the PO page is known.
+    [self.pageNumberButton setTitleText:[NSString stringWithFormat:@"PO 第 %ld 页", (long)currentPage]];
+  } else {
+    [self.pageNumberButton setTitleText:totalPages > 1
+        ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
+        : [NSString stringWithFormat:@"%ld", (long)currentPage]];
+  }
   
   // Star button image - on or off. civ_sanitizeBarButtonLayout replaces the bar
   // item's image with a custom view and nils the item's image, so the glyph has
@@ -529,8 +539,14 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 
 #pragma mark - jump to and download controls
 -(void)PromptForJumpToPage{
-    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"跳页: %ld/%ld", (long) self.threadViewManager.threads.lastObject.pageNumber, (long) self.threadViewManager.totalPages]
-                                                                            message:nil
+    BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
+    NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
+    NSString *title = poMode
+        ? [NSString stringWithFormat:@"PO 跳页: 第 %ld 页", (long)currentPage]
+        : [NSString stringWithFormat:@"跳页: %ld/%ld", (long)currentPage, (long)self.threadViewManager.totalPages];
+    NSString *message = poMode ? @"只看 PO 模式按 PO 页序跳转，总页数未知。" : nil;
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title
+                                                                            message:message
                                                                      preferredStyle:UIAlertControllerStyleAlert];
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textInputField) {
         textInputField.keyboardType = UIKeyboardTypeNumberPad;
@@ -544,7 +560,9 @@ static CGFloat const kThreadContainerTrailingInset = 8;
         if (newPageNumber > 0){
             [weakSelf.threadViewManager jumpToPage:newPageNumber];
             [weakSelf updateTableView];
-            [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
+            [czzBannerNotificationUtil displayMessage:poMode
+                ? [NSString stringWithFormat:@"跳到 PO 第 %ld 页...", (long)newPageNumber]
+                : [NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
                                              position:BannerNotificationPositionTop];
         } else {
             [czzBannerNotificationUtil displayMessage:@"页码无效..."
@@ -608,10 +626,19 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 
 -(void)homeViewManager:(czzHomeViewManager *)threadViewManager threadContentProcessed:(BOOL)wasSuccessul newThreads:(NSArray *)newThreads allThreads:(NSArray *)allThreads {
     if (wasSuccessul) {
-        czzThread *parentThread = self.threadViewManager.parentThread;
-        if (parentThread) {
-            [[czzSubscriptionManager sharedManager] markThreadSeen:parentThread
-                                                         replyCount:parentThread.responseCount];
+        czzThreadViewManager *threadManager = (czzThreadViewManager *)threadViewManager;
+        czzThread *parentThread = threadManager.parentThread ?: self.threadViewManager.parentThread;
+        if (parentThread && !threadManager.shouldUseServerSidePOFilter) {
+            NSInteger perPage = MAX(1, settingCentre.response_per_page);
+            NSInteger totalReplies = MAX(0, parentThread.responseCount);
+            NSInteger totalPages = MAX(1, (NSInteger)ceil((double)totalReplies / (double)perPage));
+            NSInteger loadedPage = MAX(1, threadManager.pageNumber);
+            BOOL isLatestPage = loadedPage >= totalPages;
+            NSInteger seenThrough = isLatestPage ? totalReplies : MIN(totalReplies, loadedPage * perPage);
+            [[czzSubscriptionManager sharedManager] recordReadProgressForThread:parentThread
+                                                                      replyCount:totalReplies
+                                                                     seenThrough:seenThrough
+                                                                      markAllRead:isLatestPage];
         }
         if (newThreads.count) {
             self.threadViewManager = (czzThreadViewManager*)threadViewManager;

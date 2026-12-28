@@ -8,6 +8,7 @@
 #import "czzTimelineManager.h"
 #import "czzTimelinePicker.h"
 #import "czzSettingsCentre.h"
+#import "czzHomeViewManager.h"
 
 @interface czzTimelineTests : XCTestCase
 @end
@@ -82,6 +83,81 @@
     [manager selectTimelineID:original];
     XCTAssertEqual(manager.selectedTimelineID, original);
     XCTAssertNotNil(manager.selectedTimeline);
+}
+
+- (void)testTimelineCacheHasTTLAndExpires {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    id savedTimelines = [defaults objectForKey:@"czzCachedTimelines.v1"];
+    id savedTimestamp = [defaults objectForKey:@"czzCachedTimelinesTimestamp"];
+    [defaults setObject:@[@{
+        @"id": @1, @"name": @"综合线", @"display_name": @"综合线",
+        @"notice": @"测试公告", @"max_page": @20
+    }] forKey:@"czzCachedTimelines.v1"];
+    [defaults setDouble:[[NSDate date] timeIntervalSince1970] forKey:@"czzCachedTimelinesTimestamp"];
+    [defaults synchronize];
+
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    [manager reload];
+    XCTAssertTrue([manager hasFreshCachedTimelines]);
+    [defaults setDouble:[[NSDate date] timeIntervalSince1970] - [czzTimelineManager timelineListCacheTTL] - 1
+                 forKey:@"czzCachedTimelinesTimestamp"];
+    [defaults synchronize];
+    [manager reload];
+    XCTAssertFalse([manager hasFreshCachedTimelines],
+                   @"stale timeline cache must trigger a refresh");
+
+    if (savedTimelines) {
+        [defaults setObject:savedTimelines forKey:@"czzCachedTimelines.v1"];
+    } else {
+        [defaults removeObjectForKey:@"czzCachedTimelines.v1"];
+    }
+    if (savedTimestamp) {
+        [defaults setObject:savedTimestamp forKey:@"czzCachedTimelinesTimestamp"];
+    } else {
+        [defaults removeObjectForKey:@"czzCachedTimelinesTimestamp"];
+    }
+    [defaults synchronize];
+    [manager reload];
+}
+
+- (void)testHomeViewManagerFiltersTimelineThreadsBySourceForum {
+    Class pageClass = NSClassFromString(@"CustomImageBoardViewer.ContentPage")
+        ?: NSClassFromString(@"ContentPage");
+    XCTAssertNotNil(pageClass);
+    id page = [[pageClass alloc] init];
+    NSMutableArray<czzThread *> *threads = [NSMutableArray new];
+    for (NSNumber *fidNumber in @[@4, @17, @4]) {
+        czzThread *thread = [czzThread new];
+        thread.ID = 1000 + threads.count;
+        thread.fid = fidNumber.integerValue;
+        [threads addObject:thread];
+    }
+    [page setValue:threads forKey:@"threads"];
+    [page setValue:@1 forKey:@"pageNumber"];
+    czzHomeViewManager *manager = [[czzHomeViewManager alloc] init];
+    manager.isShowingLatestResponse = YES;
+    [manager setValue:page forKey:@"latestResponses"];
+    XCTAssertEqual(manager.threads.count, 1u);
+    id firstPage = manager.threads.firstObject;
+    NSArray<czzThread *> *pageThreads = [firstPage valueForKey:@"threads"];
+    XCTAssertEqual(pageThreads.count, 3u);
+
+    manager.timelineSourceForumFilterID = 4;
+    firstPage = manager.threads.firstObject;
+    pageThreads = [firstPage valueForKey:@"threads"];
+    XCTAssertEqual(pageThreads.count, 2u);
+    for (czzThread *thread in pageThreads) {
+        XCTAssertEqual(thread.fid, 4);
+    }
+    manager.timelineSourceForumFilterID = 17;
+    firstPage = manager.threads.firstObject;
+    pageThreads = [firstPage valueForKey:@"threads"];
+    XCTAssertEqual(pageThreads.count, 1u);
+    XCTAssertEqual(pageThreads.firstObject.fid, 17);
+    manager.timelineSourceForumFilterID = 0;
+    firstPage = manager.threads.firstObject;
+    pageThreads = [firstPage valueForKey:@"threads"];
+    XCTAssertEqual(pageThreads.count, 3u);
 }
 
 @end

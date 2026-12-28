@@ -12,6 +12,46 @@
 #import "czzThread.h"
 #import "czzThreadViewManager.h"
 #import "czzForum.h"
+#import "czzAPIClient.h"
+#import "czzSettingsCentre.h"
+
+@interface CZMassiveURLProtocol : NSURLProtocol
++ (void)setDelay:(NSTimeInterval)delay;
++ (void)reset;
+@end
+
+@interface CZMassiveURLProtocol ()
+@property (atomic, assign) BOOL stopped;
+@end
+
+static NSTimeInterval sMassiveDelay = 0;
+
+@implementation CZMassiveURLProtocol
++ (BOOL)canInitWithRequest:(NSURLRequest *)request { return request.URL.scheme.length > 0; }
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
++ (void)setDelay:(NSTimeInterval)delay { sMassiveDelay = delay; }
++ (void)reset { sMassiveDelay = 0; }
+- (void)startLoading {
+    NSURLRequest *request = self.request;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sMassiveDelay * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (self.stopped) {
+            return;
+        }
+        NSData *data = [@"{\"id\":52752005,\"ReplyCount\":100,\"Replies\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
+        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                                  statusCode:200
+                                                                 HTTPVersion:@"HTTP/1.1"
+                                                                headerFields:nil];
+        [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+        [self.client URLProtocol:self didLoadData:data];
+        [self.client URLProtocolDidFinishLoading:self];
+    });
+}
+- (void)stopLoading {
+    self.stopped = YES;
+}
+@end
 
 @interface czzMassiveThreadDownloader (CZTesting)
 - (void)subThreadProcessedForThread:(czzJSONProcessor *)processor :(czzThread *)parentThread :(NSArray *)newThread :(BOOL)success;
@@ -169,6 +209,38 @@
     XCTAssertNotNil(manager.createdDownloader);
     XCTAssertTrue(manager.createdDownloader.usePOEndpoint);
     XCTAssertEqual(manager.createdDownloader.pageNumber, 1);
+}
+
+- (void)testBackupFailoverDoesNotEmitPrematureTerminalFailure {
+    [CZMassiveURLProtocol reset];
+    [CZMassiveURLProtocol setDelay:0.5];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZMassiveURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    [[czzAPIClient sharedClient] setCachedBackupHosts:@[@"https://api.nmb.best"]];
+
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 100;
+    czzMassiveThreadDownloader *downloader = [[czzMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.usePOEndpoint = YES;
+    downloader.pageNumber = 1;
+    [downloader setValue:session forKey:@"session"];
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+
+    NSURL *primaryURL = [NSURL URLWithString:@"https://www.nmbxd1.com/Api/po?id=52752005&page=1"];
+    [downloader downloadOf:primaryURL successed:NO result:nil];
+    XCTAssertTrue(downloader.isBackupRetryInProgress,
+                  @"failure must start the backup retry instead of terminating");
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    XCTAssertFalse(delegate.completed,
+                   @"terminal failure must not be emitted while the backup retry is in flight");
+    XCTAssertTrue(downloader.isDownloading,
+                  @"progress should remain active during backup retry");
+    [downloader stop];
+    [session invalidateAndCancel];
+    [CZMassiveURLProtocol reset];
 }
 
 @end

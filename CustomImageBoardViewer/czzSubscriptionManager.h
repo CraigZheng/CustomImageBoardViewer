@@ -9,6 +9,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#import "czzSubscriptionSecretStore.h"
 
 extern NSString * const kSubscriptionStateDidChangeNotification;
 
@@ -23,6 +24,9 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 @property (nonatomic, assign) NSInteger lastSeenReplyCount;
 @property (nonatomic, assign) NSInteger knownReplyCount;
 @property (nonatomic, assign) NSInteger unreadCount;
+// YES for records first discovered from a remote feed whose first reply-count
+// probe has not yet supplied a read baseline.
+@property (nonatomic, assign) BOOL baselinePending;
 @property (nonatomic, strong) NSDate *subscribedAt;
 @property (nonatomic, strong) NSDate *lastUpdatedAt;
 - (NSDictionary *)dictionaryRepresentation;
@@ -31,6 +35,9 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 
 @interface czzSubscriptionProfile : NSObject
 @property (nonatomic, copy) NSString *uuid;
+// Opaque local key used to associate non-secret records without persisting the
+// UUID itself in NSUserDefaults.
+@property (nonatomic, copy) NSString *profileKey;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSDate *createdAt;
 - (NSDictionary *)dictionaryRepresentation;
@@ -40,6 +47,8 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 @interface czzSubscriptionManager : NSObject
 
 + (instancetype)sharedManager;
+- (instancetype)initWithSecretStore:(id<czzSubscriptionSecretStoring>)secretStore
+                       userDefaults:(NSUserDefaults *)userDefaults;
 
 + (NSString *)normalizedUUIDString:(NSString *)input;
 + (NSString *)generatedUUIDString;
@@ -54,6 +63,8 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 @property (nonatomic, readonly) NSString *activeUUID;
 @property (nonatomic, readonly) NSArray<czzSubscriptionProfile *> *profiles;
 @property (nonatomic, readonly) NSDictionary<NSNumber *, czzSubscriptionRecord *> *records;
+// Injectable secret storage (defaults to the Keychain-backed store).
+@property (nonatomic, strong) id<czzSubscriptionSecretStoring> secretStore;
 
 - (BOOL)importUUIDString:(NSString *)string;
 - (NSString *)exportUUIDString;
@@ -67,7 +78,15 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 - (BOOL)isSubscribedToThreadID:(NSInteger)threadID;
 - (czzSubscriptionRecord *)recordForThreadID:(NSInteger)threadID;
 - (void)markThreadSeen:(czzThread *)thread replyCount:(NSInteger)replyCount;
+- (void)recordReadProgressForThread:(czzThread *)thread
+                         replyCount:(NSInteger)replyCount
+                        seenThrough:(NSInteger)seenThrough
+                         markAllRead:(BOOL)markAllRead;
 - (NSArray<czzThread *> *)cachedSubscribedThreads;
+
+// Secret-profile backup helpers (used by czzLocalDataBackup).
+- (NSDictionary<NSString *, NSString *> *)exportBackupSecrets;
+- (BOOL)importBackupSecrets:(NSDictionary<NSString *, NSString *> *)secrets error:(NSError **)error;
 
 // Network operations (completion on main queue).
 - (void)refreshSubscriptionsWithCompletion:(void (^)(NSArray<czzThread *> *threads, NSError *error))completion;

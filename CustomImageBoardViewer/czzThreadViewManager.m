@@ -325,6 +325,14 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     self.massiveDownloader.usePOEndpoint = shouldUseServerSidePOFilter;
 }
 
+- (NSInteger)maximumPageNumberForLoading {
+    if (self.shouldUseServerSidePOFilter) {
+        // Api/po pages are not bounded by the full-thread ReplyCount.
+        return NSIntegerMax;
+    }
+    return [super maximumPageNumberForLoading];
+}
+
 - (void)loadMoreThreads {
     if (self.threads.lastObject.realThreadCount >= settingCentre.response_per_page) {
         [self loadMoreThreads:self.threads.lastObject.pageNumber + 1];

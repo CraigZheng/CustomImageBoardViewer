@@ -13,10 +13,55 @@
 #import "czzSettingsCentre.h"
 #import "czzAPIClient.h"
 
-@interface czzThreadDownloader()
+@interface czzURLDownloader (CZSession)
+- (instancetype)initWithTargetURL:(NSURL *)url
+                         delegate:(id<czzURLDownloaderProtocol>)delegate
+                         startNow:(BOOL)now
+            shouldUseDefaultCookit:(BOOL)should
+                          session:(NSURLSession *)session;
+@end
+
+@class czzThreadDownloader;
+
+@interface czzThreadDownloader ()
 @property (nonatomic, strong) czzURLDownloader *urlDownloader;
 @property (nonatomic, strong) czzJSONProcessor *jsonProcessor;
+@property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, strong) id activeRequestProxy;
+@property (nonatomic, assign) NSUInteger requestGeneration;
 @property (nonatomic, assign) BOOL backupRetryAttempted;
+@property (nonatomic, assign, readwrite) BOOL isBackupRetryInProgress;
+- (void)handleDownloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData;
+- (void)handleDownloadUpdated:(czzURLDownloader *)downloader progress:(CGFloat)progress;
+- (void)handleDownloadStateChanged:(czzURLDownloader *)downloader;
+- (void)cancelActiveRequest;
+@end
+
+@interface CZThreadRequestProxy : NSObject <czzURLDownloaderProtocol>
+@property (nonatomic, weak) czzThreadDownloader *owner;
+@property (nonatomic, assign) NSUInteger generation;
+@end
+
+@implementation CZThreadRequestProxy
+
+- (BOOL)isCurrent {
+    return self.owner != nil && self.owner.requestGeneration == self.generation;
+}
+
+- (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
+    if (![self isCurrent]) return;
+    [self.owner handleDownloadOf:url successed:successed result:downloadedData];
+}
+
+- (void)downloadUpdated:(czzURLDownloader *)downloader progress:(CGFloat)progress {
+    if (![self isCurrent]) return;
+    [self.owner handleDownloadUpdated:downloader progress:progress];
+}
+
+- (void)downloadStateChanged:(czzURLDownloader *)downloader {
+    if (![self isCurrent]) return;
+    [self.owner handleDownloadStateChanged:downloader];
+}
 
 @end
 
@@ -42,26 +87,56 @@
 }
 
 - (void)start {
-    [self stop];
+    [self cancelActiveRequest];
+    self.requestGeneration += 1;
     NSURL *targetURL = [NSURL URLWithString:[self.targetURLString stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
     // Start only after the downloader has been assigned. Starting from within the initialiser
     // would notify our delegate before self.urlDownloader is set, so isDownloading (which reads
     // through to that property) would report NO and the loading indicator would never start.
     self.backupRetryAttempted = NO;
-    czzURLDownloader *downloader = [[czzURLDownloader alloc] initWithTargetURL:targetURL
-                                                                     delegate:self
-                                                                     startNow:NO];
+    self.isBackupRetryInProgress = NO;
+    CZThreadRequestProxy *proxy = [CZThreadRequestProxy new];
+    proxy.owner = self;
+    proxy.generation = self.requestGeneration;
+    self.activeRequestProxy = proxy;
+    czzURLDownloader *downloader = [self downloaderForURL:targetURL];
     self.urlDownloader = downloader;
     [downloader start];
     DDLogDebug(@"Start downloading: %@", targetURL.absoluteString);
 }
 
-- (void)stop {
-    if (self.urlDownloader.isDownloading) {
-        DDLogDebug(@"%s", __PRETTY_FUNCTION__);
-        self.urlDownloader.delegate = nil;
-        [self.urlDownloader stop];
+- (czzURLDownloader *)downloaderForURL:(NSURL *)url {
+    id<czzURLDownloaderProtocol> requestDelegate = self.activeRequestProxy ?: self;
+    if (self.session) {
+        return [[czzURLDownloader alloc] initWithTargetURL:url
+                                                  delegate:requestDelegate
+                                                  startNow:NO
+                                     shouldUseDefaultCookit:YES
+                                                   session:self.session];
     }
+    return [[czzURLDownloader alloc] initWithTargetURL:url
+                                              delegate:requestDelegate
+                                              startNow:NO];
+}
+
+- (void)cancelActiveRequest {
+    self.requestGeneration += 1;
+    if ([self.activeRequestProxy isKindOfClass:[CZThreadRequestProxy class]]) {
+        ((CZThreadRequestProxy *)self.activeRequestProxy).owner = nil;
+    }
+    self.activeRequestProxy = nil;
+    self.urlDownloader.delegate = nil;
+    [self.urlDownloader stop];
+    self.urlDownloader = nil;
+    self.isBackupRetryInProgress = NO;
+}
+
+- (void)stop {
+    DDLogDebug(@"%s", __PRETTY_FUNCTION__);
+    [self cancelActiveRequest];
+    // A stopped request must never invoke a callback that was configured for
+    // the previous page/mode (for example after toggling PO mode mid-request).
+    self.completionHandler = nil;
 }
 
 - (void)notifyDelegateSuccess:(BOOL)success downloadedThreads:(NSArray *)downloadedThreads error:(NSError *)error {
@@ -152,19 +227,23 @@
 #pragma mark - czzURLDownloaderDelegate
 
 - (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
+    [self handleDownloadOf:url successed:successed result:downloadedData];
+}
+
+- (void)handleDownloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
     if (!successed && !self.backupRetryAttempted) {
         NSURL *backupURL = [czzAPIClient backupURLForPrimaryURL:url];
         if (backupURL && ![backupURL.absoluteString isEqualToString:url.absoluteString]) {
             self.backupRetryAttempted = YES;
+            self.isBackupRetryInProgress = YES;
             DDLogDebug(@"Primary API failed, retrying backup: %@", backupURL.absoluteString);
-            czzURLDownloader *downloader = [[czzURLDownloader alloc] initWithTargetURL:backupURL
-                                                                             delegate:self
-                                                                             startNow:NO];
+            czzURLDownloader *downloader = [self downloaderForURL:backupURL];
             self.urlDownloader = downloader;
             [downloader start];
             return;
         }
     }
+    self.isBackupRetryInProgress = NO;
     if (successed) {
         if (self.parentThread) {
             [self.jsonProcessor processSubThreadFromData:downloadedData
@@ -183,6 +262,10 @@
 }
 
 - (void)downloadUpdated:(czzURLDownloader *)downloader progress:(CGFloat)progress {
+    [self handleDownloadUpdated:downloader progress:progress];
+}
+
+- (void)handleDownloadUpdated:(czzURLDownloader *)downloader progress:(CGFloat)progress {
     if ([self.delegate respondsToSelector:@selector(threadDownloaderDownloadUpdated:progress:)]) {
         [self.delegate threadDownloaderDownloadUpdated:self
                                               progress:progress];
@@ -190,6 +273,10 @@
 }
 
 - (void)downloadStateChanged:(czzURLDownloader *)downloader {
+    [self handleDownloadStateChanged:downloader];
+}
+
+- (void)handleDownloadStateChanged:(czzURLDownloader *)downloader {
     if ([self.delegate respondsToSelector:@selector(threadDownloaderStateChanged:)]) {
         [self.delegate threadDownloaderStateChanged:self];
     }

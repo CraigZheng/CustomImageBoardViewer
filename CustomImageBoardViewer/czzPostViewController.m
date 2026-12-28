@@ -71,9 +71,21 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
 @property (nonatomic, strong) NSString *pickedImageFormat;
+@property (nonatomic, strong) UIButton *sageControl;
+@property (nonatomic, assign) BOOL sageEnabled;
 @property (weak, nonatomic) UITextField *nameTextField;
 @property (weak, nonatomic) UITextField *emailTextField;
 @property (strong, nonatomic) NSObject *observation;
+
+- (void)updateSageControlAppearance;
+- (void)preparePostSenderForSubmission;
+- (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset;
+- (UIButton *)compactAccessoryButtonWithTitle:(NSString *)title
+                              accessibilityLabel:(NSString *)accessibilityLabel
+                                          action:(SEL)action;
+- (IBAction)insertSpoilerAction:(id)sender;
+- (IBAction)insertDiceAction:(id)sender;
+- (IBAction)toggleSageAction:(id)sender;
 
 @end
 
@@ -380,7 +392,23 @@ static NSString *kPostNameKey = @"kPostNameKey";
     hintLabel.textColor = [CIVPalette tertiaryInk];
     hintLabel.numberOfLines = 0;
     self.composerHintLabel = hintLabel;
-    [stack addArrangedSubview:hintLabel];
+    [hintLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UILabel *countLabel = [[UILabel alloc] init];
+    countLabel.font = [CIVTypography caption];
+    countLabel.adjustsFontForContentSizeCategory = YES;
+    countLabel.textColor = [CIVPalette tertiaryInk];
+    countLabel.textAlignment = NSTextAlignmentRight;
+    countLabel.text = @"0 / 500";
+    [countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    self.characterCountLabel = countLabel;
+
+    UIStackView *hintRow = [[UIStackView alloc] initWithArrangedSubviews:@[hintLabel, countLabel]];
+    hintRow.axis = UILayoutConstraintAxisHorizontal;
+    hintRow.alignment = UIStackViewAlignmentTop;
+    hintRow.spacing = 8;
+    [stack addArrangedSubview:hintRow];
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
     self.contentBottomConstraint = [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24];
@@ -603,16 +631,19 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
     CIVToolbarButton *emojiControl = [[CIVToolbarButton alloc] initWithTitle:@"表情" systemImageName:@"face.smiling" target:self action:@selector(pickEmojiAction:)];
     CIVToolbarButton *imageControl = [[CIVToolbarButton alloc] initWithTitle:@"图片" systemImageName:@"photo" target:self action:@selector(pickImageAction:)];
+    UIButton *spoilerControl = [self compactAccessoryButtonWithTitle:@"剧透"
+                                                   accessibilityLabel:@"插入剧透 [h]"
+                                                               action:@selector(insertSpoilerAction:)];
+    UIButton *diceControl = [self compactAccessoryButtonWithTitle:@"骰子"
+                                                accessibilityLabel:@"插入骰子 [0,9]"
+                                                            action:@selector(insertDiceAction:)];
+    UIButton *sageControl = [self compactAccessoryButtonWithTitle:@"SAGE"
+                                                accessibilityLabel:@"SAGE 未开启"
+                                                            action:@selector(toggleSageAction:)];
+    self.sageControl = sageControl;
+    [self updateSageControlAppearance];
     CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
     CIVToolbarButton *keyboardControl = [[CIVToolbarButton alloc] initWithTitle:@"收起" systemImageName:@"keyboard.chevron.compact.down" target:self action:@selector(keyboardAction:)];
-
-    UILabel *countLabel = [[UILabel alloc] init];
-    countLabel.font = [CIVTypography caption];
-    countLabel.adjustsFontForContentSizeCategory = YES;
-    countLabel.textColor = [CIVPalette tertiaryInk];
-    countLabel.textAlignment = NSTextAlignmentRight;
-    countLabel.text = @"0 / 500";
-    self.characterCountLabel = countLabel;
 
     UIBarButtonItem *keyboardItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
     self.keyboardBarButtonItem = keyboardItem;
@@ -622,13 +653,49 @@ static NSString *kPostNameKey = @"kPostNameKey";
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:imageControl],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:draftControl],
+        [[UIBarButtonItem alloc] initWithCustomView:spoilerControl],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:countLabel],
+        [[UIBarButtonItem alloc] initWithCustomView:diceControl],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:sageControl],
+        flex(),
+        [[UIBarButtonItem alloc] initWithCustomView:draftControl],
         flex(),
         keyboardItem
     ];
     self.postTextView.inputAccessoryView = toolbar;
+}
+
+- (void)updateSageControlAppearance {
+    if (!self.sageControl) {
+        return;
+    }
+    [self.sageControl setTitle:self.sageEnabled ? @"SAGE ✓" : @"SAGE" forState:UIControlStateNormal];
+    [self.sageControl setTitleColor:self.sageEnabled ? [CIVPalette accentInk] : [CIVPalette ink] forState:UIControlStateNormal];
+    self.sageControl.backgroundColor = self.sageEnabled ? [CIVPalette accentSoft] : [UIColor clearColor];
+    self.sageControl.layer.cornerRadius = self.sageEnabled ? 8 : 0;
+    self.sageControl.selected = self.sageEnabled;
+    self.emailTextField.placeholder = self.sageEnabled ? @"SAGE (email=sage)" : @"电邮（选填）";
+    self.sageControl.accessibilityLabel = self.sageEnabled
+        ? @"SAGE 已开启，提交时邮箱发送 sage"
+        : @"SAGE 未开启";
+}
+
+- (UIButton *)compactAccessoryButtonWithTitle:(NSString *)title
+                            accessibilityLabel:(NSString *)accessibilityLabel
+                                        action:(SEL)action {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.titleLabel.font = [CIVTypography caption];
+    button.titleLabel.adjustsFontForContentSizeCategory = YES;
+    button.contentEdgeInsets = UIEdgeInsetsMake(8, 4, 8, 4);
+    [button setTitle:title forState:UIControlStateNormal];
+    [button setTitleColor:[CIVPalette ink] forState:UIControlStateNormal];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    button.accessibilityLabel = accessibilityLabel;
+    button.accessibilityTraits = UIAccessibilityTraitButton;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    return button;
 }
 
 - (void)setInteractionEnabled:(BOOL)enabled {
@@ -865,9 +932,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)postAction:(id)sender {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
-    postSender.content = postTextView.text;
-    postSender.name = self.nameTextField.text.length > 0 ? self.nameTextField.text : nil;
-    postSender.email = self.emailTextField.text.length > 0 ? self.emailTextField.text : nil;
+    [self preparePostSenderForSubmission];
     if (postSender.content.length != 0 || postSender.imgData != nil) {
         // Let post sender manager handles the post sender in the background.
         [PostSenderManager firePostSender:postSender];
@@ -891,6 +956,19 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
 }
 
+- (void)preparePostSenderForSubmission {
+    if (!postSender) {
+        return;
+    }
+    postSender.content = postTextView.text;
+    postSender.name = self.nameTextField.text.length > 0 ? self.nameTextField.text : nil;
+    if (self.sageEnabled) {
+        postSender.email = @"sage";
+    } else {
+        postSender.email = self.emailTextField.text.length > 0 ? self.emailTextField.text : nil;
+    }
+}
+
 - (void)pickImageAction:(id)sender {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
     [self.postTextView resignFirstResponder];
@@ -907,6 +985,44 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.emojiViewController.delegate = self;
     [CIVSheet configure:self.emojiViewController];
     [self presentViewController:self.emojiViewController animated:true completion:nil];
+}
+
+- (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset {
+    if (!text.length) {
+        return;
+    }
+    UITextRange *selection = self.postTextView.selectedTextRange;
+    if (!selection) {
+        self.postTextView.text = [(self.postTextView.text ?: @"") stringByAppendingString:text];
+        [self updateCharacterCount];
+        return;
+    }
+    NSInteger startOffset = [self.postTextView offsetFromPosition:self.postTextView.beginningOfDocument
+                                                      toPosition:selection.start];
+    [self.postTextView replaceRange:selection withText:text];
+    NSInteger cursor = startOffset + cursorOffset;
+    UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
+    if (position) {
+        self.postTextView.selectedTextRange = [self.postTextView textRangeFromPosition:position toPosition:position];
+    }
+    [self updateCharacterCount];
+}
+
+- (IBAction)insertSpoilerAction:(id)sender {
+    UITextRange *selection = self.postTextView.selectedTextRange;
+    NSString *selectedText = selection ? [self.postTextView textInRange:selection] : @"";
+    NSString *wrapped = [NSString stringWithFormat:@"[h]%@[/h]", selectedText ?: @""];
+    NSInteger cursorOffset = selectedText.length ? wrapped.length : 3;
+    [self insertTextAtCurrentSelection:wrapped cursorOffset:cursorOffset];
+}
+
+- (IBAction)insertDiceAction:(id)sender {
+    [self insertTextAtCurrentSelection:@"[0,9]" cursorOffset:5];
+}
+
+- (IBAction)toggleSageAction:(id)sender {
+    self.sageEnabled = !self.sageEnabled;
+    [self updateSageControlAppearance];
 }
 
 - (IBAction)cancelAction:(id)sender {
@@ -1223,6 +1339,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 }
 
 - (void)emoticonSelected:(UIImage *)emoticon {
+    // Emoticons are encoded as JPEG, so discard any previous sticker/image
+    // format metadata before assigning the new bytes.
+    self.pickedImageFormat = @"jpeg";
     self.pickedImageData = UIImageJPEGRepresentation(emoticon, 1);
     [self dismissViewControllerAnimated:true completion:^ {
         [postTextView becomeFirstResponder];

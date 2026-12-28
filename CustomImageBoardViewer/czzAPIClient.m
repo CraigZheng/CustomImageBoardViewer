@@ -154,8 +154,9 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
             continue;
         }
         NSURL *url = [NSURL URLWithString:normalized];
-        if ([url.scheme.lowercaseString isEqualToString:@"https"] ||
-            [url.scheme.lowercaseString isEqualToString:@"http"]) {
+        // Discovered backup API hosts must be TLS-only. A plain HTTP host could
+        // be injected by a network attacker and would receive API traffic.
+        if ([url.scheme.lowercaseString isEqualToString:@"https"]) {
             [hosts addObject:normalized];
         }
     }

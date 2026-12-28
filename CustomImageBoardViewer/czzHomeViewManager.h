@@ -47,6 +47,9 @@
 @property (nonatomic, strong) ContentPage *latestResponses;
 @property (nonatomic, strong) czzThreadDownloader *downloader;
 @property (nonatomic, assign) BOOL isShowingLatestResponse;
+// 0 = all source forums. Applies only while showing a timeline; filters the
+// already-loaded timeline threads locally by their fid.
+@property (nonatomic, assign) NSInteger timelineSourceForumFilterID;
 @property (nonatomic, strong, readonly) NSError *lastDownloadError;
 
 - (void)refresh;
@@ -54,6 +57,9 @@
 - (void)loadPreviousPage;
 - (void)loadMoreThreads;
 - (void)loadMoreThreads:(NSInteger)pageNumber;
+// Upper bound applied to page requests. Thread view overrides this in PO mode
+// because the PO page count is not derived from the total ReplyCount.
+- (NSInteger)maximumPageNumberForLoading;
 - (void)loadLatestResponse;
 - (void)removeAll;
 

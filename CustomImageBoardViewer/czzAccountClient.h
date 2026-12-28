@@ -29,10 +29,19 @@
 + (BOOL)formResponseIndicatesSuccess:(NSString *)html statusCode:(NSInteger)statusCode;
 + (NSString *)formEncodedStringForParameters:(NSDictionary<NSString *, NSString *> *)parameters;
 + (NSURL *)URLForPath:(NSString *)path query:(NSDictionary<NSString *, NSString *> *)query;
+// Extracts <input type="hidden"> fields so CSRF tokens can be reposted with
+// login/cookie forms. Keys/values are plain strings.
++ (NSDictionary<NSString *, NSString *> *)hiddenFormFieldsFromHTML:(NSString *)html;
+// The memberUserspapapa login-session cookie is separate from the posting
+// userhash cookie.
++ (BOOL)hasActiveSession;
++ (BOOL)hasActiveSessionInCookieStorage:(NSHTTPCookieStorage *)cookieStorage;
++ (void)clearSessionCookiesInCookieStorage:(NSHTTPCookieStorage *)cookieStorage;
 
 @property (nonatomic, strong) NSArray<czzAccountCookieInfo *> *cachedCookies;
 
 - (void)fetchCaptchaWithCompletion:(void (^)(NSData *pngData, NSError *error))completion;
+- (void)fetchLoginFormWithCompletion:(void (^)(NSDictionary<NSString *, NSString *> *hiddenFields, NSError *error))completion;
 - (void)loginWithEmail:(NSString *)email
               password:(NSString *)password
                 verify:(NSString *)verify
@@ -42,5 +51,6 @@
 - (void)switchToCookieWithID:(NSString *)cookieID completion:(void (^)(BOOL success, NSString *message))completion;
 - (void)applyForCookieWithVerify:(NSString *)verify completion:(void (^)(BOOL success, NSString *message))completion;
 - (void)deleteCookieWithID:(NSString *)cookieID verify:(NSString *)verify completion:(void (^)(BOOL success, NSString *message))completion;
+- (void)logoutWithCompletion:(void (^)(BOOL success, NSString *message))completion;
 
 @end

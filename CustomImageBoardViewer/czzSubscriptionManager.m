@@ -10,6 +10,7 @@
 
 NSString * const kSubscriptionStateDidChangeNotification = @"czzSubscriptionStateDidChangeNotification";
 static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
+static NSString * const kSubscriptionStateV2Key = @"czzSubscriptionState.v2";
 static NSTimeInterval const kSubscriptionRefreshCacheTTL = 60.0;
 static NSTimeInterval const kSubscriptionProbeCacheTTL = 60.0;
 static NSInteger const kSubscriptionMaxConcurrentProbes = 3;
@@ -80,6 +81,7 @@ static NSError *CZSubscriptionCancelledError(void) {
         @"lastSeenReplyCount": @(self.lastSeenReplyCount),
         @"knownReplyCount": @(self.knownReplyCount),
         @"unreadCount": @(self.unreadCount),
+        @"baselinePending": @(self.baselinePending),
         @"subscribedAt": @(self.subscribedAt.timeIntervalSince1970),
         @"lastUpdatedAt": @(self.lastUpdatedAt.timeIntervalSince1970)
     };
@@ -96,6 +98,8 @@ static NSError *CZSubscriptionCancelledError(void) {
         _lastSeenReplyCount = [dictionary[@"lastSeenReplyCount"] integerValue];
         _knownReplyCount = [dictionary[@"knownReplyCount"] integerValue];
         _unreadCount = [dictionary[@"unreadCount"] integerValue];
+        id pending = dictionary[@"baselinePending"];
+        _baselinePending = pending ? [pending boolValue] : NO;
         NSTimeInterval subscribed = [dictionary[@"subscribedAt"] doubleValue];
         NSTimeInterval updated = [dictionary[@"lastUpdatedAt"] doubleValue];
         _subscribedAt = subscribed > 0 ? [NSDate dateWithTimeIntervalSince1970:subscribed] : [NSDate date];
@@ -111,6 +115,7 @@ static NSError *CZSubscriptionCancelledError(void) {
 - (NSDictionary *)dictionaryRepresentation {
     return @{
         @"uuid": self.uuid ?: @"",
+        @"profileKey": self.profileKey ?: @"",
         @"name": self.name ?: @"",
         @"createdAt": @(self.createdAt.timeIntervalSince1970)
     };
@@ -120,6 +125,7 @@ static NSError *CZSubscriptionCancelledError(void) {
     self = [super init];
     if (self) {
         _uuid = [dictionary[@"uuid"] copy] ?: @"";
+        _profileKey = [dictionary[@"profileKey"] copy] ?: @"";
         _name = [dictionary[@"name"] copy] ?: @"";
         NSTimeInterval created = [dictionary[@"createdAt"] doubleValue];
         _createdAt = created > 0 ? [NSDate dateWithTimeIntervalSince1970:created] : [NSDate date];
@@ -131,8 +137,10 @@ static NSError *CZSubscriptionCancelledError(void) {
 
 @interface czzSubscriptionManager ()
 @property (nonatomic, strong) NSMutableArray<czzSubscriptionProfile *> *mutableProfiles;
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *> *recordsByUUID;
-@property (nonatomic, copy) NSString *activeUUID;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *> *recordsByProfileKey;
+@property (nonatomic, copy) NSString *activeProfileKey;
+@property (nonatomic, strong) NSUserDefaults *userDefaults;
+@property (nonatomic, assign) BOOL secretsUnavailable;
 @property (nonatomic, assign) NSUInteger refreshGeneration;
 @property (nonatomic, strong) CZSubscriptionRefreshOperation *activeRefresh;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, CZSubscriptionRefreshCache *> *refreshCacheByUUID;
@@ -155,6 +163,12 @@ static NSError *CZSubscriptionCancelledError(void) {
                  threadID:(NSInteger)threadID
                 operation:(CZSubscriptionRefreshOperation *)op;
 - (void)finishWithMergedResultsForOperation:(CZSubscriptionRefreshOperation *)op;
+- (NSString *)newProfileKey;
+- (czzSubscriptionProfile *)profileForUUID:(NSString *)uuid;
+- (czzSubscriptionProfile *)profileForKey:(NSString *)profileKey;
+- (void)ensureProfileForActiveUUID;
+- (void)persistV2StateAndRemoveLegacy;
+- (NSDictionary *)legacyStateDictionary;
 @end
 
 @implementation czzSubscriptionManager
@@ -166,6 +180,25 @@ static NSError *CZSubscriptionCancelledError(void) {
         manager = [self new];
     });
     return manager;
+}
+
+- (instancetype)init {
+    return [self initWithSecretStore:[czzSubscriptionKeychainSecretStore sharedStore]
+                        userDefaults:[NSUserDefaults standardUserDefaults]];
+}
+
+- (instancetype)initWithSecretStore:(id<czzSubscriptionSecretStoring>)secretStore
+                       userDefaults:(NSUserDefaults *)userDefaults {
+    self = [super init];
+    if (self) {
+        self.secretStore = secretStore ?: [czzSubscriptionKeychainSecretStore sharedStore];
+        self.userDefaults = userDefaults ?: [NSUserDefaults standardUserDefaults];
+        self.refreshCacheByUUID = [NSMutableDictionary new];
+        self.probeCache = [NSMutableDictionary new];
+        self.unsubscribedDuringRefresh = [NSMutableSet new];
+        [self loadState];
+    }
+    return self;
 }
 
 + (NSString *)normalizedUUIDString:(NSString *)input {
@@ -231,6 +264,7 @@ static NSError *CZSubscriptionCancelledError(void) {
             record.threadID = feedThread.ID;
             record.subscribedAt = now;
             record.lastSeenReplyCount = 0;
+            record.baselinePending = YES;
         }
         record.fid = feedThread.fid > 0 ? feedThread.fid : record.fid;
         if (feedThread.title.length) record.title = feedThread.title;
@@ -240,6 +274,13 @@ static NSError *CZSubscriptionCancelledError(void) {
         NSNumber *probe = replyCounts[key];
         if (probe) {
             record.knownReplyCount = probe.integerValue;
+            if (record.baselinePending) {
+                // A thread imported from another device has no local read
+                // baseline yet. The first authoritative probe seeds it so
+                // historical replies are not all reported as unread.
+                record.lastSeenReplyCount = MAX(0, probe.integerValue);
+                record.baselinePending = NO;
+            }
         } else if (isNew && feedThread.responseCount > 0) {
             record.knownReplyCount = feedThread.responseCount;
         }
@@ -250,6 +291,7 @@ static NSError *CZSubscriptionCancelledError(void) {
         feedThread.fid = record.fid;
         feedThread.responseCount = record.knownReplyCount;
         feedThread.unreadCount = record.unreadCount;
+        feedThread.updateDateTime = record.lastUpdatedAt;
         if (!feedThread.title.length && record.title.length) {
             feedThread.title = record.title;
         }
@@ -271,116 +313,366 @@ static NSError *CZSubscriptionCancelledError(void) {
     return threads;
 }
 
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        self.refreshCacheByUUID = [NSMutableDictionary new];
-        self.probeCache = [NSMutableDictionary new];
-        self.unsubscribedDuringRefresh = [NSMutableSet new];
-        [self loadState];
-    }
-    return self;
+#pragma mark - Persistence
+
+- (NSString *)newProfileKey {
+    return [@"pk_" stringByAppendingString:[czzSubscriptionManager generatedUUIDString]];
 }
 
-#pragma mark - Persistence
+- (czzSubscriptionProfile *)profileForKey:(NSString *)profileKey {
+    if (!profileKey.length) {
+        return nil;
+    }
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        if ([profile.profileKey isEqualToString:profileKey]) {
+            return profile;
+        }
+    }
+    return nil;
+}
+
+- (czzSubscriptionProfile *)profileForUUID:(NSString *)uuid {
+    if (!uuid.length) {
+        return nil;
+    }
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        if ([profile.uuid isEqualToString:uuid]) {
+            return profile;
+        }
+    }
+    return nil;
+}
+
+- (NSString *)activeUUID {
+    czzSubscriptionProfile *profile = [self profileForKey:self.activeProfileKey];
+    return profile.uuid.length ? profile.uuid : nil;
+}
+
+- (NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *)recordsForProfileKey:(NSString *)profileKey {
+    if (!profileKey.length) {
+        return [NSMutableDictionary new];
+    }
+    NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *records = self.recordsByProfileKey[profileKey];
+    if (!records) {
+        records = [NSMutableDictionary new];
+        self.recordsByProfileKey[profileKey] = records;
+    }
+    return records;
+}
+
+- (NSDictionary<NSNumber *, czzSubscriptionRecord *> *)recordsFromStoredDictionary:(id)storedRecords {
+    NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *records = [NSMutableDictionary new];
+    if ([storedRecords isKindOfClass:[NSDictionary class]]) {
+        for (NSString *key in (NSDictionary *)storedRecords) {
+            NSDictionary *dict = ((NSDictionary *)storedRecords)[key];
+            if ([dict isKindOfClass:[NSDictionary class]]) {
+                czzSubscriptionRecord *record = [[czzSubscriptionRecord alloc] initWithDictionary:dict];
+                if (record.threadID > 0) {
+                    records[@(record.threadID)] = record;
+                }
+            }
+        }
+    }
+    return records;
+}
+
+- (void)loadLegacyState:(NSDictionary *)state {
+    NSMutableDictionary<NSString *, NSString *> *uuidToKey = [NSMutableDictionary new];
+    NSMutableSet<NSString *> *usedKeys = [NSMutableSet new];
+    id storedProfiles = state[@"profiles"];
+    NSArray *profileArray = [storedProfiles isKindOfClass:[NSArray class]] ? storedProfiles : @[];
+    for (NSDictionary *profileDict in profileArray) {
+        if (![profileDict isKindOfClass:[NSDictionary class]]) {
+            continue;
+        }
+        czzSubscriptionProfile *profile = [[czzSubscriptionProfile alloc] initWithDictionary:profileDict];
+        if (!profile.uuid.length) {
+            continue;
+        }
+        if (!profile.profileKey.length || [usedKeys containsObject:profile.profileKey]) {
+            profile.profileKey = [self newProfileKey];
+        }
+        [usedKeys addObject:profile.profileKey];
+        uuidToKey[profile.uuid] = profile.profileKey;
+        [self.mutableProfiles addObject:profile];
+    }
+    id rawLegacyActiveUUID = state[@"activeUUID"];
+    NSString *legacyActiveUUID = [rawLegacyActiveUUID isKindOfClass:[NSString class]] ? [rawLegacyActiveUUID copy] : nil;
+    if (legacyActiveUUID.length) {
+        if (!uuidToKey[legacyActiveUUID]) {
+            czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
+            profile.uuid = legacyActiveUUID;
+            profile.profileKey = [self newProfileKey];
+            profile.name = [NSString stringWithFormat:@"订阅 %lu", (unsigned long)(self.mutableProfiles.count + 1)];
+            profile.createdAt = [NSDate date];
+            uuidToKey[legacyActiveUUID] = profile.profileKey;
+            [self.mutableProfiles addObject:profile];
+        }
+        self.activeProfileKey = uuidToKey[legacyActiveUUID];
+    }
+    NSDictionary *recordsStore = state[@"recordsByUUID"];
+    if ([recordsStore isKindOfClass:[NSDictionary class]]) {
+        for (NSString *uuid in recordsStore) {
+            NSString *profileKey = uuidToKey[uuid];
+            if (!profileKey) {
+                czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
+                profile.uuid = uuid;
+                profile.profileKey = [self newProfileKey];
+                profile.name = [NSString stringWithFormat:@"订阅 %lu", (unsigned long)(self.mutableProfiles.count + 1)];
+                profile.createdAt = [NSDate date];
+                uuidToKey[uuid] = profile.profileKey;
+                [self.mutableProfiles addObject:profile];
+                profileKey = profile.profileKey;
+            }
+            self.recordsByProfileKey[profileKey] = [[self recordsFromStoredDictionary:recordsStore[uuid]] mutableCopy];
+        }
+    }
+}
+
+- (void)loadV2State:(NSDictionary *)state secrets:(NSDictionary<NSString *, NSString *> *)secrets {
+    id storedProfiles = state[@"profiles"];
+    NSArray *profileArray = [storedProfiles isKindOfClass:[NSArray class]] ? storedProfiles : @[];
+    for (NSDictionary *profileDict in profileArray) {
+        if (![profileDict isKindOfClass:[NSDictionary class]]) {
+            continue;
+        }
+        NSString *profileKey = [profileDict[@"profileKey"] isKindOfClass:[NSString class]] ? profileDict[@"profileKey"] : nil;
+        if (!profileKey.length) {
+            continue;
+        }
+        czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
+        profile.profileKey = profileKey;
+        profile.uuid = secrets[profileKey] ?: @"";
+        profile.name = [profileDict[@"name"] isKindOfClass:[NSString class]] ? profileDict[@"name"] : @"";
+        NSTimeInterval created = [profileDict[@"createdAt"] doubleValue];
+        profile.createdAt = created > 0 ? [NSDate dateWithTimeIntervalSince1970:created] : [NSDate date];
+        [self.mutableProfiles addObject:profile];
+    }
+    id rawActiveKey = state[@"activeProfileKey"];
+    NSString *activeKey = [rawActiveKey isKindOfClass:[NSString class]] ? [rawActiveKey copy] : nil;
+    if (activeKey.length && [self profileForKey:activeKey]) {
+        self.activeProfileKey = activeKey;
+    }
+    NSDictionary *recordsStore = state[@"recordsByProfileKey"];
+    if ([recordsStore isKindOfClass:[NSDictionary class]]) {
+        for (NSString *profileKey in recordsStore) {
+            self.recordsByProfileKey[profileKey] = [[self recordsFromStoredDictionary:recordsStore[profileKey]] mutableCopy];
+        }
+    }
+}
+
+- (NSDictionary *)legacyStateDictionary {
+    NSMutableArray *profiles = [NSMutableArray new];
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        [profiles addObject:[profile dictionaryRepresentation]];
+    }
+    NSMutableDictionary *recordsStore = [NSMutableDictionary new];
+    for (NSString *profileKey in self.recordsByProfileKey) {
+        czzSubscriptionProfile *profile = [self profileForKey:profileKey];
+        if (!profile.uuid.length) {
+            continue;
+        }
+        NSMutableDictionary *stored = [NSMutableDictionary new];
+        NSDictionary<NSNumber *, czzSubscriptionRecord *> *records = self.recordsByProfileKey[profileKey];
+        for (NSNumber *key in records) {
+            stored[key.stringValue] = [records[key] dictionaryRepresentation];
+        }
+        recordsStore[profile.uuid] = stored;
+    }
+    return @{
+        @"activeUUID": [self activeUUID] ?: @"",
+        @"profiles": profiles,
+        @"recordsByUUID": recordsStore
+    };
+}
+
+- (void)persistV2StateAndRemoveLegacy {
+    NSMutableArray *profiles = [NSMutableArray new];
+    NSMutableDictionary<NSString *, NSString *> *secrets = [NSMutableDictionary new];
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        if (!profile.profileKey.length) {
+            profile.profileKey = [self newProfileKey];
+        }
+        [profiles addObject:@{
+            @"profileKey": profile.profileKey,
+            @"name": profile.name ?: @"",
+            @"createdAt": @(profile.createdAt.timeIntervalSince1970)
+        }];
+        if (profile.uuid.length) {
+            secrets[profile.profileKey] = profile.uuid;
+        }
+    }
+    NSMutableDictionary *recordsStore = [NSMutableDictionary new];
+    for (NSString *profileKey in self.recordsByProfileKey) {
+        NSMutableDictionary *stored = [NSMutableDictionary new];
+        NSDictionary<NSNumber *, czzSubscriptionRecord *> *records = self.recordsByProfileKey[profileKey];
+        for (NSNumber *key in records) {
+            stored[key.stringValue] = [records[key] dictionaryRepresentation];
+        }
+        recordsStore[profileKey] = stored;
+    }
+    NSDictionary *state = @{
+        @"activeProfileKey": self.activeProfileKey ?: @"",
+        @"profiles": profiles,
+        @"recordsByProfileKey": recordsStore
+    };
+    [self.userDefaults setObject:state forKey:kSubscriptionStateV2Key];
+    [self.userDefaults removeObjectForKey:kSubscriptionStateKey];
+    [self.userDefaults synchronize];
+    self.secretsUnavailable = NO;
+}
+
+- (BOOL)migrateSecretsToKeychainWithError:(NSError **)error {
+    NSMutableDictionary<NSString *, NSString *> *secrets = [NSMutableDictionary new];
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        if (!profile.profileKey.length) {
+            profile.profileKey = [self newProfileKey];
+        }
+        if (profile.uuid.length) {
+            secrets[profile.profileKey] = profile.uuid;
+        }
+    }
+    if (![self.secretStore saveSecrets:secrets error:error]) {
+        return NO;
+    }
+    [self persistV2StateAndRemoveLegacy];
+    return YES;
+}
 
 - (void)loadState {
     [self.refreshCacheByUUID removeAllObjects];
     [self.probeCache removeAllObjects];
     [self.unsubscribedDuringRefresh removeAllObjects];
     self.mutableProfiles = [NSMutableArray new];
-    self.recordsByUUID = [NSMutableDictionary new];
-    self.activeUUID = nil;
-    NSDictionary *state = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kSubscriptionStateKey];
-    if ([state isKindOfClass:[NSDictionary class]]) {
-        for (NSDictionary *profileDict in state[@"profiles"]) {
-            if ([profileDict isKindOfClass:[NSDictionary class]]) {
-                czzSubscriptionProfile *profile = [[czzSubscriptionProfile alloc] initWithDictionary:profileDict];
-                if (profile.uuid.length) {
-                    [self.mutableProfiles addObject:profile];
-                }
-            }
+    self.recordsByProfileKey = [NSMutableDictionary new];
+    self.activeProfileKey = nil;
+    self.secretsUnavailable = NO;
+
+    NSDictionary *legacy = [self.userDefaults dictionaryForKey:kSubscriptionStateKey];
+    if ([legacy isKindOfClass:[NSDictionary class]]) {
+        [self loadLegacyState:legacy];
+        if (!self.mutableProfiles.count) {
+            NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+            czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
+            profile.uuid = uuid;
+            profile.profileKey = [self newProfileKey];
+            profile.name = @"订阅 1";
+            profile.createdAt = [NSDate date];
+            [self.mutableProfiles addObject:profile];
         }
-        self.activeUUID = [state[@"activeUUID"] copy];
-        NSDictionary *recordsStore = state[@"recordsByUUID"];
-        if ([recordsStore isKindOfClass:[NSDictionary class]]) {
-            for (NSString *uuid in recordsStore) {
-                NSDictionary *storedRecords = recordsStore[uuid];
-                NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *records = [NSMutableDictionary new];
-                if ([storedRecords isKindOfClass:[NSDictionary class]]) {
-                    for (NSString *key in storedRecords) {
-                        NSDictionary *dict = storedRecords[key];
-                        if ([dict isKindOfClass:[NSDictionary class]]) {
-                            czzSubscriptionRecord *record = [[czzSubscriptionRecord alloc] initWithDictionary:dict];
-                            if (record.threadID > 0) {
-                                records[@(record.threadID)] = record;
-                            }
-                        }
-                    }
-                }
-                self.recordsByUUID[uuid] = records;
-            }
-        }
-    }
-    if (!self.activeUUID.length) {
-        self.activeUUID = [czzSubscriptionManager generatedUUIDString];
         [self ensureProfileForActiveUUID];
-        [self saveState];
+        NSError *migrationError = nil;
+        if (![self migrateSecretsToKeychainWithError:&migrationError]) {
+            // Keep the legacy plaintext state until a Keychain write succeeds;
+            // losing the UUIDs would orphan the subscription lists.
+            DDLogDebug(@"Subscription Keychain migration deferred: %@", migrationError);
+        }
+        return;
     }
+
+    NSError *secretError = nil;
+    NSDictionary<NSString *, NSString *> *secrets = [self.secretStore loadSecretsWithError:&secretError];
+    if (secretError) {
+        self.secretsUnavailable = YES;
+        DDLogDebug(@"Unable to read subscription secrets: %@", secretError);
+    }
+    NSDictionary *state = [self.userDefaults dictionaryForKey:kSubscriptionStateV2Key];
+    if ([state isKindOfClass:[NSDictionary class]]) {
+        [self loadV2State:state secrets:secrets ?: @{}];
+    }
+    if (!self.mutableProfiles.count) {
+        self.activeProfileKey = nil;
+        NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+        czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
+        profile.uuid = uuid;
+        profile.profileKey = [self newProfileKey];
+        profile.name = @"订阅 1";
+        profile.createdAt = [NSDate date];
+        [self.mutableProfiles addObject:profile];
+        self.activeProfileKey = profile.profileKey;
+        [self saveState];
+        return;
+    }
+    [self ensureProfileForActiveUUID];
 }
 
 - (void)ensureProfileForActiveUUID {
-    if (!self.activeUUID.length) {
+    if (self.activeProfileKey.length && [self profileForKey:self.activeProfileKey]) {
         return;
     }
-    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
-        if ([profile.uuid isEqualToString:self.activeUUID]) {
-            return;
-        }
+    czzSubscriptionProfile *first = self.mutableProfiles.firstObject;
+    if (first) {
+        self.activeProfileKey = first.profileKey;
+        return;
     }
-    czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
-    profile.uuid = self.activeUUID;
-    profile.name = [NSString stringWithFormat:@"订阅 %lu", (unsigned long)(self.mutableProfiles.count + 1)];
-    profile.createdAt = [NSDate date];
-    [self.mutableProfiles addObject:profile];
 }
 
 - (void)saveState {
-    NSMutableArray *profiles = [NSMutableArray new];
+    NSUInteger profileCountWithUUID = 0;
+    NSMutableDictionary<NSString *, NSString *> *secrets = [NSMutableDictionary new];
     for (czzSubscriptionProfile *profile in self.mutableProfiles) {
-        [profiles addObject:[profile dictionaryRepresentation]];
-    }
-    NSMutableDictionary *recordsStore = [NSMutableDictionary new];
-    for (NSString *uuid in self.recordsByUUID) {
-        NSMutableDictionary *stored = [NSMutableDictionary new];
-        for (NSNumber *key in self.recordsByUUID[uuid]) {
-            stored[key.stringValue] = [self.recordsByUUID[uuid][key] dictionaryRepresentation];
+        if (!profile.profileKey.length) {
+            profile.profileKey = [self newProfileKey];
         }
-        recordsStore[uuid] = stored;
+        if (profile.uuid.length) {
+            profileCountWithUUID += 1;
+            secrets[profile.profileKey] = profile.uuid;
+        }
     }
-    NSDictionary *state = @{
-        @"activeUUID": self.activeUUID ?: @"",
-        @"profiles": profiles,
-        @"recordsByUUID": recordsStore
-    };
-    [[NSUserDefaults standardUserDefaults] setObject:state forKey:kSubscriptionStateKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-    if (self.activeUUID) {
-        [self.refreshCacheByUUID removeObjectForKey:self.activeUUID];
+    BOOL canWriteSecrets = self.mutableProfiles.count > 0 && profileCountWithUUID == self.mutableProfiles.count;
+    if (canWriteSecrets) {
+        NSError *secretError = nil;
+        if ([self.secretStore saveSecrets:secrets error:&secretError]) {
+            [self persistV2StateAndRemoveLegacy];
+        } else {
+            // Keychain write failed. Keep a complete legacy copy in defaults so
+            // the user's subscriptions are never lost; a later load retries.
+            DDLogDebug(@"Saving subscription secrets failed: %@", secretError);
+            NSDictionary *legacyState = [self legacyStateDictionary];
+            [self.userDefaults setObject:legacyState forKey:kSubscriptionStateKey];
+            [self.userDefaults removeObjectForKey:kSubscriptionStateV2Key];
+            [self.userDefaults synchronize];
+        }
+    } else {
+        // Secrets could not be read (for example while the device is locked).
+        // Persist only non-secret metadata/records and leave the Keychain alone.
+        NSMutableArray *profiles = [NSMutableArray new];
+        for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+            [profiles addObject:@{
+                @"profileKey": profile.profileKey,
+                @"name": profile.name ?: @"",
+                @"createdAt": @(profile.createdAt.timeIntervalSince1970)
+            }];
+        }
+        NSMutableDictionary *recordsStore = [NSMutableDictionary new];
+        for (NSString *profileKey in self.recordsByProfileKey) {
+            NSMutableDictionary *stored = [NSMutableDictionary new];
+            NSDictionary<NSNumber *, czzSubscriptionRecord *> *records = self.recordsByProfileKey[profileKey];
+            for (NSNumber *key in records) {
+                stored[key.stringValue] = [records[key] dictionaryRepresentation];
+            }
+            recordsStore[profileKey] = stored;
+        }
+        NSDictionary *state = @{
+            @"activeProfileKey": self.activeProfileKey ?: @"",
+            @"profiles": profiles,
+            @"recordsByProfileKey": recordsStore
+        };
+        [self.userDefaults setObject:state forKey:kSubscriptionStateV2Key];
+        [self.userDefaults synchronize];
+    }
+    NSString *activeUUID = [self activeUUID];
+    if (activeUUID) {
+        [self.refreshCacheByUUID removeObjectForKey:activeUUID];
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:kSubscriptionStateDidChangeNotification object:self];
 }
 
 - (NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *)activeRecords {
-    if (!self.activeUUID.length) {
+    if (!self.activeProfileKey.length) {
         return [NSMutableDictionary new];
     }
-    NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *records = self.recordsByUUID[self.activeUUID];
-    if (!records) {
-        records = [NSMutableDictionary new];
-        self.recordsByUUID[self.activeUUID] = records;
-    }
-    return records;
+    return [self recordsForProfileKey:self.activeProfileKey];
 }
 
 - (NSDictionary<NSNumber *, czzSubscriptionRecord *> *)records {
@@ -397,8 +689,16 @@ static NSError *CZSubscriptionCancelledError(void) {
     [self cancelSubscriptionRefresh];
     [self.refreshCacheByUUID removeAllObjects];
     [self.probeCache removeAllObjects];
-    self.activeUUID = uuid;
-    [self ensureProfileForActiveUUID];
+    czzSubscriptionProfile *profile = [self profileForUUID:uuid];
+    if (!profile) {
+        profile = [czzSubscriptionProfile new];
+        profile.uuid = uuid;
+        profile.profileKey = [self newProfileKey];
+        profile.name = [NSString stringWithFormat:@"订阅 %lu", (unsigned long)(self.mutableProfiles.count + 1)];
+        profile.createdAt = [NSDate date];
+        [self.mutableProfiles addObject:profile];
+    }
+    self.activeProfileKey = profile.profileKey;
     [self saveState];
     return YES;
 }
@@ -420,17 +720,18 @@ static NSError *CZSubscriptionCancelledError(void) {
     for (czzSubscriptionProfile *existing in self.mutableProfiles) {
         if ([existing.uuid isEqualToString:uuid]) {
             if (name.length) existing.name = name;
-            self.activeUUID = uuid;
+            self.activeProfileKey = existing.profileKey;
             [self saveState];
             return existing;
         }
     }
     czzSubscriptionProfile *profile = [czzSubscriptionProfile new];
     profile.uuid = uuid;
+    profile.profileKey = [self newProfileKey];
     profile.name = name.length ? name : [NSString stringWithFormat:@"订阅 %lu", (unsigned long)(self.mutableProfiles.count + 1)];
     profile.createdAt = [NSDate date];
     [self.mutableProfiles addObject:profile];
-    self.activeUUID = uuid;
+    self.activeProfileKey = profile.profileKey;
     [self saveState];
     return profile;
 }
@@ -443,7 +744,7 @@ static NSError *CZSubscriptionCancelledError(void) {
                 [self.refreshCacheByUUID removeAllObjects];
                 [self.probeCache removeAllObjects];
             }
-            self.activeUUID = profile.uuid;
+            self.activeProfileKey = profile.profileKey;
             [self saveState];
             return YES;
         }
@@ -461,13 +762,17 @@ static NSError *CZSubscriptionCancelledError(void) {
     if (!indexes.count) {
         return;
     }
+    NSString *removedProfileKey = self.mutableProfiles[indexes.firstIndex].profileKey;
+    BOOL removedActive = [removedProfileKey isEqualToString:self.activeProfileKey];
     [self.mutableProfiles removeObjectsAtIndexes:indexes];
-    [self.recordsByUUID removeObjectForKey:uuidString];
-    if ([self.activeUUID isEqualToString:uuidString]) {
+    if (removedProfileKey.length) {
+        [self.recordsByProfileKey removeObjectForKey:removedProfileKey];
+    }
+    if (removedActive) {
         [self cancelSubscriptionRefresh];
         [self.refreshCacheByUUID removeAllObjects];
         [self.probeCache removeAllObjects];
-        self.activeUUID = self.mutableProfiles.firstObject.uuid;
+        self.activeProfileKey = self.mutableProfiles.firstObject.profileKey;
     }
     [self saveState];
 }
@@ -487,14 +792,33 @@ static NSError *CZSubscriptionCancelledError(void) {
 }
 
 - (void)markThreadSeen:(czzThread *)thread replyCount:(NSInteger)replyCount {
+    [self recordReadProgressForThread:thread
+                            replyCount:replyCount
+                           seenThrough:replyCount
+                            markAllRead:YES];
+}
+
+- (void)recordReadProgressForThread:(czzThread *)thread
+                         replyCount:(NSInteger)replyCount
+                        seenThrough:(NSInteger)seenThrough
+                         markAllRead:(BOOL)markAllRead {
     if (thread.ID <= 0 || ![self isSubscribedToThreadID:thread.ID]) {
         return;
     }
     czzSubscriptionRecord *record = [self activeRecords][@(thread.ID)];
-    NSInteger seen = MAX(replyCount, record.knownReplyCount);
-    record.lastSeenReplyCount = MAX(seen, 0);
-    record.knownReplyCount = MAX(record.knownReplyCount, seen);
-    record.unreadCount = 0;
+    NSInteger normalizedReplyCount = MAX(0, replyCount);
+    record.knownReplyCount = MAX(record.knownReplyCount, normalizedReplyCount);
+    record.baselinePending = NO;
+    if (markAllRead) {
+        record.lastSeenReplyCount = MAX(record.knownReplyCount, normalizedReplyCount);
+        record.unreadCount = 0;
+    } else {
+        NSInteger progress = MIN(record.knownReplyCount, MAX(0, seenThrough));
+        record.lastSeenReplyCount = MIN(record.knownReplyCount,
+                                        MAX(record.lastSeenReplyCount, progress));
+        record.unreadCount = [czzSubscriptionManager unreadCountForReplyCount:record.knownReplyCount
+                                                                     lastSeen:record.lastSeenReplyCount];
+    }
     record.lastUpdatedAt = [NSDate date];
     [self saveState];
 }
@@ -510,12 +834,41 @@ static NSError *CZSubscriptionCancelledError(void) {
         thread.content = [[NSAttributedString alloc] initWithString:record.contentSummary ?: @""];
         thread.responseCount = record.knownReplyCount;
         thread.unreadCount = record.unreadCount;
+        thread.updateDateTime = record.lastUpdatedAt;
         [threads addObject:thread];
     }
     [threads sortUsingComparator:^NSComparisonResult(czzThread *a, czzThread *b) {
         return [@(b.ID) compare:@(a.ID)];
     }];
     return threads;
+}
+
+#pragma mark - Backup secrets
+
+- (NSDictionary<NSString *, NSString *> *)exportBackupSecrets {
+    NSMutableDictionary<NSString *, NSString *> *secrets = [NSMutableDictionary new];
+    for (czzSubscriptionProfile *profile in self.mutableProfiles) {
+        if (profile.profileKey.length && profile.uuid.length) {
+            secrets[profile.profileKey] = profile.uuid;
+        }
+    }
+    return secrets.copy;
+}
+
+- (BOOL)importBackupSecrets:(NSDictionary<NSString *, NSString *> *)secrets error:(NSError **)error {
+    NSMutableDictionary<NSString *, NSString *> *clean = [NSMutableDictionary new];
+    for (id key in secrets) {
+        id value = secrets[key];
+        if ([key isKindOfClass:[NSString class]] && [value isKindOfClass:[NSString class]] &&
+            [(NSString *)key length] && [(NSString *)value length]) {
+            clean[key] = value;
+        }
+    }
+    if (![self.secretStore saveSecrets:clean error:error]) {
+        return NO;
+    }
+    self.secretsUnavailable = NO;
+    return YES;
 }
 
 #pragma mark - Network

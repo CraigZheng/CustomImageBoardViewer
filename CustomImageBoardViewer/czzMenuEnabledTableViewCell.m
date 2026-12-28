@@ -213,6 +213,7 @@ static CGFloat const kImageMinimumWidth = 36;
 - (void)prepareForReuse {
     [super prepareForReuse];
     [self.revealedSpoilerIndexes removeAllIndexes];
+    self.cellFooterView.thread = nil;
 }
 
 -(BOOL)canPerformAction:(SEL)action withSender:(id)sender{
@@ -439,6 +440,7 @@ static CGFloat const kImageMinimumWidth = 36;
     self.cellHeaderView.highlightColour = self.highlightColour;
     self.cellHeaderView.nickname = self.nickname;
     self.cellHeaderView.parentUID = self.parentThread.UID;
+    self.cellFooterView.showRemainingReplies = self.cellType == threadViewCellTypeHome;
     self.cellFooterView.thread = self.cellHeaderView.thread = self.thread;
 }
 

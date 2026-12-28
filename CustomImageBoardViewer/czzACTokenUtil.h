@@ -13,6 +13,7 @@ extern NSString * const cookieName;
 @interface czzACTokenUtil : NSObject
 
 +(NSHTTPCookie*)createCookieWithValue:(NSString*)value forURL:(NSURL*)url;
++(NSHTTPCookie*)createCookieWithValue:(NSString*)value comment:(NSString*)comment forURL:(NSURL*)url;
 +(NSString*)createJsonFileWithCookie:(NSHTTPCookie*)cookie;
 
 @end

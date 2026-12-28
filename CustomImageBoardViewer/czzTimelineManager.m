@@ -11,10 +11,13 @@
 NSString * const kSelectedTimelineDidChangeNotification = @"czzSelectedTimelineDidChangeNotification";
 static NSString * const kCachedTimelinesKey = @"czzCachedTimelines.v1";
 static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
+static NSString * const kCachedTimelinesTimestampKey = @"czzCachedTimelinesTimestamp";
+static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
 
 @interface czzTimelineManager ()
 @property (nonatomic, strong) NSArray<czzTimeline *> *mutableTimelines;
 @property (nonatomic, assign) NSInteger mutableSelectedTimelineID;
+@property (nonatomic, assign) NSTimeInterval cachedTimelinesTimestamp;
 @end
 
 @implementation czzTimelineManager
@@ -44,6 +47,10 @@ static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
     return title;
 }
 
++ (NSTimeInterval)timelineListCacheTTL {
+    return kTimelineListCacheTTL;
+}
+
 - (instancetype)init {
     self = [super init];
     if (self) {
@@ -68,6 +75,7 @@ static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
         }
     }
     self.mutableTimelines = timelines;
+    self.cachedTimelinesTimestamp = [[NSUserDefaults standardUserDefaults] doubleForKey:kCachedTimelinesTimestampKey];
 }
 
 - (void)saveCachedTimelines {
@@ -76,11 +84,20 @@ static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
         [stored addObject:[timeline dictionaryRepresentation]];
     }
     [[NSUserDefaults standardUserDefaults] setObject:stored forKey:kCachedTimelinesKey];
+    self.cachedTimelinesTimestamp = [[NSDate date] timeIntervalSince1970];
+    [[NSUserDefaults standardUserDefaults] setDouble:self.cachedTimelinesTimestamp forKey:kCachedTimelinesTimestampKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
 - (NSArray<czzTimeline *> *)cachedTimelines {
     return [self.mutableTimelines copy] ?: @[];
+}
+
+- (BOOL)hasFreshCachedTimelines {
+    if (!self.mutableTimelines.count || self.cachedTimelinesTimestamp <= 0) {
+        return NO;
+    }
+    return ([[NSDate date] timeIntervalSince1970] - self.cachedTimelinesTimestamp) < kTimelineListCacheTTL;
 }
 
 - (NSInteger)selectedTimelineID {

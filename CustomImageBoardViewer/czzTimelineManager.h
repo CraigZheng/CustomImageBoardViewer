@@ -27,6 +27,9 @@ extern NSString * const kSelectedTimelineDidChangeNotification;
 - (czzTimeline *)timelineWithID:(NSInteger)timelineID;
 - (NSString *)timelineURLStringForID:(NSInteger)timelineID page:(NSInteger)page;
 - (void)fetchTimelineListWithCompletion:(void (^)(NSArray<czzTimeline *> *timelines, NSError *error))completion;
+// YES when the persisted timeline descriptor list is still inside the cache TTL.
+- (BOOL)hasFreshCachedTimelines;
++ (NSTimeInterval)timelineListCacheTTL;
 // Re-reads the cached timeline list and selected timeline after an external
 // change such as a backup restore.
 - (void)reload;

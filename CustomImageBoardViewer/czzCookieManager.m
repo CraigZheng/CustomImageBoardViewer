@@ -161,9 +161,61 @@
 }
 
 -(BOOL)addValueAsCookie:(NSString *)cookieValue {
-    NSHTTPCookie *newCookie = [czzACTokenUtil createCookieWithValue:cookieValue forURL:[NSURL URLWithString:[settingCentre activeHost]]];
+    return [self addValueAsCookie:cookieValue name:nil];
+}
+
++ (NSString *)normalizedUserhashValueFromInput:(NSString *)input {
+    if (![input isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString *value = [input stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!value.length) {
+        return nil;
+    }
+    // Accept either the bare userhash value or a copied cookie header such as
+    // "userhash=AbC123; path=/".
+    NSRange userhashRange = [value rangeOfString:@"userhash=" options:NSCaseInsensitiveSearch];
+    if (userhashRange.location != NSNotFound) {
+        value = [value substringFromIndex:NSMaxRange(userhashRange)];
+        NSRange end = [value rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@";\r\n"]];
+        if (end.location != NSNotFound) {
+            value = [value substringToIndex:end.location];
+        }
+    }
+    value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (value.length >= 2 &&
+        (( [value hasPrefix:@"\""] && [value hasSuffix:@"\""]) ||
+         ( [value hasPrefix:@"'"] && [value hasSuffix:@"'"]))) {
+        value = [value substringWithRange:NSMakeRange(1, value.length - 2)];
+    }
+    value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!value.length || value.length > 512) {
+        return nil;
+    }
+    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    if ([value rangeOfCharacterFromSet:whitespace].location != NSNotFound) {
+        return nil;
+    }
+    return value;
+}
+
+-(BOOL)addValueAsCookie:(NSString *)cookieValue name:(NSString *)name {
+    NSString *normalizedValue = [czzCookieManager normalizedUserhashValueFromInput:cookieValue];
+    if (!normalizedValue.length) {
+        return NO;
+    }
+    NSString *host = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
+    NSURL *url = [NSURL URLWithString:host];
+    if (!url.host.length) {
+        return NO;
+    }
+    NSString *trimmedName = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSHTTPCookie *newCookie = [czzACTokenUtil createCookieWithValue:normalizedValue
+                                                           comment:trimmedName.length ? trimmedName : nil
+                                                             forURL:url];
     if (newCookie) {
         [self archiveCookie:newCookie];
+        [self setACCookie:newCookie ForURL:url];
         return YES;
     }
     return NO;

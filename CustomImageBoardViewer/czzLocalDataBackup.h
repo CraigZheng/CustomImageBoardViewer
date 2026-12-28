@@ -16,5 +16,7 @@ extern NSString * const czzLocalDataBackupVersion;
 + (NSData *)exportDataWithError:(NSError **)error;
 + (BOOL)importJSONString:(NSString *)jsonString error:(NSError **)error;
 + (BOOL)importData:(NSData *)data error:(NSError **)error;
+// User-facing warning shown before any JSON backup export.
++ (NSString *)backupSecurityWarning;
 
 @end

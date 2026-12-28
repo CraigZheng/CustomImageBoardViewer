@@ -218,9 +218,13 @@ static NSMutableArray<NSURLRequest *> *sAPIRequests;
 
     NSArray<NSString *> *mixed = [czzAPIClient validBackupHostsFromJSONObject:@[@"api.nmb.best/",
                                                                                  @"ftp://bad.example",
+                                                                                 @"http://api.nmb.best",
+                                                                                 @"http://backup.example",
                                                                                  @42,
                                                                                  @"https://api.nmb.best"]];
     XCTAssertEqualObjects(mixed, (@[@"https://api.nmb.best"]));
+    XCTAssertTrue([czzAPIClient validBackupHostsFromJSONObject:@[@"http://api.nmb.best"]].count == 0,
+                  @"discovered backup hosts must require HTTPS");
 
     XCTAssertEqualObjects([czzAPIClient normalizedHost:@"http://Example.com:8080/path?x=1"],
                           @"http://example.com:8080");

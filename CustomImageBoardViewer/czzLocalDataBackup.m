@@ -17,9 +17,11 @@ NSString * const czzLocalDataBackupVersion = @"1";
 static NSArray<NSString *> *CZBackupDefaultsKeys(void) {
     return @[
         @"czzSubscriptionState.v1",
+        @"czzSubscriptionState.v2",
         @"czzMyPosts.v1",
         @"czzSelectedTimelineID",
         @"czzCachedTimelines.v1",
+        @"czzCachedTimelinesTimestamp",
         @"CIVFavoriteForumIDs",
         @"Key.drafts",
         @"Key.dates"
@@ -88,6 +90,10 @@ static id CZRestoreSpecialObjects(id object) {
 
 @implementation czzLocalDataBackup
 
++ (NSString *)backupSecurityWarning {
+    return @"备份 JSON 包含订阅 UUID 密钥，可用来读取或修改你的订阅列表。请只保存在私密位置，不要公开分享或发送给他人。";
+}
+
 + (NSData *)exportDataWithError:(NSError **)error {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSMutableDictionary *defaultsPayload = [NSMutableDictionary new];
@@ -129,6 +135,15 @@ static id CZRestoreSpecialObjects(id object) {
     payload[@"defaults"] = defaultsPayload;
     payload[@"recordedPages"] = recordedPages;
     payload[@"markers"] = markers;
+
+    // Subscription profile UUIDs live in the Keychain, not in the defaults
+    // payload. Export them explicitly so another device can restore the same
+    // subscription lists; the UI warns that this makes the backup secret.
+    NSDictionary<NSString *, NSString *> *subscriptionSecrets =
+        [[czzSubscriptionManager sharedManager] exportBackupSecrets];
+    if (subscriptionSecrets.count) {
+        payload[@"subscriptionSecrets"] = subscriptionSecrets;
+    }
 
     // Favourites and history are NSCoding archives of czzThread sets.
     NSData *favourites = nil;
@@ -187,9 +202,40 @@ static id CZRestoreSpecialObjects(id object) {
         if (error) *error = [NSError errorWithDomain:@"czzLocalDataBackup" code:3 userInfo:@{NSLocalizedDescriptionKey: @"备份版本不受支持"}];
         return NO;
     }
+    NSDictionary *subscriptionSecrets = dict[@"subscriptionSecrets"];
+    if (subscriptionSecrets && ![subscriptionSecrets isKindOfClass:[NSDictionary class]]) {
+        if (error) *error = [NSError errorWithDomain:@"czzLocalDataBackup" code:4 userInfo:@{NSLocalizedDescriptionKey: @"订阅密钥格式无效"}];
+        return NO;
+    }
+    for (id key in subscriptionSecrets) {
+        id value = subscriptionSecrets[key];
+        if (![key isKindOfClass:[NSString class]] || ![value isKindOfClass:[NSString class]]) {
+            if (error) *error = [NSError errorWithDomain:@"czzLocalDataBackup" code:4 userInfo:@{NSLocalizedDescriptionKey: @"订阅密钥格式无效"}];
+            return NO;
+        }
+    }
+    if ([subscriptionSecrets isKindOfClass:[NSDictionary class]] && subscriptionSecrets.count) {
+        NSError *secretError = nil;
+        if (![[czzSubscriptionManager sharedManager] importBackupSecrets:subscriptionSecrets error:&secretError]) {
+            if (error) {
+                *error = secretError ?: [NSError errorWithDomain:@"czzLocalDataBackup"
+                                                            code:5
+                                                        userInfo:@{NSLocalizedDescriptionKey: @"无法保存备份中的订阅密钥"}];
+            }
+            return NO;
+        }
+    }
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSDictionary *defaultsPayload = dict[@"defaults"];
     if ([defaultsPayload isKindOfClass:[NSDictionary class]]) {
+        BOOL replacesSubscriptionState = defaultsPayload[@"czzSubscriptionState.v1"] != nil ||
+            defaultsPayload[@"czzSubscriptionState.v2"] != nil;
+        if (replacesSubscriptionState) {
+            // Do not let a stale v1 state outrank an imported v2 state (or
+            // vice versa) on the reload below.
+            [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+            [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
+        }
         for (NSString *key in defaultsPayload) {
             if (![CZBackupDefaultsKeys() containsObject:key]) continue;
             id value = CZRestoreSpecialObjects(defaultsPayload[key]);

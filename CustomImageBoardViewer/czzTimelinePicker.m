@@ -28,7 +28,7 @@
     }
     czzTimelineManager *manager = [czzTimelineManager sharedManager];
     NSArray<czzTimeline *> *timelines = [manager cachedTimelines];
-    if (timelines.count) {
+    if (timelines.count && [manager hasFreshCachedTimelines]) {
         [self showTimelines:timelines fromViewController:viewController selectionHandler:selectionHandler];
         return;
     }

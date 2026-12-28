@@ -6,11 +6,59 @@
 #import "czzAccountClient.h"
 #import "czzSettingsCentre.h"
 
+static NSString * const kLoginSessionCookieName = @"memberUserspapapa";
+
+static NSString * CZTrimmedString(id value) {
+    if (![value isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    return [(NSString *)value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+static NSString * CZDecodedHTMLAttribute(NSString *value) {
+    if (![value isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString *decoded = value;
+    decoded = [decoded stringByReplacingOccurrencesOfString:@"&quot;" withString:@"\""];
+    decoded = [decoded stringByReplacingOccurrencesOfString:@"&#39;" withString:@"'"];
+    decoded = [decoded stringByReplacingOccurrencesOfString:@"&lt;" withString:@"<"];
+    decoded = [decoded stringByReplacingOccurrencesOfString:@"&gt;" withString:@">"];
+    decoded = [decoded stringByReplacingOccurrencesOfString:@"&amp;" withString:@"&"];
+    return decoded;
+}
+
+static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
+    NSString *value = CZTrimmedString(candidate);
+    if (value.length < 4 || value.length > 128) {
+        return nil;
+    }
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"];
+    if ([value rangeOfCharacterFromSet:[allowed invertedSet]].location != NSNotFound) {
+        return nil;
+    }
+    static NSSet<NSString *> *errorWords;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        errorWords = [NSSet setWithArray:@[
+            @"error", @"errors", @"failed", @"failure", @"false", @"invalid",
+            @"denied", @"forbidden", @"unauthorized", @"notfound", @"not_found",
+            @"exception", @"null", @"none", @"undefined"
+        ]];
+    });
+    if ([errorWords containsObject:value.lowercaseString]) {
+        return nil;
+    }
+    return value;
+}
+
 @implementation czzAccountCookieInfo
 @end
 
 @interface czzAccountClient ()
 @property (nonatomic, strong) NSURLSession *session;
+@property (atomic, copy) NSDictionary<NSString *, NSString *> *loginHiddenFields;
+@property (atomic, copy) NSDictionary<NSString *, NSString *> *cookieFormHiddenFields;
 + (BOOL)isSecureLoginURL:(NSURL *)url;
 @end
 
@@ -80,12 +128,12 @@
         return nil;
     }
     NSArray<NSString *> *patterns = @[
-        @"userhash=([A-Za-z0-9_\\-]{4,64})",
+        @"(?<![A-Za-z0-9_])userhash=([A-Za-z0-9_\\-]{4,128})",
         @"name=[\"']userhash[\"'][^>]*value=[\"']([^\"']+)[\"']",
         @"value=[\"']([^\"']+)[\"'][^>]*name=[\"']userhash[\"']",
-        @"<textarea[^>]*>\\s*([A-Za-z0-9_\\-]{4,64})\\s*</textarea>",
-        @"<code[^>]*>\\s*([A-Za-z0-9_\\-]{4,64})\\s*</code>",
-        @"<pre[^>]*>\\s*([A-Za-z0-9_\\-]{4,64})\\s*</pre>"
+        @"<textarea[^>]*>\\s*([A-Za-z0-9_\\-]{4,128})\\s*</textarea>",
+        @"<code[^>]*>\\s*([A-Za-z0-9_\\-]{4,128})\\s*</code>",
+        @"<pre[^>]*>\\s*([A-Za-z0-9_\\-]{4,128})\\s*</pre>"
     ];
     for (NSString *pattern in patterns) {
         NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern
@@ -94,22 +142,66 @@
         NSTextCheckingResult *match = [regex firstMatchInString:html options:0 range:NSMakeRange(0, html.length)];
         if (match.numberOfRanges >= 2) {
             NSString *value = [html substringWithRange:[match rangeAtIndex:1]];
-            value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-            if (value.length) {
-                return value;
+            NSString *validated = CZValidatedUserhashCandidate(value);
+            if (validated.length) {
+                return validated;
             }
         }
     }
     // Fallback: a page containing only the cookie value (possibly inside whitespace).
     NSString *text = [html stringByReplacingOccurrencesOfString:@"<[^>]+>" withString:@" " options:NSRegularExpressionSearch range:NSMakeRange(0, html.length)];
     text = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (text.length >= 4 && text.length <= 64) {
-        NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"] invertedSet];
-        if ([text rangeOfCharacterFromSet:invalid].location == NSNotFound) {
-            return text;
-        }
+    if (text.length && [text rangeOfCharacterFromSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].location == NSNotFound) {
+        return CZValidatedUserhashCandidate(text);
     }
     return nil;
+}
+
++ (NSDictionary<NSString *, NSString *> *)hiddenFormFieldsFromHTML:(NSString *)html {
+    if (![html isKindOfClass:[NSString class]] || !html.length) {
+        return @{};
+    }
+    NSRegularExpression *tagRegex = [NSRegularExpression regularExpressionWithPattern:@"<input\\b[^>]*>"
+                                                                             options:NSRegularExpressionCaseInsensitive
+                                                                               error:nil];
+    NSRegularExpression *attributeRegex = [NSRegularExpression regularExpressionWithPattern:@"([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))"
+                                                                                    options:0
+                                                                                      error:nil];
+    NSMutableDictionary<NSString *, NSString *> *fields = [NSMutableDictionary new];
+    [tagRegex enumerateMatchesInString:html options:0 range:NSMakeRange(0, html.length) usingBlock:^(NSTextCheckingResult * _Nullable tagResult, NSMatchingFlags flags, BOOL * _Nonnull stop) {
+        if (!tagResult) {
+            return;
+        }
+        NSString *tag = [html substringWithRange:tagResult.range];
+        __block NSString *type = nil;
+        __block NSString *name = nil;
+        __block NSString *value = nil;
+        [attributeRegex enumerateMatchesInString:tag options:0 range:NSMakeRange(0, tag.length) usingBlock:^(NSTextCheckingResult * _Nullable attrResult, NSMatchingFlags flags, BOOL * _Nonnull stopAttributes) {
+            if (!attrResult || attrResult.numberOfRanges < 5) {
+                return;
+            }
+            NSString *attributeName = [[tag substringWithRange:[attrResult rangeAtIndex:1]] lowercaseString];
+            NSString *attributeValue = nil;
+            for (NSInteger index = 2; index <= 4; index++) {
+                if ([attrResult rangeAtIndex:index].location != NSNotFound) {
+                    attributeValue = [tag substringWithRange:[attrResult rangeAtIndex:index]];
+                    break;
+                }
+            }
+            attributeValue = CZDecodedHTMLAttribute(attributeValue);
+            if ([attributeName isEqualToString:@"type"]) {
+                type = attributeValue.lowercaseString;
+            } else if ([attributeName isEqualToString:@"name"]) {
+                name = attributeValue;
+            } else if ([attributeName isEqualToString:@"value"]) {
+                value = attributeValue;
+            }
+        }];
+        if ([type isEqualToString:@"hidden"] && name.length) {
+            fields[name] = value ?: @"";
+        }
+    }];
+    return fields.copy;
 }
 
 + (BOOL)loginResponseIndicatesSuccess:(NSString *)html statusCode:(NSInteger)statusCode location:(NSString *)location {
@@ -180,6 +272,42 @@
     return components.URL;
 }
 
++ (BOOL)hasActiveSession {
+    return [self hasActiveSessionInCookieStorage:[NSHTTPCookieStorage sharedHTTPCookieStorage]];
+}
+
++ (BOOL)hasActiveSessionInCookieStorage:(NSHTTPCookieStorage *)cookieStorage {
+    if (!cookieStorage) {
+        return NO;
+    }
+    NSDate *now = [NSDate date];
+    for (NSHTTPCookie *cookie in [cookieStorage cookies]) {
+        if (![cookie.name isEqualToString:kLoginSessionCookieName]) {
+            continue;
+        }
+        if (!cookie.value.length || [cookie.value isEqualToString:@"deleted"]) {
+            continue;
+        }
+        if (cookie.expiresDate && [cookie.expiresDate compare:now] != NSOrderedDescending) {
+            continue;
+        }
+        return YES;
+    }
+    return NO;
+}
+
++ (void)clearSessionCookiesInCookieStorage:(NSHTTPCookieStorage *)cookieStorage {
+    if (!cookieStorage) {
+        return;
+    }
+    NSSet<NSString *> *sessionNames = [NSSet setWithArray:@[kLoginSessionCookieName, @"PHPSESSID"]];
+    for (NSHTTPCookie *cookie in [[cookieStorage cookies] copy]) {
+        if ([sessionNames containsObject:cookie.name]) {
+            [cookieStorage deleteCookie:cookie];
+        }
+    }
+}
+
 #pragma mark - Network
 
 - (NSURLSession *)session {
@@ -226,6 +354,28 @@
     }] resume];
 }
 
+- (void)fetchLoginFormWithCompletion:(void (^)(NSDictionary<NSString *, NSString *> *, NSError *))completion {
+    NSMutableURLRequest *request = [self requestForPath:@"/Member/User/Index/login.html" query:nil method:@"GET"];
+    [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        NSString *html = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        BOOL ok = !error && status >= 200 && status < 300;
+        NSDictionary<NSString *, NSString *> *fields = ok ? [czzAccountClient hiddenFormFieldsFromHTML:html] : @{};
+        if (ok) {
+            self.loginHiddenFields = fields;
+        } else {
+            self.loginHiddenFields = nil;
+        }
+        NSError *resultError = error;
+        if (!ok && !resultError) {
+            resultError = [NSError errorWithDomain:@"czzAccountClient" code:status ?: 1 userInfo:@{NSLocalizedDescriptionKey: @"登录表单获取失败"}];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(fields, resultError);
+        });
+    }] resume];
+}
+
 - (void)loginWithEmail:(NSString *)email password:(NSString *)password verify:(NSString *)verify completion:(void (^)(BOOL, NSString *))completion {
     NSURL *loginURL = [czzAccountClient URLForPath:@"/Member/User/Index/login.html" query:nil];
     if (![czzAccountClient isSecureLoginURL:loginURL]) {
@@ -236,7 +386,11 @@
         }
         return;
     }
-    NSString *body = [czzAccountClient formEncodedStringForParameters:@{@"email": email ?: @"", @"password": password ?: @"", @"verify": verify ?: @""}];
+    NSMutableDictionary<NSString *, NSString *> *parameters = [NSMutableDictionary dictionaryWithDictionary:self.loginHiddenFields ?: @{}];
+    parameters[@"email"] = email ?: @"";
+    parameters[@"password"] = password ?: @"";
+    parameters[@"verify"] = verify ?: @"";
+    NSString *body = [czzAccountClient formEncodedStringForParameters:parameters];
     NSMutableURLRequest *request = [self requestForPath:@"/Member/User/Index/login.html" query:nil method:@"POST"];
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
@@ -261,11 +415,16 @@
         NSError *resultError = error;
         if (!resultError && status >= 200 && status < 300) {
             cookies = [czzAccountClient cookieInfosFromListHTML:html];
+            self.cookieFormHiddenFields = [czzAccountClient hiddenFormFieldsFromHTML:html ?: @""];
             if (!cookies.count && [self.class loginResponseIndicatesSuccess:html statusCode:status location:response.URL.path] == NO) {
                 resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"需要先登录账号"}];
             }
         } else if (!resultError) {
+            self.cookieFormHiddenFields = nil;
             resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"饼干列表获取失败"}];
+        }
+        if (resultError) {
+            self.cookieFormHiddenFields = nil;
         }
         self.cachedCookies = cookies ?: self.cachedCookies;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -307,7 +466,9 @@
 }
 
 - (void)applyForCookieWithVerify:(NSString *)verify completion:(void (^)(BOOL, NSString *))completion {
-    NSString *body = [czzAccountClient formEncodedStringForParameters:@{@"verify": verify ?: @""}];
+    NSMutableDictionary<NSString *, NSString *> *parameters = [NSMutableDictionary dictionaryWithDictionary:self.cookieFormHiddenFields ?: @{}];
+    parameters[@"verify"] = verify ?: @"";
+    NSString *body = [czzAccountClient formEncodedStringForParameters:parameters];
     NSMutableURLRequest *request = [self requestForPath:@"/Member/User/Cookie/apply.html" query:nil method:@"POST"];
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
@@ -324,7 +485,9 @@
 
 - (void)deleteCookieWithID:(NSString *)cookieID verify:(NSString *)verify completion:(void (^)(BOOL, NSString *))completion {
     NSString *path = [NSString stringWithFormat:@"/Member/User/Cookie/delete/id/%@.html", cookieID ?: @""];
-    NSString *body = [czzAccountClient formEncodedStringForParameters:@{@"verify": verify ?: @""}];
+    NSMutableDictionary<NSString *, NSString *> *parameters = [NSMutableDictionary dictionaryWithDictionary:self.cookieFormHiddenFields ?: @{}];
+    parameters[@"verify"] = verify ?: @"";
+    NSString *body = [czzAccountClient formEncodedStringForParameters:parameters];
     NSMutableURLRequest *request = [self requestForPath:path query:nil method:@"POST"];
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
     request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
@@ -337,6 +500,18 @@
             if (completion) completion(ok, message);
         });
     }] resume];
+}
+
+- (void)logoutWithCompletion:(void (^)(BOOL, NSString *))completion {
+    [czzAccountClient clearSessionCookiesInCookieStorage:[NSHTTPCookieStorage sharedHTTPCookieStorage]];
+    self.cachedCookies = nil;
+    self.loginHiddenFields = nil;
+    self.cookieFormHiddenFields = nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (completion) {
+            completion(YES, @"已退出账号");
+        }
+    });
 }
 
 @end

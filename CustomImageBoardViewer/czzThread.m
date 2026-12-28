@@ -17,6 +17,7 @@
 #import "czzURLDownloader.h"
 #import "NSDictionary+Util.h"
 #import "czzAPIClient.h"
+#import "UIApplication+Util.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
@@ -60,6 +61,144 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
     }
     
     return thread;
+}
+
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion {
+    return [self fetchThreadWithID:threadID
+                           session:[NSURLSession sharedSession]
+                        completion:completion];
+}
+
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                    session:(NSURLSession *)session
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion {
+    void (^finish)(czzThread *, NSError *) = ^(czzThread *thread, NSError *error) {
+        if (!completion) {
+            return;
+        }
+        if ([NSThread isMainThread]) {
+            completion(thread, error);
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(thread, error);
+            });
+        }
+    };
+    if (threadID <= 0) {
+        NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                             code:czzAPIErrorCodeInvalidJSON
+                                         userInfo:@{NSLocalizedDescriptionKey: @"无效的串号"}];
+        finish(nil, error);
+        return nil;
+    }
+    NSString *threadURLString = [[settingCentre quote_thread_host]
+        stringByReplacingOccurrencesOfString:kThreadID
+                                  withString:[NSString stringWithFormat:@"%ld", (long)threadID]];
+    NSURL *primaryURL = [NSURL URLWithString:threadURLString];
+    if (!primaryURL) {
+        NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                             code:czzAPIErrorCodeInvalidJSON
+                                         userInfo:@{NSLocalizedDescriptionKey: @"引用地址无效"}];
+        finish(nil, error);
+        return nil;
+    }
+    NSURLComponents *primaryComponents = [NSURLComponents componentsWithURL:primaryURL resolvingAgainstBaseURL:NO];
+    NSMutableArray<NSURLQueryItem *> *queryItems = [NSMutableArray arrayWithArray:primaryComponents.queryItems ?: @[]];
+    BOOL hasAppID = NO;
+    BOOL hasVersion = NO;
+    for (NSURLQueryItem *item in queryItems) {
+        if ([item.name isEqualToString:@"appID"]) hasAppID = YES;
+        if ([item.name isEqualToString:@"version"]) hasVersion = YES;
+    }
+    if (!hasAppID) {
+        NSString *appID = [UIApplication appId];
+        if (appID.length) {
+            [queryItems addObject:[NSURLQueryItem queryItemWithName:@"appID" value:appID]];
+        }
+    }
+    if (!hasVersion) {
+        NSString *version = [UIApplication bundleVersion];
+        if (version.length) {
+            [queryItems addObject:[NSURLQueryItem queryItemWithName:@"version" value:version]];
+        }
+    }
+    primaryComponents.queryItems = queryItems.count ? queryItems : nil;
+    if (primaryComponents.URL) {
+        primaryURL = primaryComponents.URL;
+    }
+    NSMutableArray<NSURL *> *candidates = [NSMutableArray arrayWithObject:primaryURL];
+    NSURL *backupURL = [czzAPIClient backupURLForPrimaryURL:primaryURL];
+    if (backupURL && ![backupURL.absoluteString isEqualToString:primaryURL.absoluteString]) {
+        [candidates addObject:backupURL];
+    }
+    NSURLSession *activeSession = session ?: [NSURLSession sharedSession];
+    __block void (^attempt)(NSUInteger) = nil;
+    __block NSURLSessionDataTask *currentTask = nil;
+    attempt = ^(NSUInteger index) {
+        if (index >= candidates.count) {
+            NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                                 code:czzAPIErrorCodeNetwork
+                                             userInfo:@{NSLocalizedDescriptionKey: @"加载失败"}];
+            finish(nil, error);
+            attempt = nil;
+            return;
+        }
+        NSURL *url = candidates[index];
+        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+                                                               cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                           timeoutInterval:20];
+        request.HTTPMethod = @"GET";
+        request.HTTPShouldHandleCookies = YES;
+        [request setValue:@"zh-CN,zh;q=0.9" forHTTPHeaderField:@"Accept-Language"];
+        currentTask = [activeSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *networkError) {
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+                ? [(NSHTTPURLResponse *)response statusCode] : 0;
+            if (networkError && !([networkError.domain isEqualToString:NSURLErrorDomain] &&
+                                  networkError.code == NSURLErrorCancelled) &&
+                index + 1 < candidates.count) {
+                attempt(index + 1);
+                return;
+            }
+            if (!networkError && (status == 0 || status >= 500) && index + 1 < candidates.count) {
+                attempt(index + 1);
+                return;
+            }
+            if (networkError) {
+                finish(nil, networkError);
+                attempt = nil;
+                return;
+            }
+            NSError *validationError = nil;
+            id json = [czzAPIClient JSONObjectFromData:data HTTPStatus:status isNull:NULL error:&validationError];
+            if (validationError) {
+                finish(nil, validationError);
+                attempt = nil;
+                return;
+            }
+            if (![json isKindOfClass:[NSDictionary class]]) {
+                NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                                     code:czzAPIErrorCodeInvalidJSON
+                                                 userInfo:@{NSLocalizedDescriptionKey: @"引用内容格式错误"}];
+                finish(nil, error);
+                attempt = nil;
+                return;
+            }
+            czzThread *thread = [[czzThread alloc] initWithJSONDictionary:json];
+            if (!thread) {
+                NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                                     code:czzAPIErrorCodeInvalidJSON
+                                                 userInfo:@{NSLocalizedDescriptionKey: @"引用内容解析失败"}];
+                finish(nil, error);
+            } else {
+                finish(thread, nil);
+            }
+            attempt = nil;
+        }];
+        [currentTask resume];
+    };
+    attempt(0);
+    return currentTask;
 }
 
 -(instancetype)initWithParentID:(NSInteger)parentID {
@@ -114,22 +253,35 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
             self.parentID = [data objectForKey:@"parent"] ? [[data objectForKey:@"parent"] integerValue] : self.ID;
             NSDateFormatter *formatter = [NSDateFormatter new];
             formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-            NSString *dateString = [data objectForKey:@"now"];
-            dateString = [[NSRegularExpression regularExpressionWithPattern:@"\\(([^\\)]+)\\)"
-                                                                    options:NSRegularExpressionCaseInsensitive
-                                                                      error:nil] stringByReplacingMatchesInString:dateString options:0 range:NSMakeRange(0, dateString.length) withTemplate:@" "];
-            NSDate *postDate = [formatter dateFromString:dateString];
-            self.postDateTime = postDate;
-            
-            self.UID = [self renderHTMLToAttributedString:[data objectForKey:@"user_hash"]].string;
-            self.fid = [[data objectForKey:@"fid"] integerValue];
-            self.name = [data objectForKey:@"name"];
-            self.email = [data objectForKey:@"email"];
-            self.title = [data objectForKey:@"title"];
-            self.content = [self renderHTMLToAttributedString:[NSString stringWithString:[data objectForKey:@"content"]]];
+            id nowValue = [data objectForKey:@"now"];
+            NSString *dateString = [nowValue isKindOfClass:[NSString class]] ? nowValue : nil;
+            if (dateString.length) {
+                dateString = [[NSRegularExpression regularExpressionWithPattern:@"\\(([^\\)]+)\\)"
+                                                                         options:NSRegularExpressionCaseInsensitive
+                                                                           error:nil] stringByReplacingMatchesInString:dateString options:0 range:NSMakeRange(0, dateString.length) withTemplate:@" "];
+                self.postDateTime = [formatter dateFromString:dateString];
+            }
 
-            if ([[data objectForKey:@"img"] length] && [[data objectForKey:@"ext"] length]) {
-                self.imgSrc = [[data objectForKey:@"img"] stringByAppendingString:[data objectForKey:@"ext"]];
+            id userHashValue = [data objectForKey:@"user_hash"];
+            NSString *rawUserHash = [userHashValue isKindOfClass:[NSString class]] ? userHashValue : nil;
+            self.UID = [self renderHTMLToAttributedString:rawUserHash ?: @""].string;
+            self.fid = [[data objectForKey:@"fid"] integerValue];
+            id nameValue = [data objectForKey:@"name"];
+            self.name = [nameValue isKindOfClass:[NSString class]] ? nameValue : nil;
+            id emailValue = [data objectForKey:@"email"];
+            self.email = [emailValue isKindOfClass:[NSString class]] ? emailValue : nil;
+            id titleValue = [data objectForKey:@"title"];
+            self.title = [titleValue isKindOfClass:[NSString class]] ? titleValue : nil;
+            id contentValue = [data objectForKey:@"content"];
+            NSString *contentString = [contentValue isKindOfClass:[NSString class]] ? contentValue : @"";
+            self.content = [self renderHTMLToAttributedString:contentString]
+                ?: [[NSAttributedString alloc] initWithString:contentString];
+
+            id imgValue = [data objectForKey:@"img"];
+            id extValue = [data objectForKey:@"ext"];
+            if ([imgValue isKindOfClass:[NSString class]] && [imgValue length] &&
+                [extValue isKindOfClass:[NSString class]] && [extValue length]) {
+                self.imgSrc = [imgValue stringByAppendingString:extValue];
             }
             self.lock = [[data objectForKey:@"lock"] boolValue];
             self.sage = [[data objectForKey:@"sage"] boolValue];
@@ -146,10 +298,9 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
             } else if ([statusValue respondsToSelector:@selector(stringValue)]) {
                 self.status = [statusValue stringValue];
             }
-            NSString *rawUserHash = [data objectForKey:@"user_hash"];
             NSString *rawTitle = [data objectForKey:@"title"];
             BOOL missingFID = [data objectForKey:@"fid"] == nil || [[data objectForKey:@"fid"] isKindOfClass:[NSNull class]];
-            self.isTips = ([rawUserHash isKindOfClass:[NSString class]] && [rawUserHash isEqualToString:@"Tips"]) ||
+            self.isTips = (rawUserHash && [rawUserHash isEqualToString:@"Tips"]) ||
                 ([rawTitle isKindOfClass:[NSString class]] && [rawTitle isEqualToString:@"Tips"] && missingFID);
             
             self.responseCount = [[data objectForKey:@"ReplyCount"] integerValue];

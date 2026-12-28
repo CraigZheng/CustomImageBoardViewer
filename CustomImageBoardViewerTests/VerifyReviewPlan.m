@@ -11,9 +11,12 @@
 #import "czzImageDownloader.h"
 #import "czzThreadViewController.h"
 #import "czzThread.h"
+#import "czzThreadViewManager.h"
 #import "czzPostViewController.h"
 #import "czzSettingsViewController.h"
 #import "czzCookieManagerViewController.h"
+#import "czzCookieManager.h"
+#import "czzACTokenUtil.h"
 #import "czzFavouriteManagerViewController.h"
 
 @interface VerifyReviewPlan : XCTestCase <czzImageDownloaderDelegate>
@@ -201,6 +204,41 @@
     XCTAssertTrue([alert.title containsString:@"跳页"]);
 }
 
+- (void)testThreadPOModeShowsPOPageAndGuardedJumpDialog {
+    czzThread *thread = [czzThread new];
+    thread.ID = 737373;
+    thread.responseCount = 100;
+    thread.content = [[NSAttributedString alloc] initWithString:@"x"];
+    czzThreadViewController *controller = [czzThreadViewController new];
+    // Load the view without commonInit (thread remains nil), so this unit test
+    // never starts a network downloader.
+    [controller loadViewIfNeeded];
+    czzThreadViewManager *manager = [[czzThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.pageNumber = 3;
+    manager.shouldUseServerSidePOFilter = YES;
+    [controller setValue:manager forKey:@"threadViewManager"];
+    UISwitch *poSwitch = [controller valueForKey:@"poOnlySwitch"];
+    poSwitch.on = YES;
+
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"updateTableView")];
+    #pragma clang diagnostic pop
+    UIButton *pageButton = [controller valueForKey:@"pageNumberButton"];
+    XCTAssertEqualObjects(pageButton.accessibilityLabel, @"PO 第 3 页");
+
+    [self host:controller];
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"PromptForJumpToPage")];
+    #pragma clang diagnostic pop
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    UIAlertController *alert = [self findAlertController];
+    XCTAssertNotNil(alert);
+    XCTAssertTrue([alert.title containsString:@"PO 跳页"]);
+    XCTAssertTrue([alert.message containsString:@"总页数未知"]);
+}
+
 #pragma mark - P2: settings / remaining screens smoke
 
 - (void)testSettingsAndManagersStillRender {
@@ -211,6 +249,96 @@
 
     [self host:[czzCookieManagerViewController new]];
     [self host:[czzFavouriteManagerViewController new]];
+}
+
+- (void)testPasteCookieInputValidation {
+    XCTAssertEqualObjects([czzCookieManager normalizedUserhashValueFromInput:@"  userhash=AbC12345; path=/  "],
+                          @"AbC12345");
+    XCTAssertEqualObjects([czzCookieManager normalizedUserhashValueFromInput:@"  AbC_123-45 "],
+                          @"AbC_123-45");
+    XCTAssertNil([czzCookieManager normalizedUserhashValueFromInput:@"   "]);
+    XCTAssertNil([czzCookieManager normalizedUserhashValueFromInput:@"userhash="]);
+    XCTAssertNil([czzCookieManager normalizedUserhashValueFromInput:@"has space"]);
+    NSHTTPCookie *cookie = [czzACTokenUtil createCookieWithValue:@"AbC12345"
+                                                        comment:@"我的饼干"
+                                                         forURL:[NSURL URLWithString:@"https://www.nmbxd1.com/"]];
+    XCTAssertEqualObjects(cookie.name, @"userhash");
+    XCTAssertEqualObjects(cookie.value, @"AbC12345");
+    XCTAssertEqualObjects(cookie.comment, @"我的饼干");
+}
+
+- (void)testPostShortcutsSpoilerDiceAndSageReachSubmission {
+    czzForum *forum = [czzForum new];
+    forum.name = @"综合版1";
+    forum.forumID = 4;
+    czzThread *parent = [czzThread new];
+    parent.ID = 123456;
+    czzThread *replyTo = [czzThread new];
+    replyTo.ID = 123457;
+
+    czzPostViewController *controller = [czzPostViewController new];
+    controller.postMode = postViewControllerModeReply;
+    controller.parentThread = parent;
+    controller.replyToThread = replyTo;
+    controller.forum = forum;
+    [self host:controller];
+    XCTAssertNotNil(controller.postSender);
+
+    controller.postTextView.text = @"hello";
+    UITextPosition *start = controller.postTextView.beginningOfDocument;
+    UITextPosition *end = controller.postTextView.endOfDocument;
+    controller.postTextView.selectedTextRange = [controller.postTextView textRangeFromPosition:start toPosition:end];
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertSpoilerAction:") withObject:nil];
+    #pragma clang diagnostic pop
+    XCTAssertEqualObjects(controller.postTextView.text, @"[h]hello[/h]");
+
+    [controller.postTextView becomeFirstResponder];
+    controller.postTextView.selectedTextRange = [controller.postTextView textRangeFromPosition:controller.postTextView.endOfDocument
+                                                                                         toPosition:controller.postTextView.endOfDocument];
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertDiceAction:") withObject:nil];
+    [controller performSelector:NSSelectorFromString(@"toggleSageAction:") withObject:nil];
+    [controller performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+    #pragma clang diagnostic pop
+    XCTAssertTrue([controller.postTextView.text containsString:@"[0,9]"]);
+    XCTAssertEqualObjects(controller.postSender.email, @"sage");
+    UIButton *sageControl = [controller valueForKey:@"sageControl"];
+    XCTAssertTrue([sageControl.accessibilityLabel containsString:@"SAGE"]);
+    XCTAssertTrue([sageControl.accessibilityLabel containsString:@"已开启"]);
+
+    UITextField *emailField = [controller valueForKey:@"emailTextField"];
+    emailField.text = @"a@b.com";
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"toggleSageAction:") withObject:nil];
+    [controller performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+    #pragma clang diagnostic pop
+    XCTAssertEqualObjects(controller.postSender.email, @"a@b.com");
+}
+
+- (void)testEmoticonResetsPreviousImageFormatMetadata {
+    czzForum *forum = [czzForum new];
+    forum.name = @"综合版1";
+    forum.forumID = 4;
+    czzPostViewController *controller = [czzPostViewController new];
+    controller.postMode = postViewControllerModeNew;
+    controller.forum = forum;
+    [self host:controller];
+    XCTAssertNotNil(controller.postSender);
+
+    [controller setValue:@"png" forKey:@"pickedImageFormat"];
+    [controller setValue:[@"not-an-image" dataUsingEncoding:NSUTF8StringEncoding] forKey:@"pickedImageData"];
+    UIImage *emoticon = [self sampleImage];
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"emoticonSelected:") withObject:emoticon];
+    #pragma clang diagnostic pop
+    XCTAssertEqualObjects([controller valueForKey:@"pickedImageFormat"], @"jpeg");
+    XCTAssertNotNil([controller valueForKey:@"pickedImageData"]);
+    XCTAssertEqualObjects([controller.postSender valueForKeyPath:@"myPost.imageFormat"], @"jpeg");
 }
 
 @end

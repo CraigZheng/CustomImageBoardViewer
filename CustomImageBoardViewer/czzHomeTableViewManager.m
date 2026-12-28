@@ -212,6 +212,9 @@ estimatedHeightForRowAtIndexPath:indexPath];
                 }
             }
             // Record the newly created estimated height.
+            if (thread.remainReplies > 0) {
+                estimatedHeight += 18;
+            }
             self.contentEstimatedHeights[@(thread.ID)] = @(estimatedHeight);
         }
     }

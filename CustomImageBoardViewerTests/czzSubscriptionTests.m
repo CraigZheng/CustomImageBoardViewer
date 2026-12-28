@@ -10,6 +10,9 @@
 #import "czzAPIClient.h"
 #import "czzSettingsCentre.h"
 #import "czzLocalDataBackup.h"
+#import "czzThreadViewController.h"
+#import "czzThreadViewManager.h"
+#import "czzHomeViewManager.h"
 
 @interface czzSubscriptionManager (TestingReload)
 - (void)loadState;
@@ -19,6 +22,15 @@
 
 @interface czzSubscriptionViewController (CZTesting)
 - (void)cancelActiveRefresh;
+- (void)reloadFromCache;
+- (void)applyFilterAndSort;
+@end
+
+@interface czzThreadViewController (CZProgressTesting)
+- (void)homeViewManager:(czzHomeViewManager *)threadViewManager
+  threadContentProcessed:(BOOL)wasSuccessul
+             newThreads:(NSArray *)newThreads
+             allThreads:(NSArray *)allThreads;
 @end
 
 @interface CZSubscriptionMockURLProtocol : NSURLProtocol
@@ -27,6 +39,34 @@
 + (NSInteger)maxConcurrentProbes;
 + (void)resetRecordedRequests;
 + (void)reset;
+@end
+
+@interface CZSubscriptionMemorySecretStore : NSObject <czzSubscriptionSecretStoring>
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *secrets;
+@property (nonatomic, assign) BOOL failWrites;
+@property (nonatomic, assign) BOOL failReads;
+@end
+
+@implementation CZSubscriptionMemorySecretStore
+- (NSDictionary<NSString *, NSString *> *)loadSecretsWithError:(NSError **)error {
+    if (self.failReads) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"CZTestSecretStore" code:1 userInfo:@{NSLocalizedDescriptionKey: @"read failed"}];
+        }
+        return nil;
+    }
+    return self.secrets ?: @{};
+}
+- (BOOL)saveSecrets:(NSDictionary<NSString *, NSString *> *)secrets error:(NSError **)error {
+    if (self.failWrites) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"CZTestSecretStore" code:2 userInfo:@{NSLocalizedDescriptionKey: @"write failed"}];
+        }
+        return NO;
+    }
+    self.secrets = [secrets copy] ?: @{};
+    return YES;
+}
 @end
 
 static NSData *(^sSubscriptionHandler)(NSURLRequest *, NSInteger *, NSError **, NSTimeInterval *);
@@ -173,7 +213,7 @@ static NSData *CZSubscriptionJSON(id object) {
 }
 
 @interface czzSubscriptionTests : XCTestCase
-@property (nonatomic, strong) id savedState;
+@property (nonatomic, strong) CZSubscriptionMemorySecretStore *secretStore;
 @property (nonatomic, strong) NSURLSession *mockSession;
 @end
 
@@ -181,7 +221,13 @@ static NSData *CZSubscriptionJSON(id object) {
 
 - (void)setUp {
     [super setUp];
-    self.savedState = [[NSUserDefaults standardUserDefaults] objectForKey:@"czzSubscriptionState.v1"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
+    [defaults synchronize];
+    self.secretStore = [CZSubscriptionMemorySecretStore new];
+    [czzSubscriptionManager sharedManager].secretStore = self.secretStore;
+    [[czzSubscriptionManager sharedManager] reload];
     [CZSubscriptionMockURLProtocol reset];
     NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     configuration.protocolClasses = @[[CZSubscriptionMockURLProtocol class]];
@@ -196,12 +242,10 @@ static NSData *CZSubscriptionJSON(id object) {
     self.mockSession = nil;
     [CZSubscriptionMockURLProtocol reset];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if (self.savedState) {
-        [defaults setObject:self.savedState forKey:@"czzSubscriptionState.v1"];
-    } else {
-        [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
-    }
+    [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
     [defaults synchronize];
+    [czzSubscriptionManager sharedManager].secretStore = [CZSubscriptionMemorySecretStore new];
     [[czzSubscriptionManager sharedManager] reload];
     [super tearDown];
 }
@@ -279,9 +323,217 @@ static NSData *CZSubscriptionJSON(id object) {
     XCTAssertEqual(threads.firstObject.responseCount, 45);
     XCTAssertEqual([updated[@69979737] unreadCount], 3);
     XCTAssertEqual([updated[@69979737] lastSeenReplyCount], 42);
-    XCTAssertEqual([updated[@69566029] unreadCount], 2);
+    XCTAssertEqual([updated[@69566029] unreadCount], 0,
+                   @"a newly imported thread seeds its read baseline from the first probe");
+    XCTAssertEqual([updated[@69566029] lastSeenReplyCount], 2);
+    XCTAssertFalse([updated[@69566029] baselinePending]);
     XCTAssertEqualObjects([updated[@123456] title], @"离线保留");
     XCTAssertNotNil(updated[@123456], @"offline records must survive a feed merge");
+}
+
+- (void)testImportedFeedPendingBaselinePersistsUntilProbe {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    czzThread *feedThread = [[czzThread alloc] initWithJSONDictionary:CZSubscriptionFeedEntry(9901)];
+    feedThread.fid = 4;
+    NSDictionary<NSNumber *, czzSubscriptionRecord *> *updated = nil;
+    NSArray *threads = [czzSubscriptionManager mergeFeedThreads:@[feedThread]
+                                                   replyCounts:@{}
+                                                       records:@{}
+                                                updatedRecords:&updated];
+    XCTAssertEqual(threads.count, 1u);
+    XCTAssertTrue(updated[@9901].baselinePending);
+    [manager activeRecords][@9901] = updated[@9901];
+    [manager saveState];
+    [manager reload];
+    XCTAssertTrue([manager recordForThreadID:9901].baselinePending,
+                  @"pending baseline must survive a restart before the first probe");
+
+    NSDictionary<NSNumber *, czzSubscriptionRecord *> *afterProbe = nil;
+    [czzSubscriptionManager mergeFeedThreads:@[feedThread]
+                                  replyCounts:@{@9901: @50}
+                                      records:manager.records
+                               updatedRecords:&afterProbe];
+    XCTAssertFalse(afterProbe[@9901].baselinePending);
+    XCTAssertEqual(afterProbe[@9901].lastSeenReplyCount, 50);
+    XCTAssertEqual(afterProbe[@9901].unreadCount, 0);
+}
+
+- (void)testIncrementalReadProgressAdvancesByPageAndOnlyMarksAllOnLatest {
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:[czzSubscriptionManager generatedUUIDString]];
+    czzSubscriptionRecord *record = [czzSubscriptionRecord new];
+    record.threadID = 778900;
+    record.fid = 4;
+    record.title = @"progress";
+    record.knownReplyCount = 45;
+    record.lastSeenReplyCount = 0;
+    record.unreadCount = 45;
+    [manager activeRecords][@778900] = record;
+    [manager saveState];
+
+    czzThread *thread = [czzThread new];
+    thread.ID = 778900;
+    [manager recordReadProgressForThread:thread replyCount:45 seenThrough:19 markAllRead:NO];
+    XCTAssertEqual([manager recordForThreadID:778900].lastSeenReplyCount, 19);
+    XCTAssertEqual([manager recordForThreadID:778900].unreadCount, 26);
+
+    [manager recordReadProgressForThread:thread replyCount:45 seenThrough:38 markAllRead:NO];
+    XCTAssertEqual([manager recordForThreadID:778900].lastSeenReplyCount, 38);
+    XCTAssertEqual([manager recordForThreadID:778900].unreadCount, 7);
+
+    [manager recordReadProgressForThread:thread replyCount:45 seenThrough:10 markAllRead:NO];
+    XCTAssertEqual([manager recordForThreadID:778900].lastSeenReplyCount, 38,
+                   @"an earlier page must not move the read position backwards");
+
+    [manager recordReadProgressForThread:thread replyCount:45 seenThrough:45 markAllRead:YES];
+    XCTAssertEqual([manager recordForThreadID:778900].lastSeenReplyCount, 45);
+    XCTAssertEqual([manager recordForThreadID:778900].unreadCount, 0);
+}
+
+- (void)testSubscriptionSecretsMigrateToKeychainAndFallbackOnFailure {
+    NSString *suiteName = [NSString stringWithFormat:@"czz.subscription.migration.%@", NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suiteName];
+    [defaults removePersistentDomainForName:suiteName];
+    NSDictionary *legacy = @{
+        @"activeUUID": @"migrateuuid123",
+        @"profiles": @[@{@"uuid": @"migrateuuid123", @"name": @"Legacy", @"createdAt": @1700000000.0}],
+        @"recordsByUUID": @{
+            @"migrateuuid123": @{
+                @"444555": @{
+                    @"threadID": @444555, @"fid": @4, @"title": @"kept",
+                    @"knownReplyCount": @9, @"lastSeenReplyCount": @3, @"unreadCount": @6
+                }
+            }
+        }
+    };
+    [defaults setObject:legacy forKey:@"czzSubscriptionState.v1"];
+    [defaults synchronize];
+
+    CZSubscriptionMemorySecretStore *failing = [CZSubscriptionMemorySecretStore new];
+    failing.failWrites = YES;
+    czzSubscriptionManager *blocked = [[czzSubscriptionManager alloc] initWithSecretStore:failing userDefaults:defaults];
+    XCTAssertEqualObjects(blocked.activeUUID, @"migrateuuid123");
+    XCTAssertEqual([blocked recordForThreadID:444555].knownReplyCount, 9);
+    XCTAssertNotNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"],
+                    @"plaintext state must stay until the Keychain write is verified");
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v2"]);
+
+    CZSubscriptionMemorySecretStore *working = [CZSubscriptionMemorySecretStore new];
+    czzSubscriptionManager *migrated = [[czzSubscriptionManager alloc] initWithSecretStore:working userDefaults:defaults];
+    XCTAssertEqualObjects(migrated.activeUUID, @"migrateuuid123");
+    XCTAssertEqual(working.secrets.allValues.firstObject, @"migrateuuid123");
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"],
+                 @"plaintext UUID state is removed only after Keychain verification");
+    NSDictionary *v2 = [defaults dictionaryForKey:@"czzSubscriptionState.v2"];
+    XCTAssertNotNil(v2);
+    XCTAssertFalse([[v2 description] containsString:@"migrateuuid123"],
+                   @"v2 defaults must not contain subscription UUIDs");
+    XCTAssertEqual([migrated recordForThreadID:444555].knownReplyCount, 9);
+
+    // Simulate a later Keychain failure during save: data falls back to v1.
+    working.failWrites = YES;
+    [migrated recordReadProgressForThread:[czzThread new] replyCount:10 seenThrough:4 markAllRead:NO];
+    czzSubscriptionRecord *updatedRecord = [migrated activeRecords][@444555];
+    updatedRecord.knownReplyCount = 10;
+    [migrated saveState];
+    XCTAssertNotNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"],
+                    @"failed Keychain writes preserve a complete plaintext fallback");
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v2"]);
+
+    working.failWrites = NO;
+    [migrated saveState];
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"]);
+    XCTAssertNotNil([defaults dictionaryForKey:@"czzSubscriptionState.v2"]);
+    XCTAssertEqualObjects(working.secrets.allValues.firstObject, @"migrateuuid123");
+    [defaults removePersistentDomainForName:suiteName];
+}
+
+- (void)testSubscriptionFilterSortAndFirstUnreadPage {
+    XCTAssertEqual([czzSubscriptionViewController firstUnreadPageForLastSeenReplyCount:0], 1);
+    XCTAssertEqual([czzSubscriptionViewController firstUnreadPageForLastSeenReplyCount:18], 1);
+    XCTAssertEqual([czzSubscriptionViewController firstUnreadPageForLastSeenReplyCount:19], 2);
+    XCTAssertEqual([czzSubscriptionViewController firstUnreadPageForLastSeenReplyCount:42], 3);
+
+    czzThread *a = [czzThread new];
+    a.ID = 101;
+    a.unreadCount = 5;
+    a.updateDateTime = [NSDate dateWithTimeIntervalSince1970:100];
+    czzThread *b = [czzThread new];
+    b.ID = 102;
+    b.unreadCount = 1;
+    b.updateDateTime = [NSDate dateWithTimeIntervalSince1970:200];
+    czzThread *c = [czzThread new];
+    c.ID = 103;
+    c.unreadCount = 0;
+    c.updateDateTime = [NSDate dateWithTimeIntervalSince1970:300];
+
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return CZSubscriptionJSON(@[]);
+    }];
+    czzSubscriptionViewController *controller = [czzSubscriptionViewController new];
+    [controller loadViewIfNeeded];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [controller cancelActiveRefresh];
+    [controller setValue:@[a, b, c] forKey:@"threads"];
+    [controller applyFilterAndSort];
+    NSArray<czzThread *> *displayed = [controller valueForKey:@"displayedThreads"];
+    XCTAssertEqualObjects([displayed valueForKey:@"ID"], (@[@101, @102, @103]),
+                          @"unread sort orders by unread count first");
+
+    UISegmentedControl *filter = [controller valueForKey:@"filterControl"];
+    filter.selectedSegmentIndex = 1;
+    [controller performSelector:@selector(filterChanged:) withObject:filter];
+    displayed = [controller valueForKey:@"displayedThreads"];
+    XCTAssertEqual(displayed.count, 2u);
+    XCTAssertFalse([[displayed valueForKey:@"ID"] containsObject:@103]);
+
+    [controller performSelector:@selector(sortChanged:) withObject:nil];
+    displayed = [controller valueForKey:@"displayedThreads"];
+    XCTAssertEqualObjects([displayed valueForKey:@"ID"], (@[@102, @101]),
+                          @"recent sort orders by update time");
+}
+
+- (void)testThreadViewControllerUpdatesProgressOnlyForNormalPages {
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:[czzSubscriptionManager generatedUUIDString]];
+    for (NSNumber *threadIDNumber in @[@888, @889]) {
+        NSInteger threadID = threadIDNumber.integerValue;
+        czzSubscriptionRecord *record = [czzSubscriptionRecord new];
+        record.threadID = threadID;
+        record.fid = 4;
+        record.knownReplyCount = 45;
+        record.lastSeenReplyCount = 0;
+        record.unreadCount = 45;
+        [manager activeRecords][@(threadID)] = record;
+    }
+    [manager saveState];
+
+    czzThread *normalThread = [czzThread new];
+    normalThread.ID = 888;
+    normalThread.responseCount = 45;
+    czzThreadViewManager *normalManager = [[czzThreadViewManager alloc] initWithParentThread:normalThread andForum:nil];
+    normalManager.pageNumber = 1;
+    czzThreadViewController *controller = [czzThreadViewController new];
+    [controller setValue:normalManager forKey:@"threadViewManager"];
+    [controller homeViewManager:normalManager threadContentProcessed:YES newThreads:@[] allThreads:@[]];
+    XCTAssertEqual([manager recordForThreadID:888].lastSeenReplyCount, 19);
+    XCTAssertEqual([manager recordForThreadID:888].unreadCount, 26);
+
+    normalManager.pageNumber = 3;
+    [controller homeViewManager:normalManager threadContentProcessed:YES newThreads:@[] allThreads:@[]];
+    XCTAssertEqual([manager recordForThreadID:888].lastSeenReplyCount, 45);
+    XCTAssertEqual([manager recordForThreadID:888].unreadCount, 0);
+
+    czzThread *poThread = [czzThread new];
+    poThread.ID = 889;
+    poThread.responseCount = 45;
+    czzThreadViewManager *poManager = [[czzThreadViewManager alloc] initWithParentThread:poThread andForum:nil];
+    poManager.pageNumber = 1;
+    poManager.shouldUseServerSidePOFilter = YES;
+    [controller setValue:poManager forKey:@"threadViewManager"];
+    [controller homeViewManager:poManager threadContentProcessed:YES newThreads:@[] allThreads:@[]];
+    XCTAssertEqual([manager recordForThreadID:889].lastSeenReplyCount, 0,
+                   @"PO-only pages must not mark the thread read");
+    XCTAssertEqual([manager recordForThreadID:889].unreadCount, 45);
 }
 
 - (void)testFeedErrorEnvelopeFails {

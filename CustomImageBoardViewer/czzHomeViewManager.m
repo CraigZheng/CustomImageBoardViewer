@@ -134,10 +134,14 @@
   if (self.downloader.isDownloading) {
     [self.downloader stop];
   }
-  pageNumber = MAX(1, MIN(self.totalPages, pageNumber));
+  pageNumber = MAX(1, MIN([self maximumPageNumberForLoading], pageNumber));
   // Construct and start downloading for forum with page number,
   self.downloader.pageNumber = pageNumber;
   [self.downloader start];
+}
+
+- (NSInteger)maximumPageNumberForLoading {
+    return self.totalPages;
 }
 
 -(void)removeAll {
@@ -278,12 +282,36 @@
 
 - (NSMutableArray<ContentPage *> *)threads {
   if (self.isShowingLatestResponse && self.latestResponses.displayableThreadCount) {
+    if (self.timelineSourceForumFilterID > 0) {
+      ContentPage *source = self.latestResponses;
+      NSMutableArray<czzThread *> *matches = [NSMutableArray new];
+      for (czzThread *thread in source.threads) {
+        if (thread.fid == self.timelineSourceForumFilterID) {
+          [matches addObject:thread];
+        }
+      }
+      ContentPage *filtered = [[ContentPage alloc] init];
+      filtered.pageNumber = source.pageNumber;
+      filtered.forum = source.forum;
+      filtered.showOnlyUserID = source.showOnlyUserID;
+      filtered.threads = matches;
+      return @[filtered].mutableCopy;
+    }
     return @[self.latestResponses].mutableCopy;
   }
   if (!_threads) {
     _threads = [[NSMutableArray alloc] init];
   }
   return _threads;
+}
+
+- (void)setTimelineSourceForumFilterID:(NSInteger)timelineSourceForumFilterID {
+    NSInteger normalized = MAX(0, timelineSourceForumFilterID);
+    if (_timelineSourceForumFilterID == normalized) {
+        return;
+    }
+    _timelineSourceForumFilterID = normalized;
+    [self reloadData];
 }
 
 __strong static id _sharedObject = nil;

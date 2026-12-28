@@ -29,7 +29,13 @@
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.view.backgroundColor = [CIVPalette canvas];
     [self buildLayout];
-    [self loadCaptcha];
+    __weak typeof(self) weakSelf = self;
+    [[czzAccountClient sharedClient] fetchLoginFormWithCompletion:^(NSDictionary<NSString *,NSString *> *hiddenFields, NSError *error) {
+        // Hidden CSRF fields are cached by the client and merged into login
+        // POSTs. Fetch the captcha after the login form so both share the same
+        // session state.
+        [weakSelf loadCaptcha];
+    }];
 }
 
 - (void)buildLayout {
@@ -183,6 +189,14 @@
                                                                              style:UIBarButtonItemStylePlain
                                                                             target:self
                                                                             action:@selector(refreshAction:)];
+    if ([czzAccountClient hasActiveSession]) {
+        UIBarButtonItem *logout = [[UIBarButtonItem alloc] initWithTitle:@"退出"
+                                                                   style:UIBarButtonItemStylePlain
+                                                                  target:self
+                                                                  action:@selector(logoutAction:)];
+        logout.accessibilityLabel = @"退出账号登录";
+        self.navigationItem.leftBarButtonItem = logout;
+    }
     [self buildHeader];
     [self loadCaptcha];
     [self refreshAction:nil];
@@ -272,6 +286,26 @@
         weakSelf.cookies = cookies ?: @[];
         [weakSelf.tableView reloadData];
     }];
+}
+
+- (void)logoutAction:(id)sender {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"退出账号？"
+                                                                   message:@"将清除本机的账号登录会话；已保存的饼干不会删除。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"退出" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [[czzAccountClient sharedClient] logoutWithCompletion:^(BOOL success, NSString *message) {
+            [czzBannerNotificationUtil displayMessage:message ?: @"已退出账号" position:BannerNotificationPositionTop];
+            weakSelf.cookies = @[];
+            weakSelf.navigationItem.leftBarButtonItem = nil;
+            [weakSelf.tableView reloadData];
+            if (weakSelf.navigationController.viewControllers.count > 1) {
+                [weakSelf.navigationController popToRootViewControllerAnimated:YES];
+            }
+        }];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)applyAction:(id)sender {

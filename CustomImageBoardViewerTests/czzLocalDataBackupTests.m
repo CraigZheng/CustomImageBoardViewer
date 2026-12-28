@@ -10,6 +10,7 @@
 #import "czzTimelineManager.h"
 #import "czzTimeline.h"
 #import "czzThread.h"
+#import "czzSubscriptionSecretStore.h"
 
 @interface czzSubscriptionManager (CZBackupTesting)
 - (NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *)activeRecords;
@@ -18,17 +19,38 @@
 
 @interface czzLocalDataBackupTests : XCTestCase
 @property (nonatomic, strong) NSMutableDictionary<NSString *, id> *savedDefaults;
+@property (nonatomic, strong) id<czzSubscriptionSecretStoring> secretStore;
+@end
+
+@interface CZBackupMemorySecretStore : NSObject <czzSubscriptionSecretStoring>
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *secrets;
+@end
+
+@implementation CZBackupMemorySecretStore
+- (NSDictionary<NSString *, NSString *> *)loadSecretsWithError:(NSError **)error {
+    return self.secrets ?: @{};
+}
+- (BOOL)saveSecrets:(NSDictionary<NSString *, NSString *> *)secrets error:(NSError **)error {
+    self.secrets = [secrets copy] ?: @{};
+    return YES;
+}
 @end
 
 @implementation czzLocalDataBackupTests
 
 - (void)setUp {
     [super setUp];
-    self.savedDefaults = [NSMutableDictionary new];
-    NSArray<NSString *> *keys = @[@"czzMyPosts.v1", @"czzSubscriptionState.v1", @"CIVFavoriteForumIDs",
-                                  @"Key.drafts", @"Key.dates", @"czzRecordedPageNumber.test|1",
-                                  @"czzSelectedTimelineID", @"czzCachedTimelines.v1"];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
+    [defaults synchronize];
+    self.secretStore = [CZBackupMemorySecretStore new];
+    [czzSubscriptionManager sharedManager].secretStore = self.secretStore;
+    [[czzSubscriptionManager sharedManager] reload];
+    self.savedDefaults = [NSMutableDictionary new];
+    NSArray<NSString *> *keys = @[@"czzMyPosts.v1", @"czzSubscriptionState.v1", @"czzSubscriptionState.v2", @"CIVFavoriteForumIDs",
+                                  @"Key.drafts", @"Key.dates", @"czzRecordedPageNumber.test|1",
+                                  @"czzSelectedTimelineID", @"czzCachedTimelines.v1", @"czzCachedTimelinesTimestamp"];
     for (NSString *key in keys) {
         id value = [defaults objectForKey:key];
         if (value) self.savedDefaults[key] = value;
@@ -37,9 +59,9 @@
 
 - (void)tearDown {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSArray<NSString *> *keys = @[@"czzMyPosts.v1", @"czzSubscriptionState.v1", @"CIVFavoriteForumIDs",
+    NSArray<NSString *> *keys = @[@"czzMyPosts.v1", @"czzSubscriptionState.v1", @"czzSubscriptionState.v2", @"CIVFavoriteForumIDs",
                                   @"Key.drafts", @"Key.dates", @"czzRecordedPageNumber.test|1",
-                                  @"czzSelectedTimelineID", @"czzCachedTimelines.v1"];
+                                  @"czzSelectedTimelineID", @"czzCachedTimelines.v1", @"czzCachedTimelinesTimestamp"];
     for (NSString *key in keys) {
         if (self.savedDefaults[key]) {
             [defaults setObject:self.savedDefaults[key] forKey:key];
@@ -47,7 +69,10 @@
             [defaults removeObjectForKey:key];
         }
     }
+    [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
     [defaults synchronize];
+    [czzSubscriptionManager sharedManager].secretStore = [CZBackupMemorySecretStore new];
     [[czzSubscriptionManager sharedManager] reload];
     [[czzMyPostsManager sharedManager] reload];
     [[czzTimelineManager sharedManager] reload];
@@ -203,10 +228,63 @@
     NSArray *storedPosts = [defaults arrayForKey:@"czzMyPosts.v1"];
     XCTAssertEqual(storedPosts.count, 2u);
     XCTAssertTrue([[storedPosts valueForKey:@"title"] containsObject:@"restored post"]);
-    NSDictionary *storedSubscriptionState = [defaults dictionaryForKey:@"czzSubscriptionState.v1"];
-    XCTAssertEqualObjects(storedSubscriptionState[@"activeUUID"], @"restoreduuid123");
-    XCTAssertNotNil(storedSubscriptionState[@"recordsByUUID"][@"restoreduuid123"][@"555666"]);
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"],
+                 @"restored legacy UUIDs should be migrated out of plaintext defaults");
+    NSDictionary *storedSubscriptionState = [defaults dictionaryForKey:@"czzSubscriptionState.v2"];
+    XCTAssertNotNil(storedSubscriptionState);
+    XCTAssertFalse([[storedSubscriptionState description] containsString:@"restoreduuid123"],
+                   @"v2 defaults must not leak subscription UUIDs");
+    XCTAssertEqualObjects(subscriptions.activeUUID, @"restoreduuid123");
+    XCTAssertNotNil([subscriptions recordForThreadID:555666]);
     XCTAssertEqual([defaults integerForKey:@"czzSelectedTimelineID"], 3);
+}
+
+- (void)testBackupRoundTripsSubscriptionUUIDsWithoutLeakingIntoDefaults {
+    czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+    XCTAssertTrue([manager importUUIDString:@"backupuuid12345"]);
+    czzSubscriptionRecord *record = [czzSubscriptionRecord new];
+    record.threadID = 246810;
+    record.fid = 4;
+    record.title = @"backup thread";
+    record.knownReplyCount = 50;
+    record.lastSeenReplyCount = 45;
+    record.unreadCount = 5;
+    [manager activeRecords][@246810] = record;
+    [manager saveState];
+
+    NSError *exportError = nil;
+    NSString *json = [czzLocalDataBackup exportJSONStringWithError:&exportError];
+    XCTAssertNil(exportError);
+    XCTAssertNotNil(json);
+    NSDictionary *payload = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    NSDictionary *secrets = payload[@"subscriptionSecrets"];
+    XCTAssertTrue([secrets.allValues containsObject:@"backupuuid12345"]);
+    XCTAssertFalse([[payload[@"defaults"] description] containsString:@"backupuuid12345"],
+                   @"exported defaults should contain only opaque profile keys");
+    XCTAssertTrue([[czzLocalDataBackup backupSecurityWarning] containsString:@"UUID"]);
+    XCTAssertTrue([[czzLocalDataBackup backupSecurityWarning] containsString:@"私密"]);
+
+    // Wipe local state, then import the backup on a fresh secret store.
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
+    [defaults removeObjectForKey:@"czzSubscriptionState.v2"];
+    [defaults synchronize];
+    CZBackupMemorySecretStore *freshStore = [CZBackupMemorySecretStore new];
+    manager.secretStore = freshStore;
+    [manager reload];
+    XCTAssertNotEqualObjects(manager.activeUUID, @"backupuuid12345");
+
+    NSError *importError = nil;
+    XCTAssertTrue([czzLocalDataBackup importData:[json dataUsingEncoding:NSUTF8StringEncoding] error:&importError]);
+    XCTAssertNil(importError);
+    XCTAssertEqualObjects(manager.activeUUID, @"backupuuid12345");
+    XCTAssertEqual([manager recordForThreadID:246810].knownReplyCount, 50);
+    XCTAssertEqual([manager recordForThreadID:246810].unreadCount, 5);
+    XCTAssertTrue([freshStore.secrets.allValues containsObject:@"backupuuid12345"]);
+    XCTAssertNil([defaults dictionaryForKey:@"czzSubscriptionState.v1"]);
+    NSDictionary *restoredDefaults = [defaults dictionaryForKey:@"czzSubscriptionState.v2"];
+    XCTAssertNotNil(restoredDefaults);
+    XCTAssertFalse([[restoredDefaults description] containsString:@"backupuuid12345"]);
 }
 
 @end

@@ -88,6 +88,12 @@
 - (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
     // Let super class handle most of the work.
     [super downloadOf:url successed:successed result:downloadedData];
+    // A failed primary request that is being retried on the backup host is not
+    // a terminal failure; keep the operation alive and report progress when
+    // the retry completes.
+    if (self.isBackupRetryInProgress) {
+        return;
+    }
     // If not successful, notify delegate.
     if (!successed) {
         // Stop manually.

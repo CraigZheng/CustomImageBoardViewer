@@ -15,6 +15,7 @@
 
 @interface czzMyPostsViewController ()
 @property (nonatomic, strong) NSArray<czzMyPost *> *posts;
+@property (nonatomic, assign) NSInteger loadingThreadID;
 @end
 
 @implementation czzMyPostsViewController
@@ -89,6 +90,14 @@
     if (post.dateString.length) [parts addObject:post.dateString];
     cell.detailTextLabel.text = [parts componentsJoinedByString:@" · "];
     cell.accessoryType = post.threadID > 0 ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    if (post.threadID > 0 && self.loadingThreadID == post.threadID) {
+        UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        [spinner startAnimating];
+        cell.accessoryView = spinner;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+    } else {
+        cell.accessoryView = nil;
+    }
     return cell;
 }
 
@@ -97,16 +106,31 @@
     czzMyPost *post = self.posts[indexPath.row];
     NSInteger threadID = post.threadID > 0 ? post.threadID : post.postID;
     if (threadID <= 0) return;
-    czzThread *thread = [[czzThread alloc] initWithThreadID:threadID];
-    if (thread) {
-        czzThreadViewController *threadVC = [czzThreadViewController new];
-        threadVC.thread = thread;
-        [[czzNavigationManager sharedManager] pushViewController:threadVC animated:YES];
-    } else {
-        NSString *share = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
-                                                                                     withString:[NSString stringWithFormat:@"%ld", (long)threadID]];
-        [czzURLHandler handleURL:[NSURL URLWithString:share]];
+    if (self.loadingThreadID != 0) {
+        return;
     }
+    self.loadingThreadID = threadID;
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+    __weak typeof(self) weakSelf = self;
+    [czzThread fetchThreadWithID:threadID completion:^(czzThread *thread, NSError *error) {
+        czzMyPostsViewController *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.loadingThreadID != threadID) {
+            return;
+        }
+        strongSelf.loadingThreadID = 0;
+        [strongSelf.tableView reloadData];
+        if (thread) {
+            czzThreadViewController *threadVC = [czzThreadViewController new];
+            threadVC.thread = thread;
+            [[czzNavigationManager sharedManager] pushViewController:threadVC animated:YES];
+        } else {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"串内容加载失败"
+                                             position:BannerNotificationPositionTop];
+            NSString *share = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
+                                                                                         withString:[NSString stringWithFormat:@"%ld", (long)threadID]];
+            [czzURLHandler handleURL:[NSURL URLWithString:share]];
+        }
+    }];
 }
 
 @end

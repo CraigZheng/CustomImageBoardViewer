@@ -28,6 +28,9 @@
 		A11C00000000000000000031 /* czzAccountClientTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000030 /* czzAccountClientTests.m */; };
 		A11C00000000000000000034 /* czzLocalDataBackup.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000033 /* czzLocalDataBackup.m */; };
 		A11C00000000000000000036 /* czzLocalDataBackupTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000035 /* czzLocalDataBackupTests.m */; };
+		A11C00000000000000000042 /* czzSubscriptionSecretStore.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000041 /* czzSubscriptionSecretStore.m */; };
+		A11C00000000000000000044 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000043 /* Security.framework */; };
+		A11C00000000000000000045 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000043 /* Security.framework */; };
 		440A62A01B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */; };
 		440A62A81B8EBC160046E4CE /* UIViewController+Util.m in Sources */ = {isa = PBXBuildFile; fileRef = 440A62A71B8EBC160046E4CE /* UIViewController+Util.m */; };
 		440B2F6117F5EED800544926 /* GTMNSString+HTML.m in Sources */ = {isa = PBXBuildFile; fileRef = 440B2F6017F5EED800544926 /* GTMNSString+HTML.m */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
@@ -795,6 +798,9 @@
 		A11C00000000000000000032 /* czzLocalDataBackup.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzLocalDataBackup.h; sourceTree = "<group>"; };
 		A11C00000000000000000033 /* czzLocalDataBackup.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzLocalDataBackup.m; sourceTree = "<group>"; };
 		A11C00000000000000000035 /* czzLocalDataBackupTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzLocalDataBackupTests.m; sourceTree = "<group>"; };
+		A11C00000000000000000040 /* czzSubscriptionSecretStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzSubscriptionSecretStore.h; sourceTree = "<group>"; };
+		A11C00000000000000000041 /* czzSubscriptionSecretStore.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzSubscriptionSecretStore.m; sourceTree = "<group>"; };
+		A11C00000000000000000043 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		2EAF70280924172FA972C2D5 /* VerifyReviewPlan.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = VerifyReviewPlan.m; sourceTree = "<group>"; };
 		440A629E1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzThreadViewCommandStatusCellViewController.h; sourceTree = "<group>"; };
 		440A629F1B8E90130046E4CE /* czzThreadViewCommandStatusCellViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzThreadViewCommandStatusCellViewController.m; sourceTree = "<group>"; };
@@ -1636,6 +1642,7 @@
 				441E5CD117F4691300289DBD /* CoreGraphics.framework in Frameworks */,
 				441E5CD317F4691300289DBD /* UIKit.framework in Frameworks */,
 				441E5CCF17F4691300289DBD /* Foundation.framework in Frameworks */,
+				A11C00000000000000000044 /* Security.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1646,6 +1653,7 @@
 				441E5CF117F4691300289DBD /* XCTest.framework in Frameworks */,
 				441E5CF317F4691300289DBD /* UIKit.framework in Frameworks */,
 				441E5CF217F4691300289DBD /* Foundation.framework in Frameworks */,
+				A11C00000000000000000045 /* Security.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1948,6 +1956,8 @@
 				A11C0000000000000000001E /* czzTimelinePicker.m */,
 				A11C0000000000000000000F /* czzSubscriptionManager.h */,
 				A11C00000000000000000010 /* czzSubscriptionManager.m */,
+				A11C00000000000000000040 /* czzSubscriptionSecretStore.h */,
+				A11C00000000000000000041 /* czzSubscriptionSecretStore.m */,
 				A11C00000000000000000012 /* czzSubscriptionViewController.h */,
 				A11C00000000000000000013 /* czzSubscriptionViewController.m */,
 				A11C00000000000000000008 /* czzImageUploadPreparer.h */,
@@ -3980,6 +3990,7 @@
 				A11C00000000000000000003 /* czzAPIClient.m in Sources */,
 				A11C0000000000000000000A /* czzImageUploadPreparer.m in Sources */,
 				A11C00000000000000000011 /* czzSubscriptionManager.m in Sources */,
+				A11C00000000000000000042 /* czzSubscriptionSecretStore.m in Sources */,
 				A11C00000000000000000014 /* czzSubscriptionViewController.m in Sources */,
 				A11C00000000000000000019 /* czzTimeline.m in Sources */,
 				A11C0000000000000000001C /* czzTimelineManager.m in Sources */,

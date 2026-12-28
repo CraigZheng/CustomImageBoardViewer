@@ -13,14 +13,23 @@ NSString * const cookieName = @"userhash";
 @implementation czzACTokenUtil
 
 +(NSHTTPCookie *)createCookieWithValue:(NSString *)value forURL:(NSURL *)url {
+    return [self createCookieWithValue:value comment:nil forURL:url];
+}
+
++(NSHTTPCookie *)createCookieWithValue:(NSString *)value comment:(NSString *)comment forURL:(NSURL *)url {
     if (!value && !url)
         return nil;
-    NSDictionary *cookieDictionary = [NSDictionary dictionaryWithObjectsAndKeys:[url host], NSHTTPCookieDomain,
-                                      @"/", NSHTTPCookiePath,
-                                      cookieName, NSHTTPCookieName,
-                                      value, NSHTTPCookieValue,
-                                      [NSDate dateWithTimeIntervalSinceNow:60 * 60 * 24 * 365], NSHTTPCookieExpires, // Valid for a long time.
-                                      nil];
+    NSMutableDictionary *cookieDictionary = [@{
+        NSHTTPCookieDomain: [url host] ?: @"",
+        NSHTTPCookiePath: @"/",
+        NSHTTPCookieName: cookieName,
+        NSHTTPCookieValue: value ?: @"",
+        NSHTTPCookieExpires: [NSDate dateWithTimeIntervalSinceNow:60 * 60 * 24 * 365] // Valid for a long time.
+    } mutableCopy];
+    NSString *trimmedComment = [comment stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmedComment.length) {
+        cookieDictionary[NSHTTPCookieComment] = trimmedComment;
+    }
     
     NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:cookieDictionary];
     return cookie;

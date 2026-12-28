@@ -18,14 +18,23 @@
 
 @interface czzSubscriptionViewController ()
 @property (nonatomic, strong) NSArray<czzThread *> *threads;
+@property (nonatomic, strong) NSArray<czzThread *> *displayedThreads;
 @property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UIImageView *qrImageView;
 @property (nonatomic, strong) UILabel *uuidLabel;
 @property (nonatomic, strong) UILabel *summaryLabel;
 @property (nonatomic, strong) CIVButton *revealCredentialsButton;
+@property (nonatomic, strong) UISegmentedControl *filterControl;
+@property (nonatomic, strong) CIVButton *sortButton;
+@property (nonatomic, assign) BOOL unreadOnly;
+@property (nonatomic, assign) NSInteger sortMode;
+@property (nonatomic, assign) NSInteger loadingThreadID;
 @property (nonatomic, assign) BOOL credentialsVisible;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) NSUInteger refreshGeneration;
+- (void)applyFilterAndSort;
+- (void)filterChanged:(UISegmentedControl *)sender;
+- (void)sortChanged:(id)sender;
 @end
 
 @implementation czzSubscriptionViewController
@@ -50,6 +59,11 @@
     UIImage *image = [UIImage imageWithCGImage:cgImage];
     CGImageRelease(cgImage);
     return image;
+}
+
++ (NSInteger)firstUnreadPageForLastSeenReplyCount:(NSInteger)lastSeenReplyCount {
+    NSInteger perPage = settingCentre.response_per_page > 0 ? settingCentre.response_per_page : 19;
+    return MAX(0, lastSeenReplyCount) / perPage + 1;
 }
 
 - (void)dealloc {
@@ -124,6 +138,27 @@
     self.summaryLabel = summary;
     [header addSubview:summary];
 
+    UISegmentedControl *filter = [[UISegmentedControl alloc] initWithItems:@[@"全部", @"未读"]];
+    filter.translatesAutoresizingMaskIntoConstraints = NO;
+    filter.selectedSegmentIndex = 0;
+    [filter addTarget:self action:@selector(filterChanged:) forControlEvents:UIControlEventValueChanged];
+    [CIVStyle styleSegmentedControl:filter];
+    filter.accessibilityLabel = @"筛选订阅";
+    self.filterControl = filter;
+
+    CIVButton *sortButton = [CIVButton secondaryButtonWithTitle:@"按未读" systemImageName:@"arrow.up.arrow.down"];
+    sortButton.accessibilityLabel = @"切换订阅排序";
+    [sortButton addTarget:self action:@selector(sortChanged:) forControlEvents:UIControlEventTouchUpInside];
+    self.sortButton = sortButton;
+
+    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[filter, sortButton]];
+    controls.translatesAutoresizingMaskIntoConstraints = NO;
+    controls.axis = UILayoutConstraintAxisHorizontal;
+    controls.spacing = 8;
+    controls.alignment = UIStackViewAlignmentFill;
+    controls.distribution = UIStackViewDistributionFillEqually;
+    [header addSubview:controls];
+
     CIVButton *revealButton = [CIVButton secondaryButtonWithTitle:@"导出 / 显示 UUID 与二维码" systemImageName:@"qrcode"];
     revealButton.accessibilityIdentifier = @"subscription_reveal_credentials";
     [revealButton addTarget:self action:@selector(toggleCredentialsVisibility:) forControlEvents:UIControlEventTouchUpInside];
@@ -154,7 +189,11 @@
         [summary.topAnchor constraintEqualToAnchor:uuidLabel.bottomAnchor constant:6],
         [summary.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
         [summary.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
-        [revealButton.topAnchor constraintEqualToAnchor:summary.bottomAnchor constant:12],
+        [controls.topAnchor constraintEqualToAnchor:summary.bottomAnchor constant:10],
+        [controls.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
+        [controls.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
+        [controls.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [revealButton.topAnchor constraintEqualToAnchor:controls.bottomAnchor constant:8],
         [revealButton.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
         [revealButton.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
         [revealButton.heightAnchor constraintGreaterThanOrEqualToConstant:44],
@@ -228,7 +267,40 @@
     self.summaryLabel.text = [NSString stringWithFormat:@"当前订阅配置：%@（%lu 个配置）· 本地 %lu 个订阅。UUID 不需要登录，请勿公开分享。",
                               activeName, (unsigned long)manager.profiles.count, (unsigned long)manager.records.count];
     self.threads = [manager cachedSubscribedThreads];
+    [self applyFilterAndSort];
+}
+
+- (void)applyFilterAndSort {
+    NSArray<czzThread *> *filtered = self.threads ?: @[];
+    if (self.unreadOnly) {
+        filtered = [filtered filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(czzThread *thread, NSDictionary *bindings) {
+            return thread.unreadCount > 0;
+        }]];
+    }
+    self.displayedThreads = [filtered sortedArrayUsingComparator:^NSComparisonResult(czzThread *a, czzThread *b) {
+        if (self.sortMode == 0 && a.unreadCount != b.unreadCount) {
+            return a.unreadCount > b.unreadCount ? NSOrderedAscending : NSOrderedDescending;
+        }
+        NSDate *aDate = a.updateDateTime ?: [NSDate dateWithTimeIntervalSince1970:0];
+        NSDate *bDate = b.updateDateTime ?: [NSDate dateWithTimeIntervalSince1970:0];
+        NSComparisonResult dateOrder = [bDate compare:aDate];
+        if (dateOrder != NSOrderedSame) {
+            return dateOrder;
+        }
+        return a.ID > b.ID ? NSOrderedAscending : (a.ID < b.ID ? NSOrderedDescending : NSOrderedSame);
+    }];
+    [self.sortButton setTitleText:self.sortMode == 0 ? @"按未读" : @"按最近"];
     [self.tableView reloadData];
+}
+
+- (void)filterChanged:(UISegmentedControl *)sender {
+    self.unreadOnly = sender.selectedSegmentIndex == 1;
+    [self applyFilterAndSort];
+}
+
+- (void)sortChanged:(id)sender {
+    self.sortMode = self.sortMode == 0 ? 1 : 0;
+    [self applyFilterAndSort];
 }
 
 - (void)refreshAction:(UIRefreshControl *)control {
@@ -362,16 +434,24 @@
 #pragma mark - Table
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.threads.count;
+    return self.displayedThreads.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return self.threads.count ? [NSString stringWithFormat:@"已订阅串 · %lu 个", (unsigned long)self.threads.count] : nil;
+    if (!self.displayedThreads.count) {
+        return self.unreadOnly ? @"没有未读订阅" : nil;
+    }
+    if (self.unreadOnly || self.displayedThreads.count != self.threads.count) {
+        return [NSString stringWithFormat:@"已订阅串 · %lu / %lu 个",
+                (unsigned long)self.displayedThreads.count,
+                (unsigned long)self.threads.count];
+    }
+    return [NSString stringWithFormat:@"已订阅串 · %lu 个", (unsigned long)self.displayedThreads.count];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"subscription_cell" forIndexPath:indexPath];
-    czzThread *thread = self.threads[indexPath.row];
+    czzThread *thread = self.displayedThreads[indexPath.row];
     cell.backgroundColor = [CIVPalette surface];
     cell.textLabel.font = [CIVTypography body];
     cell.textLabel.textColor = [CIVPalette ink];
@@ -389,29 +469,67 @@
         cell.detailTextLabel.textColor = [CIVPalette accentInk];
     }
     cell.detailTextLabel.text = [parts componentsJoinedByString:@" · "];
-    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    if (self.loadingThreadID == thread.ID) {
+        UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        [spinner startAnimating];
+        cell.accessoryView = spinner;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+        cell.detailTextLabel.text = @"正在加载串内容…";
+    } else {
+        cell.accessoryView = nil;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    }
     cell.accessibilityLabel = [parts componentsJoinedByString:@"，"];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    czzThread *thread = self.threads[indexPath.row];
-    [[czzSubscriptionManager sharedManager] markThreadSeen:thread replyCount:thread.responseCount];
-    czzThread *full = [[czzThread alloc] initWithThreadID:thread.ID];
-    if (full) {
-        czzThreadViewController *threadVC = [czzThreadViewController new];
-        threadVC.thread = full;
-        [[czzNavigationManager sharedManager] pushViewController:threadVC animated:YES];
-    } else {
-        NSString *share = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
-                                                                                     withString:[NSString stringWithFormat:@"%ld", (long)thread.ID]];
-        [czzURLHandler handleURL:[NSURL URLWithString:share]];
+    if (indexPath.row >= (NSInteger)self.displayedThreads.count) {
+        return;
     }
+    czzThread *thread = self.displayedThreads[indexPath.row];
+    if (self.loadingThreadID != 0) {
+        return;
+    }
+    self.loadingThreadID = thread.ID;
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+    czzSubscriptionRecord *record = [[czzSubscriptionManager sharedManager] recordForThreadID:thread.ID];
+    NSInteger lastSeen = record ? record.lastSeenReplyCount : 0;
+    NSInteger targetPage = thread.unreadCount > 0
+        ? [czzSubscriptionViewController firstUnreadPageForLastSeenReplyCount:lastSeen]
+        : 0;
+    __weak typeof(self) weakSelf = self;
+    [czzThread fetchThreadWithID:thread.ID completion:^(czzThread *full, NSError *error) {
+        czzSubscriptionViewController *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.loadingThreadID != thread.ID) {
+            return;
+        }
+        strongSelf.loadingThreadID = 0;
+        [strongSelf.tableView reloadData];
+        if (full) {
+            if (full.responseCount <= 0 && thread.responseCount > 0) {
+                full.responseCount = thread.responseCount;
+            }
+            czzThreadViewController *threadVC = [czzThreadViewController new];
+            threadVC.thread = full;
+            threadVC.initialPage = targetPage;
+            [[czzNavigationManager sharedManager] pushViewController:threadVC animated:YES];
+        } else {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"串内容加载失败"
+                                             position:BannerNotificationPositionTop];
+            NSString *share = [[settingCentre share_post_url] stringByReplacingOccurrencesOfString:kThreadID
+                                                                                         withString:[NSString stringWithFormat:@"%ld", (long)thread.ID]];
+            [czzURLHandler handleURL:[NSURL URLWithString:share]];
+        }
+    }];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    czzThread *thread = self.threads[indexPath.row];
+    if (indexPath.row >= (NSInteger)self.displayedThreads.count) {
+        return nil;
+    }
+    czzThread *thread = self.displayedThreads[indexPath.row];
     __weak typeof(self) weakSelf = self;
     UIContextualAction *delete = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                                          title:@"取消订阅"

@@ -226,6 +226,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
 @property (strong, nonatomic) NSArray<NSString *> *sectionTitles;
 @property (strong, nonatomic) NSArray<NSArray<NSString *> *> *sectionCommands;
 @property czzSettingsCentre *settingsCentre;
+- (void)confirmBackupExportThenPerform:(void (^)(void))completion;
 @end
 
 @implementation czzSettingsViewController
@@ -614,32 +615,36 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
 
 - (void)presentLocalBackupSheet {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"备份与恢复"
-                                                                   message:@"导出/导入订阅、我的发言、标记、草稿、收藏、历史与阅读进度（JSON，仅本机数据，不含饼干）。"
+                                                                   message:@"导出/导入订阅、我的发言、标记、草稿、收藏、历史与阅读进度（JSON，仅本机数据，不含登录饼干；但包含订阅 UUID 密钥，请私下保管）。"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     [sheet addAction:[UIAlertAction actionWithTitle:@"复制备份到剪贴板" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSError *error = nil;
-        NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
-        if (!json.length) {
-            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
-            return;
-        }
-        [[UIPasteboard generalPasteboard] setString:json];
-        [czzBannerNotificationUtil displayMessage:@"备份 JSON 已复制到剪贴板" position:BannerNotificationPositionTop];
+        [weakSelf confirmBackupExportThenPerform:^{
+            NSError *error = nil;
+            NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
+            if (!json.length) {
+                [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
+                return;
+            }
+            [[UIPasteboard generalPasteboard] setString:json];
+            [czzBannerNotificationUtil displayMessage:@"备份 JSON 已复制到剪贴板" position:BannerNotificationPositionTop];
+        }];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"分享备份" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        NSError *error = nil;
-        NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
-        if (!json.length) {
-            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
-            return;
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[json] applicationActivities:nil];
-            activity.popoverPresentationController.sourceView = weakSelf.view;
-            activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(weakSelf.view.bounds), CGRectGetMidY(weakSelf.view.bounds), 1, 1);
-            [weakSelf presentViewController:activity animated:YES completion:nil];
-        });
+        [weakSelf confirmBackupExportThenPerform:^{
+            NSError *error = nil;
+            NSString *json = [czzLocalDataBackup exportJSONStringWithError:&error];
+            if (!json.length) {
+                [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"导出失败" position:BannerNotificationPositionTop];
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIActivityViewController *activity = [[UIActivityViewController alloc] initWithActivityItems:@[json] applicationActivities:nil];
+                activity.popoverPresentationController.sourceView = weakSelf.view;
+                activity.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(weakSelf.view.bounds), CGRectGetMidY(weakSelf.view.bounds), 1, 1);
+                [weakSelf presentViewController:activity animated:YES completion:nil];
+            });
+        }];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"从剪贴板恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         NSString *json = [[UIPasteboard generalPasteboard] string];
@@ -669,6 +674,22 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
     sheet.popoverPresentationController.sourceView = self.view;
     sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)confirmBackupExportThenPerform:(void (^)(void))completion {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"导出包含订阅密钥"
+                                                                         message:[czzLocalDataBackup backupSecurityWarning]
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"继续导出" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if (completion) {
+                completion();
+            }
+        }]];
+        [weakSelf presentViewController:confirm animated:YES completion:nil];
+    });
 }
 
 - (void)debugAction:(id)sender {

@@ -18,7 +18,9 @@
 @interface czzMoreInfoViewController () <UITextViewDelegate>
 @property (strong, nonatomic) UILabel *heroTitleLabel;
 @property (strong, nonatomic) UILabel *heroSubtitleLabel;
+@property (strong, nonatomic) UILabel *forumStatsLabel;
 @property (strong, nonatomic) UIView *heroView;
+- (NSString *)forumStatsText;
 @end
 
 @implementation czzMoreInfoViewController
@@ -121,6 +123,17 @@
     ]];
     [stack addArrangedSubview:hero];
 
+    UILabel *forumStatsLabel = [[UILabel alloc] init];
+    forumStatsLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    forumStatsLabel.font = [CIVTypography caption];
+    forumStatsLabel.adjustsFontForContentSizeCategory = YES;
+    forumStatsLabel.textColor = [CIVPalette secondaryInk];
+    forumStatsLabel.numberOfLines = 0;
+    forumStatsLabel.hidden = YES;
+    forumStatsLabel.accessibilityLabel = @"板块信息";
+    self.forumStatsLabel = forumStatsLabel;
+    [stack addArrangedSubview:forumStatsLabel];
+
     UITextView *rulesTextView = [[UITextView alloc] init];
     rulesTextView.translatesAutoresizingMaskIntoConstraints = NO;
     rulesTextView.editable = NO;
@@ -205,10 +218,14 @@
         NSString *status = self.forum.lock ? @"已锁定" : @"公开版块";
         self.heroSubtitleLabel.text = [NSString stringWithFormat:@"综合讨论 · 发帖间隔 %ld 秒 · %@",
                                        (long)self.forum.cooldown, status];
+        self.forumStatsLabel.text = [self forumStatsText];
+        self.forumStatsLabel.hidden = !self.forumStatsLabel.text.length;
         html = [self.forum.header stringByReplacingOccurrencesOfString:@"@Time"
                                                            withString:[NSString stringWithFormat:@"%ld", (long)self.forum.cooldown]];
     } else {
         self.title = @"更多信息";
+        self.forumStatsLabel.text = nil;
+        self.forumStatsLabel.hidden = YES;
         self.heroTitleLabel.text = @"X岛-AC匿名版";
         self.heroSubtitleLabel.text = @"社区规则与使用说明";
         html = [[NSString alloc] initWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"rules" ofType:@"html"]
@@ -241,6 +258,26 @@
     }];
     self.rulesTextView.attributedText = attributed;
     [self.view setNeedsLayout];
+}
+
+- (NSString *)forumStatsText {
+    if (!self.forum) {
+        return nil;
+    }
+    NSNumberFormatter *formatter = [NSNumberFormatter new];
+    formatter.numberStyle = NSNumberFormatterDecimalStyle;
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US"];
+    NSString *threadCount = [formatter stringFromNumber:@(MAX(0, self.forum.threadCount))] ?: [NSString stringWithFormat:@"%ld", (long)self.forum.threadCount];
+    NSString *safeMode = self.forum.safeMode ? @"开启" : @"关闭";
+    NSString *autoDelete = self.forum.autoDelete > 0
+        ? [NSString stringWithFormat:@"%ld", (long)self.forum.autoDelete]
+        : @"关闭";
+    return [NSString stringWithFormat:@"主题 %@ · 发帖间隔 %ld 秒 · 权限等级 %ld · 安全模式%@ · 自动删除 %@",
+            threadCount,
+            (long)MAX(0, self.forum.cooldown),
+            (long)MAX(0, self.forum.permissionLevel),
+            safeMode,
+            autoDelete];
 }
 
 - (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction {

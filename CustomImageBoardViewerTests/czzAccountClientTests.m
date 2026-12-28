@@ -18,6 +18,28 @@ static NSData *(^sAccountHandler)(NSURLRequest *, NSInteger *, NSError **);
 static NSMutableArray<NSURLRequest *> *sAccountRequests;
 static NSURL *sAccountResponseURL;
 
+static NSData *CZCapturedRequestBody(NSURLRequest *request) {
+    if (request.HTTPBody) {
+        return request.HTTPBody;
+    }
+    NSInputStream *stream = request.HTTPBodyStream;
+    if (!stream) {
+        return nil;
+    }
+    [stream open];
+    NSMutableData *body = [NSMutableData new];
+    uint8_t buffer[4096];
+    NSInteger bytesRead = 0;
+    do {
+        bytesRead = [stream read:buffer maxLength:sizeof(buffer)];
+        if (bytesRead > 0) {
+            [body appendBytes:buffer length:(NSUInteger)bytesRead];
+        }
+    } while (bytesRead > 0);
+    [stream close];
+    return body;
+}
+
 @implementation CZAccountMockURLProtocol
 
 + (void)initialize {
@@ -62,9 +84,14 @@ static NSURL *sAccountResponseURL;
 
 - (void)startLoading {
     NSURLRequest *request = self.request;
+    NSMutableURLRequest *recordedRequest = [request mutableCopy];
+    NSData *body = CZCapturedRequestBody(request);
+    if (body) {
+        recordedRequest.HTTPBody = body;
+    }
     NSData *(^handler)(NSURLRequest *, NSInteger *, NSError **) = nil;
     @synchronized([CZAccountMockURLProtocol class]) {
-        [sAccountRequests addObject:request];
+        [sAccountRequests addObject:recordedRequest];
         handler = sAccountHandler;
     }
     NSInteger status = 200;
@@ -105,6 +132,9 @@ static NSURL *sAccountResponseURL;
 - (void)setUp {
     [super setUp];
     self.savedACIsleHost = [settingCentre valueForKey:@"ac_isle_host"];
+    [self removeTestSessionCookies];
+    [[czzAccountClient sharedClient] setValue:nil forKey:@"loginHiddenFields"];
+    [[czzAccountClient sharedClient] setValue:nil forKey:@"cookieFormHiddenFields"];
     [CZAccountMockURLProtocol reset];
     NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     configuration.protocolClasses = @[[CZAccountMockURLProtocol class]];
@@ -124,7 +154,28 @@ static NSURL *sAccountResponseURL;
     [self.mockSession invalidateAndCancel];
     self.mockSession = nil;
     [CZAccountMockURLProtocol reset];
+    [self removeTestSessionCookies];
     [super tearDown];
+}
+
+- (void)removeTestSessionCookies {
+    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    for (NSHTTPCookie *cookie in storage.cookies) {
+        if ([cookie.name isEqualToString:@"memberUserspapapa"] ||
+            [cookie.name isEqualToString:@"PHPSESSID"]) {
+            [storage deleteCookie:cookie];
+        }
+    }
+}
+
+- (NSHTTPCookie *)sessionCookieNamed:(NSString *)name value:(NSString *)value {
+    return [NSHTTPCookie cookieWithProperties:@{
+        NSHTTPCookieDomain: @"www.nmbxd1.com",
+        NSHTTPCookiePath: @"/",
+        NSHTTPCookieName: name,
+        NSHTTPCookieValue: value,
+        NSHTTPCookieExpires: [NSDate dateWithTimeIntervalSinceNow:3600]
+    }];
 }
 
 - (NSArray<NSURLRequest *> *)recordedRequestsContainingPath:(NSString *)pathPart {
@@ -162,8 +213,101 @@ static NSURL *sAccountResponseURL;
     XCTAssertEqualObjects([czzAccountClient cookieValueFromExportHTML:@"<input name=\"userhash\" value=\"cookieValue9\" />"], @"cookieValue9");
     XCTAssertEqualObjects([czzAccountClient cookieValueFromExportHTML:@"<code>  Ab_12345 </code>"], @"Ab_12345");
     XCTAssertEqualObjects([czzAccountClient cookieValueFromExportHTML:@"plainValue7"], @"plainValue7");
+    XCTAssertEqualObjects([czzAccountClient cookieValueFromExportHTML:@"userhash=0WtBKWo"], @"0WtBKWo");
+    XCTAssertEqualObjects([czzAccountClient cookieValueFromExportHTML:@"<html><body>AbC12345</body></html>"], @"AbC12345");
+    XCTAssertNil([czzAccountClient cookieValueFromExportHTML:@"error"]);
+    XCTAssertNil([czzAccountClient cookieValueFromExportHTML:@"<html>error</html>"]);
+    XCTAssertNil([czzAccountClient cookieValueFromExportHTML:@"userhash=error"]);
     XCTAssertNil([czzAccountClient cookieValueFromExportHTML:@"<html>not a cookie page here</html>"]);
     XCTAssertNil([czzAccountClient cookieValueFromExportHTML:@""]);
+}
+
+- (void)testHiddenFormFieldsParsingAndPosting {
+    NSString *html = @"<form><input name='email' type='text'>"
+                     @"<input type=\"hidden\" name=\"__token__\" value=\"abc&amp;123\">"
+                     @"<input type='hidden' value='csrf9' name='_csrf'></form>";
+    NSDictionary<NSString *, NSString *> *fields = [czzAccountClient hiddenFormFieldsFromHTML:html];
+    XCTAssertEqual(fields.count, 2u);
+    XCTAssertEqualObjects(fields[@"__token__"], @"abc&123");
+    XCTAssertEqualObjects(fields[@"_csrf"], @"csrf9");
+    XCTAssertNil(fields[@"email"]);
+
+    [CZAccountMockURLProtocol setResponseURL:[NSURL URLWithString:@"https://www.nmbxd1.com/Member/User/Cookie/index.html"]];
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        if ([request.URL.path containsString:@"/Index/login.html"] && [request.HTTPMethod isEqualToString:@"GET"]) {
+            return [html dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        if ([request.URL.path containsString:@"/Index/login.html"]) {
+            return [@"<a>退出登录</a>" dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        if ([request.URL.path containsString:@"/Cookie/index.html"]) {
+            return [@"<input type='hidden' name='cookie_csrf' value='cc1'><a href='/Member/User/Cookie/export/id/42.html'>导出</a>" dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        return [@"<p>申请成功</p>" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    XCTestExpectation *form = [self expectationWithDescription:@"login form fetched"];
+    [[czzAccountClient sharedClient] fetchLoginFormWithCompletion:^(NSDictionary<NSString *,NSString *> *result, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqualObjects(result[@"__token__"], @"abc&123");
+        [form fulfill];
+    }];
+    [self waitForExpectations:@[form] timeout:2.0];
+
+    XCTestExpectation *login = [self expectationWithDescription:@"login posted with hidden fields"];
+    [[czzAccountClient sharedClient] loginWithEmail:@"a@b.com" password:@"p" verify:@"1234" completion:^(BOOL success, NSString *message) {
+        XCTAssertTrue(success);
+        [login fulfill];
+    }];
+    [self waitForExpectations:@[login] timeout:2.0];
+    NSURLRequest *loginRequest = [self recordedRequestsContainingPath:@"/Index/login.html"].lastObject;
+    NSString *loginBody = [[NSString alloc] initWithData:loginRequest.HTTPBody encoding:NSUTF8StringEncoding];
+    XCTAssertTrue([loginBody containsString:@"__token__=abc%26123"]);
+    XCTAssertTrue([loginBody containsString:@"email=a%40b.com"]);
+
+    XCTestExpectation *list = [self expectationWithDescription:@"cookie list fetched"];
+    [[czzAccountClient sharedClient] fetchCookieListWithCompletion:^(NSArray<czzAccountCookieInfo *> *cookies, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqual(cookies.count, 1u);
+        [list fulfill];
+    }];
+    [self waitForExpectations:@[list] timeout:2.0];
+
+    XCTestExpectation *apply = [self expectationWithDescription:@"apply posted with hidden field"];
+    [[czzAccountClient sharedClient] applyForCookieWithVerify:@"1234" completion:^(BOOL success, NSString *message) {
+        XCTAssertTrue(success);
+        [apply fulfill];
+    }];
+    [self waitForExpectations:@[apply] timeout:2.0];
+    NSURLRequest *applyRequest = [self recordedRequestsContainingPath:@"/Cookie/apply.html"].lastObject;
+    NSString *applyBody = [[NSString alloc] initWithData:applyRequest.HTTPBody encoding:NSUTF8StringEncoding];
+    XCTAssertTrue([applyBody containsString:@"cookie_csrf=cc1"]);
+    XCTAssertTrue([applyBody containsString:@"verify=1234"]);
+}
+
+- (void)testSessionCookieDetectionAndLogoutPreservesUserhash {
+    NSHTTPCookieStorage *storage = [NSHTTPCookieStorage sharedHTTPCookieStorage];
+    NSHTTPCookie *userhash = [self sessionCookieNamed:@"userhash" value:@"userhash123"];
+    NSHTTPCookie *session = [self sessionCookieNamed:@"memberUserspapapa" value:@"session123"];
+    [storage setCookie:userhash];
+    [storage setCookie:session];
+    XCTAssertTrue([czzAccountClient hasActiveSession]);
+    XCTAssertTrue([czzAccountClient hasActiveSessionInCookieStorage:storage]);
+
+    XCTestExpectation *logout = [self expectationWithDescription:@"logout"];
+    [[czzAccountClient sharedClient] logoutWithCompletion:^(BOOL success, NSString *message) {
+        XCTAssertTrue(success);
+        [logout fulfill];
+    }];
+    [self waitForExpectations:@[logout] timeout:2.0];
+    XCTAssertFalse([czzAccountClient hasActiveSession]);
+    BOOL userhashStillPresent = NO;
+    for (NSHTTPCookie *cookie in storage.cookies) {
+        if ([cookie.name isEqualToString:@"userhash"] && [cookie.value isEqualToString:@"userhash123"]) {
+            userhashStillPresent = YES;
+        }
+    }
+    XCTAssertTrue(userhashStillPresent, @"logout must only clear account-session cookies");
+    [storage deleteCookie:userhash];
 }
 
 - (void)testLoginResponseHeuristics {
