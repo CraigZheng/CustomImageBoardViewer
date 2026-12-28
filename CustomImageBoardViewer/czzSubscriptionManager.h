@@ -71,6 +71,11 @@ extern NSString * const kSubscriptionStateDidChangeNotification;
 
 // Network operations (completion on main queue).
 - (void)refreshSubscriptionsWithCompletion:(void (^)(NSArray<czzThread *> *threads, NSError *error))completion;
+- (void)refreshSubscriptionsWithCompletion:(void (^)(NSArray<czzThread *> *threads, NSError *error))completion
+                              forceRefresh:(BOOL)forceRefresh;
+- (void)cancelSubscriptionRefresh;
+// Re-reads persisted profiles and records, cancelling any in-flight refresh.
+- (void)reload;
 - (void)subscribeToThread:(czzThread *)thread completion:(void (^)(BOOL success, NSString *message))completion;
 - (void)unsubscribeThreadID:(NSInteger)threadID completion:(void (^)(BOOL success, NSString *message))completion;
 

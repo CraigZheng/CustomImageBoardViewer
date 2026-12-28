@@ -33,6 +33,8 @@ extern NSString * const kMyPostsDidChangeNotification;
 
 - (void)addPost:(czzMyPost *)post;
 - (void)clearPosts;
+// Re-reads persisted posts after an external change such as a backup restore.
+- (void)reload;
 
 + (czzMyPost *)postFromJSONDictionary:(NSDictionary *)dictionary parentThreadID:(NSInteger)parentThreadID;
 + (BOOL)isValidLastPostResponse:(id)jsonObject isNull:(BOOL)isNull hasPost:(BOOL *)hasPost;

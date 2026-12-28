@@ -117,6 +117,11 @@ static NSUInteger const kMaxMyPosts = 200;
     [self save];
 }
 
+- (void)reload {
+    [self load];
+    [[NSNotificationCenter defaultCenter] postNotificationName:kMyPostsDidChangeNotification object:self];
+}
+
 + (NSString *)plainSummaryFromHTML:(NSString *)html {
     if (![html isKindOfClass:[NSString class]] || !html.length) {
         return @"";
@@ -198,6 +203,10 @@ static NSUInteger const kMaxMyPosts = 200;
 }
 
 + (void)fetchLastPostWithCompletion:(void (^)(id, BOOL, BOOL, NSError *))completion {
+    [self fetchLastPostWithCompletion:completion session:[NSURLSession sharedSession]];
+}
+
++ (void)fetchLastPostWithCompletion:(void (^)(id, BOOL, BOOL, NSError *))completion session:(NSURLSession *)session {
     NSString *base = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
     if (!base.length) base = @"https://www.nmbxd1.com";
     NSURL *url = [czzAPIClient URLForAPIPath:@"/Api/getLastPost" query:nil baseURL:base backup:NO];
@@ -206,7 +215,8 @@ static NSUInteger const kMaxMyPosts = 200;
                                                        timeoutInterval:20];
     request.HTTPMethod = @"GET";
     request.HTTPShouldHandleCookies = YES;
-    [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSURLSession *activeSession = session ?: [NSURLSession sharedSession];
+    NSURLSessionDataTask *task = [activeSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         if (error) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -224,7 +234,7 @@ static NSUInteger const kMaxMyPosts = 200;
             }
         });
     }];
-    return;
+    [task resume];
 }
 
 + (void)validateCurrentCookieWithCompletion:(void (^)(BOOL, BOOL, NSDictionary *, NSString *))completion {

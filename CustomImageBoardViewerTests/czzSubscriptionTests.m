@@ -7,6 +7,9 @@
 #import "czzSubscriptionManager.h"
 #import "czzSubscriptionViewController.h"
 #import "czzThread.h"
+#import "czzAPIClient.h"
+#import "czzSettingsCentre.h"
+#import "czzLocalDataBackup.h"
 
 @interface czzSubscriptionManager (TestingReload)
 - (void)loadState;
@@ -14,8 +17,164 @@
 - (void)saveState;
 @end
 
+@interface czzSubscriptionViewController (CZTesting)
+- (void)cancelActiveRefresh;
+@end
+
+@interface CZSubscriptionMockURLProtocol : NSURLProtocol
++ (void)setHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay))handler;
++ (NSArray<NSURLRequest *> *)recordedRequests;
++ (NSInteger)maxConcurrentProbes;
++ (void)resetRecordedRequests;
++ (void)reset;
+@end
+
+static NSData *(^sSubscriptionHandler)(NSURLRequest *, NSInteger *, NSError **, NSTimeInterval *);
+static NSMutableArray<NSURLRequest *> *sSubscriptionRequests;
+static NSInteger sSubscriptionActiveProbes = 0;
+static NSInteger sSubscriptionMaxConcurrentProbes = 0;
+
+@interface CZSubscriptionMockURLProtocol ()
+@property (atomic, assign) BOOL stopped;
+@end
+
+@implementation CZSubscriptionMockURLProtocol
+
++ (void)initialize {
+    if (self == [CZSubscriptionMockURLProtocol class]) {
+        sSubscriptionRequests = [NSMutableArray new];
+    }
+}
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return request.URL.scheme.length > 0;
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
++ (void)setHandler:(NSData *(^)(NSURLRequest *, NSInteger *, NSError **, NSTimeInterval *))handler {
+    @synchronized(self) {
+        sSubscriptionHandler = [handler copy];
+    }
+}
+
++ (NSArray<NSURLRequest *> *)recordedRequests {
+    @synchronized(self) {
+        return [sSubscriptionRequests copy];
+    }
+}
+
++ (NSInteger)maxConcurrentProbes {
+    @synchronized(self) {
+        return sSubscriptionMaxConcurrentProbes;
+    }
+}
+
++ (void)reset {
+    @synchronized(self) {
+        sSubscriptionHandler = nil;
+        [sSubscriptionRequests removeAllObjects];
+        sSubscriptionActiveProbes = 0;
+        sSubscriptionMaxConcurrentProbes = 0;
+    }
+}
+
++ (void)resetRecordedRequests {
+    @synchronized(self) {
+        [sSubscriptionRequests removeAllObjects];
+        sSubscriptionMaxConcurrentProbes = 0;
+    }
+}
+
+- (BOOL)isProbeRequest:(NSURLRequest *)request {
+    return [request.URL.path.lowercaseString hasSuffix:@"/api/thread"];
+}
+
+- (void)startLoading {
+    NSURLRequest *request = self.request;
+    BOOL isProbe = [self isProbeRequest:request];
+    NSData *(^handler)(NSURLRequest *, NSInteger *, NSError **, NSTimeInterval *) = nil;
+    @synchronized([CZSubscriptionMockURLProtocol class]) {
+        [sSubscriptionRequests addObject:request];
+        if (isProbe) {
+            sSubscriptionActiveProbes += 1;
+            if (sSubscriptionActiveProbes > sSubscriptionMaxConcurrentProbes) {
+                sSubscriptionMaxConcurrentProbes = sSubscriptionActiveProbes;
+            }
+        }
+        handler = sSubscriptionHandler;
+    }
+    NSInteger status = 200;
+    NSError *error = nil;
+    NSTimeInterval delay = 0;
+    NSData *data = handler ? handler(request, &status, &error, &delay) : [NSData data];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0, delay) * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (self.stopped) {
+            if (isProbe) {
+                @synchronized([CZSubscriptionMockURLProtocol class]) {
+                    sSubscriptionActiveProbes = MAX(0, sSubscriptionActiveProbes - 1);
+                }
+            }
+            return;
+        }
+        if (error) {
+            [self.client URLProtocol:self didFailWithError:error];
+        } else {
+            NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                                      statusCode:status
+                                                                     HTTPVersion:@"HTTP/1.1"
+                                                                    headerFields:nil];
+            [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+            [self.client URLProtocol:self didLoadData:data ?: [NSData data]];
+            [self.client URLProtocolDidFinishLoading:self];
+        }
+        if (isProbe) {
+            @synchronized([CZSubscriptionMockURLProtocol class]) {
+                sSubscriptionActiveProbes = MAX(0, sSubscriptionActiveProbes - 1);
+            }
+        }
+    });
+}
+
+- (void)stopLoading {
+    self.stopped = YES;
+}
+
+@end
+
+static NSDictionary<NSString *, NSString *> *CZSubscriptionQueryItems(NSURL *URL) {
+    NSMutableDictionary<NSString *, NSString *> *items = [NSMutableDictionary new];
+    NSURLComponents *components = [NSURLComponents componentsWithURL:URL resolvingAgainstBaseURL:NO];
+    for (NSURLQueryItem *item in components.queryItems) {
+        if (item.name.length) {
+            items[item.name] = item.value ?: @"";
+        }
+    }
+    return items;
+}
+
+static NSDictionary *CZSubscriptionFeedEntry(NSInteger threadID) {
+    return @{
+        @"id": @(threadID),
+        @"fid": @4,
+        @"now": @"2026-12-25(五)10:00:00",
+        @"user_hash": @"abc1234",
+        @"name": @"无名氏",
+        @"title": [NSString stringWithFormat:@"串 %ld", (long)threadID],
+        @"content": @"订阅测试内容"
+    };
+}
+
+static NSData *CZSubscriptionJSON(id object) {
+    return [NSJSONSerialization dataWithJSONObject:object options:0 error:nil];
+}
+
 @interface czzSubscriptionTests : XCTestCase
 @property (nonatomic, strong) id savedState;
+@property (nonatomic, strong) NSURLSession *mockSession;
 @end
 
 @implementation czzSubscriptionTests
@@ -23,9 +182,19 @@
 - (void)setUp {
     [super setUp];
     self.savedState = [[NSUserDefaults standardUserDefaults] objectForKey:@"czzSubscriptionState.v1"];
+    [CZSubscriptionMockURLProtocol reset];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZSubscriptionMockURLProtocol class]];
+    self.mockSession = [NSURLSession sessionWithConfiguration:configuration];
+    [[czzAPIClient sharedClient] setValue:self.mockSession forKey:@"session"];
 }
 
 - (void)tearDown {
+    [[czzSubscriptionManager sharedManager] cancelSubscriptionRefresh];
+    [[czzAPIClient sharedClient] setValue:nil forKey:@"session"];
+    [self.mockSession invalidateAndCancel];
+    self.mockSession = nil;
+    [CZSubscriptionMockURLProtocol reset];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     if (self.savedState) {
         [defaults setObject:self.savedState forKey:@"czzSubscriptionState.v1"];
@@ -33,8 +202,41 @@
         [defaults removeObjectForKey:@"czzSubscriptionState.v1"];
     }
     [defaults synchronize];
-    [[czzSubscriptionManager sharedManager] loadState];
+    [[czzSubscriptionManager sharedManager] reload];
     [super tearDown];
+}
+
+- (czzSubscriptionManager *)managerWithFreshUUID:(NSString *)uuid {
+    czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+    [[czzSubscriptionManager sharedManager] cancelSubscriptionRefresh];
+    XCTAssertTrue([manager importUUIDString:uuid]);
+    [[manager activeRecords] removeAllObjects];
+    [manager saveState];
+    [CZSubscriptionMockURLProtocol reset];
+    return manager;
+}
+
+- (NSArray<NSURLRequest *> *)recordedRequestsForPath:(NSString *)path {
+    NSMutableArray<NSURLRequest *> *matching = [NSMutableArray new];
+    for (NSURLRequest *request in [CZSubscriptionMockURLProtocol recordedRequests]) {
+        if ([request.URL.path.lowercaseString isEqualToString:path.lowercaseString]) {
+            [matching addObject:request];
+        }
+    }
+    return matching;
+}
+
+- (void)waitUntilProbeRequestContainsThreadID:(NSInteger)threadID timeout:(NSTimeInterval)timeout {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while ([deadline timeIntervalSinceNow] > 0) {
+        for (NSURLRequest *request in [self recordedRequestsForPath:@"/api/thread"]) {
+            if ([CZSubscriptionQueryItems(request.URL)[@"id"] integerValue] == threadID) {
+                return;
+            }
+        }
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    XCTFail(@"Timed out waiting for probe for thread %ld", (long)threadID);
 }
 
 - (void)testUnreadCount {
@@ -148,6 +350,426 @@
     XCTAssertTrue([url.query containsString:@"uuid=abc12345678"]);
     XCTAssertTrue([url.query containsString:@"page=2"]);
     [manager importUUIDString:original];
+}
+
+- (void)testRefreshPaginatesThrottlesProbesAndUsesTTLCache {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        NSDictionary<NSString *, NSString *> *query = CZSubscriptionQueryItems(request.URL);
+        if ([path isEqualToString:@"/api/feed"]) {
+            NSInteger page = [query[@"page"] integerValue];
+            if (page == 1) {
+                return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(101), CZSubscriptionFeedEntry(102),
+                                            CZSubscriptionFeedEntry(103), CZSubscriptionFeedEntry(104),
+                                            CZSubscriptionFeedEntry(105)]);
+            }
+            if (page == 2) {
+                return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(106), CZSubscriptionFeedEntry(107)]);
+            }
+            return CZSubscriptionJSON(@[]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            *delay = 0.05;
+            NSInteger threadID = [query[@"id"] integerValue];
+            return CZSubscriptionJSON(@{@"id": @(threadID), @"ReplyCount": @(threadID + 100)});
+        }
+        return [NSData data];
+    }];
+
+    XCTestExpectation *first = [self expectationWithDescription:@"first refresh"];
+    __block NSArray<czzThread *> *firstThreads = nil;
+    __block NSError *firstError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        firstThreads = threads;
+        firstError = error;
+        [first fulfill];
+    }];
+    [self waitForExpectations:@[first] timeout:5.0];
+    XCTAssertNil(firstError);
+    XCTAssertEqual(firstThreads.count, 7u);
+
+    NSArray<NSURLRequest *> *feedRequests = [self recordedRequestsForPath:@"/api/feed"];
+    XCTAssertEqual(feedRequests.count, 3u, @"feed must paginate until an empty page");
+    NSMutableArray<NSNumber *> *pages = [NSMutableArray new];
+    for (NSURLRequest *request in feedRequests) {
+        [pages addObject:@([CZSubscriptionQueryItems(request.URL)[@"page"] integerValue])];
+    }
+    XCTAssertEqualObjects(pages, (@[@1, @2, @3]));
+    NSArray<NSURLRequest *> *probeRequests = [self recordedRequestsForPath:@"/api/thread"];
+    XCTAssertEqual(probeRequests.count, 7u);
+    NSInteger maxProbes = [CZSubscriptionMockURLProtocol maxConcurrentProbes];
+    XCTAssertLessThanOrEqual(maxProbes, 3, @"probes must be concurrency limited");
+    XCTAssertGreaterThanOrEqual(maxProbes, 2, @"probes should still run concurrently");
+    XCTAssertEqual([manager recordForThreadID:101].knownReplyCount, 201);
+
+    // A second non-forced refresh inside the TTL must be served from cache.
+    XCTestExpectation *cached = [self expectationWithDescription:@"cached refresh"];
+    __block NSArray<czzThread *> *cachedThreads = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        cachedThreads = threads;
+        XCTAssertNil(error);
+        [cached fulfill];
+    }];
+    [self waitForExpectations:@[cached] timeout:2.0];
+    XCTAssertEqual(cachedThreads.count, 7u);
+    XCTAssertEqual([self recordedRequestsForPath:@"/api/feed"].count, feedRequests.count,
+                   @"TTL cache should avoid another feed request");
+    XCTAssertEqual([self recordedRequestsForPath:@"/api/thread"].count, probeRequests.count,
+                   @"TTL cache should avoid another round of probes");
+
+    // A forced refresh bypasses the TTL cache.
+    XCTestExpectation *forced = [self expectationWithDescription:@"forced refresh"];
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        XCTAssertNil(error);
+        [forced fulfill];
+    } forceRefresh:YES];
+    [self waitForExpectations:@[forced] timeout:5.0];
+    XCTAssertGreaterThan([self recordedRequestsForPath:@"/api/feed"].count, feedRequests.count);
+}
+
+- (void)testFeedPaginationStopsOnRepeatedPages {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        if ([path isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(222)]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            return CZSubscriptionJSON(@{@"id": @222, @"ReplyCount": @1});
+        }
+        return [NSData data];
+    }];
+    XCTestExpectation *expectation = [self expectationWithDescription:@"repeated feed page"];
+    __block NSArray<czzThread *> *threads = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *result, NSError *error) {
+        threads = result;
+        XCTAssertNil(error);
+        [expectation fulfill];
+    }];
+    [self waitForExpectations:@[expectation] timeout:3.0];
+    XCTAssertEqual(threads.count, 1u);
+    XCTAssertEqual([self recordedRequestsForPath:@"/api/feed"].count, 2u,
+                   @"an identical second page must stop pagination before the cap");
+    XCTAssertEqual([self recordedRequestsForPath:@"/api/thread"].count, 1u);
+}
+
+- (void)testFeedPaginationStopsAtPageCap {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        NSDictionary<NSString *, NSString *> *query = CZSubscriptionQueryItems(request.URL);
+        if ([path isEqualToString:@"/api/feed"]) {
+            NSInteger page = [query[@"page"] integerValue];
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(1000 + page)]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            NSInteger threadID = [query[@"id"] integerValue];
+            return CZSubscriptionJSON(@{@"id": @(threadID), @"ReplyCount": @(threadID)});
+        }
+        return [NSData data];
+    }];
+    XCTestExpectation *expectation = [self expectationWithDescription:@"capped feed pagination"];
+    __block NSArray<czzThread *> *threads = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *result, NSError *error) {
+        threads = result;
+        XCTAssertNil(error);
+        [expectation fulfill];
+    }];
+    [self waitForExpectations:@[expectation] timeout:10.0];
+    XCTAssertEqual([self recordedRequestsForPath:@"/api/feed"].count, 20u,
+                   @"pagination must stop at the page cap");
+    XCTAssertEqual(threads.count, 20u);
+}
+
+- (void)testUnsubscribeDuringRefreshIsNotResurrected {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    for (NSNumber *threadID in @[@300, @301]) {
+        czzSubscriptionRecord *record = [czzSubscriptionRecord new];
+        record.threadID = threadID.integerValue;
+        record.fid = 4;
+        record.title = @"original";
+        record.lastSeenReplyCount = 1;
+        record.knownReplyCount = 1;
+        [manager activeRecords][threadID] = record;
+    }
+    [manager saveState];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        NSDictionary<NSString *, NSString *> *query = CZSubscriptionQueryItems(request.URL);
+        if ([path isEqualToString:@"/api/feed"]) {
+            if ([query[@"page"] integerValue] == 1) {
+                return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(300), CZSubscriptionFeedEntry(301)]);
+            }
+            return CZSubscriptionJSON(@[]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            NSInteger threadID = [query[@"id"] integerValue];
+            if (threadID == 301) {
+                *delay = 0.25;
+            }
+            return CZSubscriptionJSON(@{@"id": @(threadID), @"ReplyCount": @5});
+        }
+        if ([path isEqualToString:@"/api/delfeed"]) {
+            return [NSJSONSerialization dataWithJSONObject:@"取消订阅成功!" options:NSJSONWritingFragmentsAllowed error:nil];
+        }
+        return [NSData data];
+    }];
+
+    XCTestExpectation *refresh = [self expectationWithDescription:@"refresh with mid-flight unsubscribe"];
+    __block NSArray<czzThread *> *threads = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *result, NSError *error) {
+        threads = result;
+        [refresh fulfill];
+    }];
+    [self waitUntilProbeRequestContainsThreadID:301 timeout:2.0];
+
+    XCTestExpectation *unsubscribe = [self expectationWithDescription:@"unsubscribe"];
+    [manager unsubscribeThreadID:301 completion:^(BOOL success, NSString *message) {
+        XCTAssertTrue(success);
+        [unsubscribe fulfill];
+    }];
+    [self waitForExpectations:@[unsubscribe] timeout:2.0];
+    [self waitForExpectations:@[refresh] timeout:3.0];
+
+    XCTAssertEqual(threads.count, 1u);
+    XCTAssertEqual(threads.firstObject.ID, 300);
+    XCTAssertFalse([manager isSubscribedToThreadID:301]);
+    XCTAssertNil([manager recordForThreadID:301], @"unsubscribed thread must not be re-added by merge");
+    XCTAssertNotNil([manager recordForThreadID:300]);
+}
+
+- (void)testCancelRefreshCompletesAndIgnoresStaleCallbacks {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuid];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        if ([path isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(401), CZSubscriptionFeedEntry(402)]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            *delay = 0.3;
+            NSInteger threadID = [CZSubscriptionQueryItems(request.URL)[@"id"] integerValue];
+            return CZSubscriptionJSON(@{@"id": @(threadID), @"ReplyCount": @999});
+        }
+        return [NSData data];
+    }];
+
+    XCTestExpectation *cancelled = [self expectationWithDescription:@"cancelled refresh completes"];
+    __block NSError *cancelError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        cancelError = error;
+        [cancelled fulfill];
+    }];
+    [self waitUntilProbeRequestContainsThreadID:401 timeout:2.0];
+    [manager cancelSubscriptionRefresh];
+    [self waitForExpectations:@[cancelled] timeout:2.0];
+    XCTAssertNotNil(cancelError);
+    XCTAssertEqual(cancelError.code, czzAPIErrorCodeCancelled);
+    XCTAssertNil([manager recordForThreadID:401]);
+
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        if ([path isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(501)]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            return CZSubscriptionJSON(@{@"id": @501, @"ReplyCount": @5});
+        }
+        return [NSData data];
+    }];
+    XCTestExpectation *fresh = [self expectationWithDescription:@"fresh refresh after cancel"];
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqual(threads.count, 1u);
+        [fresh fulfill];
+    }];
+    [self waitForExpectations:@[fresh] timeout:3.0];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+    XCTAssertNil([manager recordForThreadID:401], @"stale cancelled probes must not mutate newer state");
+    XCTAssertNotNil([manager recordForThreadID:501]);
+}
+
+- (void)testNewRefreshAndProfileSwitchCancelPreviousRefresh {
+    NSString *uuidA = [czzSubscriptionManager generatedUUIDString];
+    NSString *uuidB = [czzSubscriptionManager generatedUUIDString];
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:uuidA];
+    [manager addProfileWithUUIDString:uuidB name:@"B"];
+    XCTAssertTrue([manager selectProfileWithUUID:uuidA]);
+
+    __block NSInteger phase = 1;
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        NSString *path = request.URL.path.lowercaseString;
+        if ([path isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(phase == 1 ? @[CZSubscriptionFeedEntry(601)] : @[CZSubscriptionFeedEntry(602)]);
+        }
+        if ([path isEqualToString:@"/api/thread"]) {
+            if (phase == 1) {
+                *delay = 0.3;
+            }
+            NSInteger threadID = [CZSubscriptionQueryItems(request.URL)[@"id"] integerValue];
+            return CZSubscriptionJSON(@{@"id": @(threadID), @"ReplyCount": @1});
+        }
+        return [NSData data];
+    }];
+
+    XCTestExpectation *first = [self expectationWithDescription:@"first refresh cancelled by second"];
+    __block NSError *firstError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        firstError = error;
+        [first fulfill];
+    }];
+    [self waitUntilProbeRequestContainsThreadID:601 timeout:2.0];
+
+    phase = 2;
+    XCTestExpectation *second = [self expectationWithDescription:@"second refresh"];
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqual(threads.count, 1u);
+        XCTAssertEqual(threads.firstObject.ID, 602);
+        [second fulfill];
+    }];
+    [self waitForExpectations:@[first, second] timeout:3.0];
+    XCTAssertNotNil(firstError);
+    XCTAssertEqual(firstError.code, czzAPIErrorCodeCancelled);
+
+    // Profile switch must cancel an in-flight refresh as well.
+    phase = 1;
+    [CZSubscriptionMockURLProtocol resetRecordedRequests];
+    XCTestExpectation *profileRefresh = [self expectationWithDescription:@"profile refresh"];
+    __block NSError *profileError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        profileError = error;
+        [profileRefresh fulfill];
+    } forceRefresh:YES];
+    [self waitUntilProbeRequestContainsThreadID:601 timeout:2.0];
+    XCTAssertTrue([manager selectProfileWithUUID:uuidB]);
+    [self waitForExpectations:@[profileRefresh] timeout:2.0];
+    XCTAssertNotNil(profileError);
+    XCTAssertEqual(profileError.code, czzAPIErrorCodeCancelled);
+    XCTAssertEqualObjects(manager.activeUUID, uuidB);
+    XCTAssertEqual(manager.records.count, 0u);
+}
+
+- (void)testSubscriptionViewControllerHidesCredentialsUntilExplicitReveal {
+    NSString *uuid = [czzSubscriptionManager generatedUUIDString];
+    [self managerWithFreshUUID:uuid];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return CZSubscriptionJSON(@[]);
+    }];
+    czzSubscriptionViewController *controller = [czzSubscriptionViewController new];
+    [controller loadViewIfNeeded];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+
+    UIImageView *qrView = [controller valueForKey:@"qrImageView"];
+    UILabel *uuidLabel = [controller valueForKey:@"uuidLabel"];
+    UIButton *revealButton = [controller valueForKey:@"revealCredentialsButton"];
+    XCTAssertTrue(qrView.hidden);
+    XCTAssertNil(qrView.image);
+    XCTAssertFalse([uuidLabel.text containsString:uuid]);
+    XCTAssertNotNil(revealButton);
+    XCTAssertTrue([[revealButton titleForState:UIControlStateNormal] containsString:@"UUID"]);
+
+    [revealButton sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertFalse(qrView.hidden);
+    XCTAssertNotNil(qrView.image);
+    XCTAssertEqualObjects(uuidLabel.text, uuid);
+
+    [revealButton sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertTrue(qrView.hidden);
+    XCTAssertNil(qrView.image);
+    XCTAssertFalse([uuidLabel.text containsString:uuid]);
+}
+
+- (void)testSubscriptionViewControllerCancelActiveRefreshCancelsManager {
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:[czzSubscriptionManager generatedUUIDString]];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        if ([request.URL.path.lowercaseString isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(777)]);
+        }
+        if ([request.URL.path.lowercaseString isEqualToString:@"/api/thread"]) {
+            *delay = 0.3;
+            return CZSubscriptionJSON(@{@"id": @777, @"ReplyCount": @1});
+        }
+        return [NSData data];
+    }];
+    XCTestExpectation *expectation = [self expectationWithDescription:@"refresh cancelled by screen helper"];
+    __block NSError *resultError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        resultError = error;
+        [expectation fulfill];
+    }];
+    [self waitUntilProbeRequestContainsThreadID:777 timeout:2.0];
+    czzSubscriptionViewController *controller = [czzSubscriptionViewController new];
+    [controller cancelActiveRefresh];
+    [self waitForExpectations:@[expectation] timeout:2.0];
+    XCTAssertNotNil(resultError);
+    XCTAssertEqual(resultError.code, czzAPIErrorCodeCancelled);
+}
+
+- (void)testBackupRestoreInvalidatesInFlightRefresh {
+    czzSubscriptionManager *manager = [self managerWithFreshUUID:[czzSubscriptionManager generatedUUIDString]];
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        if ([request.URL.path.lowercaseString isEqualToString:@"/api/feed"]) {
+            return CZSubscriptionJSON(@[CZSubscriptionFeedEntry(800)]);
+        }
+        if ([request.URL.path.lowercaseString isEqualToString:@"/api/thread"]) {
+            *delay = 0.3;
+            return CZSubscriptionJSON(@{@"id": @800, @"ReplyCount": @99});
+        }
+        return [NSData data];
+    }];
+    XCTestExpectation *refresh = [self expectationWithDescription:@"refresh interrupted by restore"];
+    __block NSError *refreshError = nil;
+    [manager refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
+        refreshError = error;
+        [refresh fulfill];
+    }];
+    [self waitUntilProbeRequestContainsThreadID:800 timeout:2.0];
+
+    NSDictionary *payload = @{
+        @"version": @"1",
+        @"defaults": @{
+            @"czzSubscriptionState.v1": @{
+                @"activeUUID": @"restoreduuid999",
+                @"profiles": @[@{@"uuid": @"restoreduuid999", @"name": @"Restored", @"createdAt": @1700000000.0}],
+                @"recordsByUUID": @{
+                    @"restoreduuid999": @{
+                        @"555666": @{
+                            @"threadID": @555666,
+                            @"fid": @4,
+                            @"title": @"Restored",
+                            @"contentSummary": @"body",
+                            @"authorUID": @"abc1234",
+                            @"lastSeenReplyCount": @1,
+                            @"knownReplyCount": @2,
+                            @"unreadCount": @1,
+                            @"subscribedAt": @1700000000.0,
+                            @"lastUpdatedAt": @1700000000.0
+                        }
+                    }
+                }
+            }
+        },
+        @"recordedPages": @{},
+        @"markers": @{@"blockedUIDs": @[], @"highlightedUIDs": @[], @"nicknames": @{}, @"colours": @{}},
+        @"history": @{}
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    NSError *importError = nil;
+    XCTAssertTrue([czzLocalDataBackup importData:data error:&importError]);
+    XCTAssertNil(importError);
+    [self waitForExpectations:@[refresh] timeout:2.0];
+    XCTAssertNotNil(refreshError);
+    XCTAssertEqual(refreshError.code, czzAPIErrorCodeCancelled);
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+    XCTAssertEqualObjects(manager.activeUUID, @"restoreduuid999");
+    XCTAssertNotNil([manager recordForThreadID:555666]);
+    XCTAssertNil([manager recordForThreadID:800], @"stale restore-interrupted probe must not overwrite restored state");
 }
 
 @end

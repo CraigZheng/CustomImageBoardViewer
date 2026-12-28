@@ -15,7 +15,8 @@ typedef NS_ENUM(NSInteger, czzAPIErrorCode) {
     czzAPIErrorCodeHTTPStatus = 1,
     czzAPIErrorCodeInvalidJSON = 2,
     czzAPIErrorCodeServerEnvelope = 3,
-    czzAPIErrorCodeNetwork = 4
+    czzAPIErrorCodeNetwork = 4,
+    czzAPIErrorCodeCancelled = 5
 };
 
 @interface czzAPIClient : NSObject
@@ -39,6 +40,9 @@ typedef NS_ENUM(NSInteger, czzAPIErrorCode) {
 // trailing slash.
 + (NSArray<NSString *> *)validBackupHostsFromJSONObject:(id)jsonObject;
 + (NSString *)normalizedHost:(NSString *)host;
+// Only X岛 hosts are eligible for api.nmb.best failover; other sites such as
+// tnmb.org must keep talking to their own origin.
++ (BOOL)isXIslandHost:(NSString *)host;
 + (NSURL *)URLForAPIPath:(NSString *)path
                    query:(NSDictionary<NSString *, id> *)query
                  baseURL:(NSString *)baseURL

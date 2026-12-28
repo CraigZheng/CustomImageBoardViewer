@@ -15,8 +15,30 @@
 #import "czzPostSender.h"
 #import "czzHomeViewManager.h"
 #import "czzThreadViewManager.h"
+#import "czzThreadViewController.h"
 #import "czzHistoryManager.h"
 #import "PropertyUtil.h"
+
+@interface czzThreadViewManager (CZTesting)
+- (NSString *)pageNumberKey;
+@end
+
+@interface czzThreadViewController (CZTesting)
+- (void)applyPOOnlyModeEnabled:(BOOL)enabled;
+@end
+
+@interface CZPOFilterTestThreadViewManager : czzThreadViewManager
+@property (nonatomic, assign) NSInteger lastJumpedPage;
+@end
+
+@implementation CZPOFilterTestThreadViewManager
+- (void)jumpToPage:(NSInteger)page {
+    self.lastJumpedPage = page;
+}
+- (NSMutableArray<ContentPage *> *)threads {
+    return [NSMutableArray new];
+}
+@end
 
 
 @interface CustomImageBoardViewerTests : XCTestCase<czzNotificationDownloaderDelegate, czzPostSenderDelegate, czzHomeViewManagerDelegate>
@@ -120,6 +142,53 @@
     XCTAssertEqual(viewManager.pageNumber, 9, @"legacy page number should survive the migration");
     XCTAssertNil([userDefault objectForKey:legacyKey], @"legacy key should be dropped");
     XCTAssertNotNil([userDefault objectForKey:migratedKey]);
+}
+
+- (void)testRecordedPageNumberSeparatedBetweenNormalAndPOMode {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    czzThread *thread = [czzThread new];
+    thread.ID = 818181;
+    czzThreadViewManager *manager = [[czzThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.pageNumber = 6;
+    [manager saveCurrentState];
+    NSString *normalKey = [manager pageNumberKey];
+    XCTAssertNotNil(normalKey);
+
+    manager.shouldUseServerSidePOFilter = YES;
+    manager.pageNumber = 2;
+    [manager saveCurrentState];
+    NSString *poKey = [manager pageNumberKey];
+    XCTAssertNotNil(poKey);
+    XCTAssertNotEqualObjects(normalKey, poKey, @"PO mode must use a separate page key");
+    NSDictionary *normalRecord = [defaults dictionaryForKey:normalKey];
+    NSDictionary *poRecord = [defaults dictionaryForKey:poKey];
+    XCTAssertEqual([normalRecord[@"page"] integerValue], 6);
+    XCTAssertEqual([poRecord[@"page"] integerValue], 2);
+
+    czzThreadViewManager *reopened = [[czzThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    [reopened restorePreviousState];
+    XCTAssertEqual(reopened.pageNumber, 6, @"PO browsing must not overwrite the normal reading position");
+
+    [defaults removeObjectForKey:normalKey];
+    [defaults removeObjectForKey:poKey];
+}
+
+- (void)testTogglePOOnlyModeResetsToFirstPage {
+    czzThread *thread = [czzThread new];
+    thread.ID = 737373;
+    CZPOFilterTestThreadViewManager *manager = [[CZPOFilterTestThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.pageNumber = 5;
+    czzThreadViewController *controller = [czzThreadViewController new];
+    [controller setValue:manager forKey:@"threadViewManager"];
+
+    [controller applyPOOnlyModeEnabled:YES];
+    XCTAssertTrue(manager.shouldUseServerSidePOFilter);
+    XCTAssertEqual(manager.lastJumpedPage, 1);
+
+    manager.pageNumber = 4;
+    [controller applyPOOnlyModeEnabled:NO];
+    XCTAssertFalse(manager.shouldUseServerSidePOFilter);
+    XCTAssertEqual(manager.lastJumpedPage, 1, @"switching back must also restart cleanly at page 1");
 }
 
 -(void)testSettingsCentre {

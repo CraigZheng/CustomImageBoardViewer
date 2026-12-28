@@ -37,6 +37,7 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 @property (nonatomic, assign) NSInteger previousPageNumber;
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
 @property (nonatomic, assign) ViewManagerLoadingMode loadingMode;
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread;
 @end
 
 @implementation czzThreadViewManager
@@ -290,11 +291,16 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 - (void)loadAll {
     DLog(@"");
     [self stopAllOperation];
-    self.massiveDownloader = [[czzMassiveThreadDownloader alloc] initWithForum:self.downloader.parentForum
-                                                                     andThread:self.downloader.parentThread];
+    self.massiveDownloader = [self massiveDownloaderForForum:self.downloader.parentForum
+                                                    thread:self.downloader.parentThread];
     self.massiveDownloader.delegate = self;
+    self.massiveDownloader.usePOEndpoint = self.shouldUseServerSidePOFilter;
     self.massiveDownloader.pageNumber = self.threads.lastObject.pageNumber + 1; // Start from the next page.
     [self.massiveDownloader start];
+}
+
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread {
+    return [[czzMassiveThreadDownloader alloc] initWithForum:forum andThread:thread];
 }
 
 - (void)stopAllOperation {
@@ -384,7 +390,13 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
             ? settingCentre.bt_isle_host
             : settingCentre.ac_isle_host;
     }
-    return [NSString stringWithFormat:@"%@|%ld", host ?: @"", (long)self.parentThread.ID];
+    NSString *identifier = [NSString stringWithFormat:@"%@|%ld", host ?: @"", (long)self.parentThread.ID];
+    // PO pages use a different endpoint and page contents, so keep the saved
+    // PO position separate and never overwrite the normal reading position.
+    if (self.shouldUseServerSidePOFilter) {
+        identifier = [identifier stringByAppendingString:@"|po"];
+    }
+    return identifier;
 }
 
 - (NSString *)baseURLString {

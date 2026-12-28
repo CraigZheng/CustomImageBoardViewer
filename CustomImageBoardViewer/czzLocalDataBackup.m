@@ -263,10 +263,12 @@ static id CZRestoreSpecialObjects(id object) {
         [manager saveCurrentState];
     }
     [defaults synchronize];
+    // Reload singletons immediately so their in-memory state (and subsequent
+    // saves) reflect the restored data instead of overwriting it.
+    [[czzSubscriptionManager sharedManager] reload];
+    [[czzMyPostsManager sharedManager] reload];
+    [[czzTimelineManager sharedManager] reload];
     [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification object:nil];
-    [[NSNotificationCenter defaultCenter] postNotificationName:kSubscriptionStateDidChangeNotification object:nil];
-    [[NSNotificationCenter defaultCenter] postNotificationName:kMyPostsDidChangeNotification object:nil];
-    [[NSNotificationCenter defaultCenter] postNotificationName:kSelectedTimelineDidChangeNotification object:nil];
     return YES;
 }
 

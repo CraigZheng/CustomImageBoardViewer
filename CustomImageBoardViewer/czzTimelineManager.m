@@ -108,6 +108,14 @@ static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
     }
 }
 
+- (void)reload {
+    [self loadCachedTimelines];
+    NSInteger selected = [[NSUserDefaults standardUserDefaults] integerForKey:kSelectedTimelineIDKey];
+    _mutableSelectedTimelineID = selected > 0 ? selected : 1;
+    [[NSNotificationCenter defaultCenter] postNotificationName:kSelectedTimelineDidChangeNotification
+                                                        object:self];
+}
+
 - (czzTimeline *)timelineWithID:(NSInteger)timelineID {
     for (czzTimeline *timeline in self.mutableTimelines) {
         if (timeline.timelineID == timelineID) {

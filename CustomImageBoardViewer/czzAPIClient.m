@@ -11,7 +11,12 @@ NSString * const czzAPIErrorDomain = @"czzAPIErrorDomain";
 static NSString * const kCachedBackupHostsKey = @"czzCachedBackupHosts";
 static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
 
+@interface czzAPIClient ()
+@property (nonatomic, strong) NSURLSession *session;
+@end
+
 @implementation czzAPIClient
+@synthesize session = _session;
 
 + (instancetype)sharedClient {
     static czzAPIClient *sharedClient;
@@ -161,6 +166,20 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
     return kDefaultBackupHost;
 }
 
++ (BOOL)isXIslandHost:(NSString *)host {
+    if (![host isKindOfClass:[NSString class]]) {
+        return NO;
+    }
+    NSString *lowercaseHost = [host lowercaseString];
+    for (NSString *suffix in @[@"nmbxd1.com", @"nmbxd.com", @"nmb.best"]) {
+        if ([lowercaseHost isEqualToString:suffix] ||
+            [lowercaseHost hasSuffix:[@"." stringByAppendingString:suffix]]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 + (NSURL *)URLForAPIPath:(NSString *)path
                    query:(NSDictionary<NSString *, id> *)query
                  baseURL:(NSString *)baseURL
@@ -207,6 +226,10 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
     if (!primaryURL) {
         return nil;
     }
+    // Never rewrite non-X岛 origins (for example tnmb.org) to the X岛 mirror.
+    if (![self isXIslandHost:primaryURL.host]) {
+        return nil;
+    }
     NSString *backupHost = [[self sharedClient].cachedBackupHosts.firstObject
                             ?: [self defaultBackupHost] copy];
     NSURLComponents *components = [NSURLComponents componentsWithURL:primaryURL resolvingAgainstBaseURL:NO];
@@ -221,6 +244,15 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
         backupComponents.path = [@"/api/" stringByAppendingString:[backupComponents.path substringFromIndex:5]];
     }
     return backupComponents.URL;
+}
+
+#pragma mark - Session
+
+- (NSURLSession *)session {
+    if (!_session) {
+        _session = [NSURLSession sharedSession];
+    }
+    return _session;
 }
 
 #pragma mark - Cache
@@ -263,7 +295,7 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
                                      baseURL:[self primaryBaseURL]
                                       backup:NO];
     __weak typeof(self) weakSelf = self;
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url
+    NSURLSessionDataTask *task = [[self session] dataTaskWithURL:url
                                                              completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSError *validationError = nil;
@@ -286,26 +318,32 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
                                 query:(NSDictionary<NSString *, id> *)query
                     allowBackupRetry:(BOOL)allowBackup
                            completion:(void (^)(id, NSError *))completion {
+    NSString *primaryBase = [self primaryBaseURL];
     NSMutableArray<NSString *> *bases = [NSMutableArray new];
-    [bases addObject:[self primaryBaseURL]];
-    if (allowBackup) {
+    [bases addObject:primaryBase];
+    if (allowBackup && [czzAPIClient isXIslandHost:[NSURL URLWithString:primaryBase].host]) {
         for (NSString *host in [self cachedBackupHosts]) {
             if (![bases containsObject:host]) {
                 [bases addObject:host];
             }
         }
     }
+    NSURLSession *session = self.session;
     __block NSURLSessionDataTask *currentTask = nil;
-    __block void (^attempt)(NSUInteger);
+    __block void (^attempt)(NSUInteger) = nil;
     attempt = ^(NSUInteger index) {
         if (index >= bases.count) {
+            // Break the self-retaining recursive block cycle.
+            void (^completionBlock)(id, NSError *) = completion;
+            NSError *finalError = [NSError errorWithDomain:czzAPIErrorDomain
+                                                       code:czzAPIErrorCodeNetwork
+                                                   userInfo:@{NSLocalizedDescriptionKey: @"无法连接服务器"}];
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) {
-                    completion(nil, [NSError errorWithDomain:czzAPIErrorDomain
-                                                         code:czzAPIErrorCodeNetwork
-                                                     userInfo:@{NSLocalizedDescriptionKey: @"无法连接服务器"}]);
+                if (completionBlock) {
+                    completionBlock(nil, finalError);
                 }
             });
+            attempt = nil;
             return;
         }
         NSString *base = bases[index];
@@ -315,9 +353,22 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
             attempt(index + 1);
             return;
         }
-        currentTask = [[NSURLSession sharedSession] dataTaskWithURL:url
-                                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *networkError) {
+        NSURLSessionDataTask *task = [session dataTaskWithURL:url
+                                      completionHandler:^(NSData *data, NSURLResponse *response, NSError *networkError) {
             if (networkError) {
+                if ([networkError.domain isEqualToString:NSURLErrorDomain] &&
+                    networkError.code == NSURLErrorCancelled) {
+                    // A cancelled request must not be replayed on the mirror.
+                    void (^completionBlock)(id, NSError *) = completion;
+                    NSError *finalError = networkError;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (completionBlock) {
+                            completionBlock(nil, finalError);
+                        }
+                    });
+                    attempt = nil;
+                    return;
+                }
                 attempt(index + 1);
                 return;
             }
@@ -331,13 +382,18 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
             }
             // A login gate or other server envelope is a definitive answer,
             // never retry it on the mirror.
+            void (^completionBlock)(id, NSError *) = completion;
+            id finalResult = json;
+            NSError *finalError = validationError;
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) {
-                    completion(json, validationError);
+                if (completionBlock) {
+                    completionBlock(finalResult, finalError);
                 }
             });
+            attempt = nil;
         }];
-        [currentTask resume];
+        currentTask = task;
+        [task resume];
     };
     attempt(0);
     return currentTask;

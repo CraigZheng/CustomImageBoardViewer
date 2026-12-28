@@ -312,8 +312,15 @@
     czzAccountClient *client = [czzAccountClient sharedClient];
     __weak typeof(self) weakSelf = self;
     [client exportCookieWithID:info.cookieID completion:^(NSString *cookieValue, NSError *error) {
-        if (cookieValue.length) {
-            [CookieManager addValueAsCookie:cookieValue];
+        if (error || !cookieValue.length) {
+            [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"饼干导出失败，未切换"
+                                             position:BannerNotificationPositionTop];
+            return;
+        }
+        if (![CookieManager addValueAsCookie:cookieValue]) {
+            [czzBannerNotificationUtil displayMessage:@"饼干保存失败，未切换"
+                                             position:BannerNotificationPositionTop];
+            return;
         }
         [client switchToCookieWithID:info.cookieID completion:^(BOOL success, NSString *message) {
             [czzBannerNotificationUtil displayMessage:success ? @"已切换并保存该饼干" : (message ?: @"切换失败")
@@ -335,13 +342,27 @@
             done(NO);
             return;
         }
-        [[czzAccountClient sharedClient] deleteCookieWithID:info.cookieID verify:verify completion:^(BOOL success, NSString *message) {
-            [czzBannerNotificationUtil displayMessage:message ?: (success ? @"已删除" : @"删除失败") position:BannerNotificationPositionTop];
-            weakSelf.verifyField.text = @"";
-            [weakSelf loadCaptcha];
-            if (success) [weakSelf refreshAction:nil];
-            done(success);
-        }];
+        czzAccountCookiesViewController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            done(NO);
+            return;
+        }
+        UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"删除饼干"
+                                                                         message:[NSString stringWithFormat:@"确定删除“%@”吗？此操作不可撤销。", info.label.length ? info.label : info.cookieID]
+                                                                  preferredStyle:UIAlertControllerStyleAlert];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+            done(NO);
+        }]];
+        [confirm addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            [[czzAccountClient sharedClient] deleteCookieWithID:info.cookieID verify:verify completion:^(BOOL success, NSString *message) {
+                [czzBannerNotificationUtil displayMessage:message ?: (success ? @"已删除" : @"删除失败") position:BannerNotificationPositionTop];
+                strongSelf.verifyField.text = @"";
+                [strongSelf loadCaptcha];
+                if (success) [strongSelf refreshAction:nil];
+                done(success);
+            }];
+        }]];
+        [strongSelf presentViewController:confirm animated:YES completion:nil];
     }];
     return [UISwipeActionsConfiguration configurationWithActions:@[delete]];
 }

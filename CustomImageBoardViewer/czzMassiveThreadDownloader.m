@@ -7,11 +7,13 @@
 //
 
 #import "czzMassiveThreadDownloader.h"
+#import "czzThread.h"
 
 @interface czzMassiveThreadDownloader()
 @property (nonatomic, strong) NSMutableArray *bulkThreads;
 @property (nonatomic, weak) id<czzMassiveThreadDownloaderDelegate> delegate;
 @property (nonatomic, assign) BOOL manuallyStopped; // A Boolean to indicate that user has manually stopped the operation.
+@property (nonatomic, assign) BOOL reachedEnd;
 @end
 
 @implementation czzMassiveThreadDownloader
@@ -21,6 +23,7 @@
     // Must make sure the parentThread is not nil.
     assert(self.parentThread);
     self.manuallyStopped = NO;
+    self.reachedEnd = NO;
     [super start];
 }
 
@@ -49,8 +52,20 @@
     if ([self.delegate respondsToSelector:@selector(massiveDownloaderUpdated:)]) {
         [self.delegate massiveDownloaderUpdated:self];
     }
+    // Api/po returns only PO replies, so ReplyCount (and therefore totalPages)
+    // still reflects the whole thread. Detect the real last PO page instead.
+    NSInteger realReplyCount = 0;
+    for (czzThread *thread in newThread) {
+        if (!thread.isTips) {
+            realReplyCount += 1;
+        }
+    }
+    BOOL reachedPOEnd = self.usePOEndpoint && realReplyCount < 19;
+    if (reachedPOEnd) {
+        self.reachedEnd = YES;
+    }
     // If success and self.pageNumber not equals to self.total pages, load more.
-    if (success && !self.manuallyStopped) {
+    if (success && !self.manuallyStopped && !reachedPOEnd) {
         if (self.pageNumber < self.totalPages) {
             self.pageNumber ++;
             [self start];
@@ -94,7 +109,7 @@
 
 - (BOOL)isDownloading {
     BOOL normalDownloading = super.isDownloading;
-    BOOL massiveDownloading = self.pageNumber < self.totalPages;
+    BOOL massiveDownloading = !self.reachedEnd && self.pageNumber < self.totalPages;
     return (normalDownloading || massiveDownloading) && !self.manuallyStopped;
 }
 

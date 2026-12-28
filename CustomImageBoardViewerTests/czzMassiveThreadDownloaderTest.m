@@ -10,6 +10,55 @@
 
 #import "czzMassiveThreadDownloader.h"
 #import "czzThread.h"
+#import "czzThreadViewManager.h"
+#import "czzForum.h"
+
+@interface czzMassiveThreadDownloader (CZTesting)
+- (void)subThreadProcessedForThread:(czzJSONProcessor *)processor :(czzThread *)parentThread :(NSArray *)newThread :(BOOL)success;
+@end
+
+@interface czzThreadViewManager (CZTesting)
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread;
+@end
+
+@interface CZTestMassiveThreadDownloader : czzMassiveThreadDownloader
+@property (nonatomic, assign) NSInteger startCount;
+@end
+
+@implementation CZTestMassiveThreadDownloader
+- (void)start {
+    self.startCount += 1;
+}
+@end
+
+@interface CZMassiveTestDelegate : NSObject <czzMassiveThreadDownloaderDelegate>
+@property (nonatomic, assign) BOOL completed;
+@property (nonatomic, assign) BOOL success;
+@property (nonatomic, strong) NSArray *threads;
+@end
+
+@implementation CZMassiveTestDelegate
+- (void)threadDownloaderStateChanged:(czzThreadDownloader *)downloader {
+}
+- (void)threadDownloaderCompleted:(czzThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads error:(NSError *)error {
+}
+- (void)massiveDownloader:(czzMassiveThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads errors:(NSArray *)errors {
+    self.completed = YES;
+    self.success = success;
+    self.threads = threads;
+}
+@end
+
+@interface CZTestingThreadViewManager : czzThreadViewManager
+@property (nonatomic, strong) CZTestMassiveThreadDownloader *createdDownloader;
+@end
+
+@implementation CZTestingThreadViewManager
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread {
+    self.createdDownloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:forum andThread:thread];
+    return self.createdDownloader;
+}
+@end
 
 @interface czzMassiveThreadDownloaderTest : XCTestCase <czzMassiveThreadDownloaderDelegate>
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
@@ -58,6 +107,68 @@
 
 - (void)massiveDownloaderUpdated:(czzMassiveThreadDownloader *)downloader {
     XCTAssert(downloader == self.massiveDownloader);
+}
+
+- (NSArray<czzThread *> *)repliesWithCount:(NSInteger)count {
+    NSMutableArray<czzThread *> *replies = [NSMutableArray new];
+    for (NSInteger index = 0; index < count; index++) {
+        czzThread *thread = [czzThread new];
+        thread.ID = 700000 + index;
+        thread.content = [[NSAttributedString alloc] initWithString:@"reply"];
+        [replies addObject:thread];
+    }
+    return replies;
+}
+
+- (void)testPOPaginationStopsOnShortOrEmptyPage {
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 10000;
+    for (NSNumber *replyCount in @[@18, @0]) {
+        CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+        downloader.usePOEndpoint = YES;
+        downloader.pageNumber = 1;
+        CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+        downloader.delegate = delegate;
+        [downloader subThreadProcessedForThread:nil
+                                                :parent
+                                                :[self repliesWithCount:replyCount.integerValue]
+                                                :YES];
+        XCTAssertEqual(downloader.startCount, 0, @"a short/empty PO page is the last page");
+        XCTAssertTrue(delegate.completed);
+        XCTAssertTrue(delegate.success);
+        XCTAssertFalse(downloader.isDownloading);
+    }
+}
+
+- (void)testPOPaginationContinuesOnFullPage {
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 10000;
+    CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.usePOEndpoint = YES;
+    downloader.pageNumber = 1;
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+    [downloader subThreadProcessedForThread:nil
+                                            :parent
+                                            :[self repliesWithCount:19]
+                                            :YES];
+    XCTAssertEqual(downloader.startCount, 1);
+    XCTAssertEqual(downloader.pageNumber, 2);
+    XCTAssertFalse(delegate.completed);
+}
+
+- (void)testThreadViewManagerLoadAllCopiesPOEndpointFlag {
+    czzThread *thread = [czzThread new];
+    thread.ID = 52752005;
+    thread.responseCount = 100;
+    CZTestingThreadViewManager *manager = [[CZTestingThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.shouldUseServerSidePOFilter = YES;
+    [manager loadAll];
+    XCTAssertNotNil(manager.createdDownloader);
+    XCTAssertTrue(manager.createdDownloader.usePOEndpoint);
+    XCTAssertEqual(manager.createdDownloader.pageNumber, 1);
 }
 
 @end

@@ -27,6 +27,9 @@ extern NSString * const kSelectedTimelineDidChangeNotification;
 - (czzTimeline *)timelineWithID:(NSInteger)timelineID;
 - (NSString *)timelineURLStringForID:(NSInteger)timelineID page:(NSInteger)page;
 - (void)fetchTimelineListWithCompletion:(void (^)(NSArray<czzTimeline *> *timelines, NSError *error))completion;
+// Re-reads the cached timeline list and selected timeline after an external
+// change such as a backup restore.
+- (void)reload;
 
 // Testable parsing helpers.
 + (NSArray<czzTimeline *> *)timelinesFromData:(NSData *)data error:(NSError **)error;

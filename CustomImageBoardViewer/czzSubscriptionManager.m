@@ -10,6 +10,63 @@
 
 NSString * const kSubscriptionStateDidChangeNotification = @"czzSubscriptionStateDidChangeNotification";
 static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
+static NSTimeInterval const kSubscriptionRefreshCacheTTL = 60.0;
+static NSTimeInterval const kSubscriptionProbeCacheTTL = 60.0;
+static NSInteger const kSubscriptionMaxConcurrentProbes = 3;
+static NSInteger const kSubscriptionMaxFeedPages = 20;
+
+@interface CZSubscriptionRefreshCache : NSObject
+@property (nonatomic, strong) NSDate *timestamp;
+@property (nonatomic, copy) NSArray<czzThread *> *threads;
+@end
+
+@implementation CZSubscriptionRefreshCache
+@end
+
+@interface CZSubscriptionProbeCacheEntry : NSObject
+@property (nonatomic, strong) NSDate *timestamp;
+@property (nonatomic, assign) NSInteger replyCount;
+@end
+
+@implementation CZSubscriptionProbeCacheEntry
+@end
+
+@interface CZSubscriptionRefreshOperation : NSObject
+@property (nonatomic, assign) NSUInteger generation;
+@property (nonatomic, copy) NSString *uuid;
+@property (nonatomic, assign) BOOL forceRefresh;
+@property (nonatomic, copy) void (^completion)(NSArray<czzThread *> *threads, NSError *error);
+@property (nonatomic, strong) NSMutableArray<NSURLSessionDataTask *> *tasks;
+@property (nonatomic, strong) NSMutableArray<czzThread *> *feedThreads;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *seenThreadIDs;
+@property (nonatomic, strong) NSMutableSet<NSString *> *seenPageSignatures;
+@property (nonatomic, strong) NSMutableArray<czzThread *> *pendingProbes;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *replyCounts;
+@property (nonatomic, assign) NSInteger activeProbes;
+@property (nonatomic, assign) BOOL finished;
+@property (nonatomic, assign) BOOL cancelled;
+@end
+
+@implementation CZSubscriptionRefreshOperation
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _tasks = [NSMutableArray new];
+        _feedThreads = [NSMutableArray new];
+        _seenThreadIDs = [NSMutableSet new];
+        _seenPageSignatures = [NSMutableSet new];
+        _pendingProbes = [NSMutableArray new];
+        _replyCounts = [NSMutableDictionary new];
+    }
+    return self;
+}
+@end
+
+static NSError *CZSubscriptionCancelledError(void) {
+    return [NSError errorWithDomain:czzAPIErrorDomain
+                               code:czzAPIErrorCodeCancelled
+                           userInfo:@{NSLocalizedDescriptionKey: @"订阅刷新已取消"}];
+}
 
 @implementation czzSubscriptionRecord
 
@@ -76,6 +133,28 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
 @property (nonatomic, strong) NSMutableArray<czzSubscriptionProfile *> *mutableProfiles;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *> *recordsByUUID;
 @property (nonatomic, copy) NSString *activeUUID;
+@property (nonatomic, assign) NSUInteger refreshGeneration;
+@property (nonatomic, strong) CZSubscriptionRefreshOperation *activeRefresh;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, CZSubscriptionRefreshCache *> *refreshCacheByUUID;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, CZSubscriptionProbeCacheEntry *> *probeCache;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *unsubscribedDuringRefresh;
+- (BOOL)isOperationCurrent:(CZSubscriptionRefreshOperation *)op;
+- (void)cancelRefreshOperation:(CZSubscriptionRefreshOperation *)op;
+- (void)completeRefreshOperation:(CZSubscriptionRefreshOperation *)op
+                         threads:(NSArray<czzThread *> *)threads
+                           error:(NSError *)error;
+- (void)fetchFeedPage:(NSInteger)page forOperation:(CZSubscriptionRefreshOperation *)op;
+- (void)handleFeedPage:(NSInteger)page
+            jsonObject:(id)jsonObject
+                 error:(NSError *)error
+             operation:(CZSubscriptionRefreshOperation *)op;
+- (void)startProbesForOperation:(CZSubscriptionRefreshOperation *)op;
+- (void)startNextProbeBatchForOperation:(CZSubscriptionRefreshOperation *)op;
+- (void)handleProbeResult:(id)probe
+                    error:(NSError *)probeError
+                 threadID:(NSInteger)threadID
+                operation:(CZSubscriptionRefreshOperation *)op;
+- (void)finishWithMergedResultsForOperation:(CZSubscriptionRefreshOperation *)op;
 @end
 
 @implementation czzSubscriptionManager
@@ -195,6 +274,9 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
 - (instancetype)init {
     self = [super init];
     if (self) {
+        self.refreshCacheByUUID = [NSMutableDictionary new];
+        self.probeCache = [NSMutableDictionary new];
+        self.unsubscribedDuringRefresh = [NSMutableSet new];
         [self loadState];
     }
     return self;
@@ -203,6 +285,9 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
 #pragma mark - Persistence
 
 - (void)loadState {
+    [self.refreshCacheByUUID removeAllObjects];
+    [self.probeCache removeAllObjects];
+    [self.unsubscribedDuringRefresh removeAllObjects];
     self.mutableProfiles = [NSMutableArray new];
     self.recordsByUUID = [NSMutableDictionary new];
     self.activeUUID = nil;
@@ -280,6 +365,9 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
     };
     [[NSUserDefaults standardUserDefaults] setObject:state forKey:kSubscriptionStateKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
+    if (self.activeUUID) {
+        [self.refreshCacheByUUID removeObjectForKey:self.activeUUID];
+    }
     [[NSNotificationCenter defaultCenter] postNotificationName:kSubscriptionStateDidChangeNotification object:self];
 }
 
@@ -306,6 +394,9 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
     if (!uuid) {
         return NO;
     }
+    [self cancelSubscriptionRefresh];
+    [self.refreshCacheByUUID removeAllObjects];
+    [self.probeCache removeAllObjects];
     self.activeUUID = uuid;
     [self ensureProfileForActiveUUID];
     [self saveState];
@@ -320,6 +411,11 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
     NSString *uuid = [czzSubscriptionManager normalizedUUIDString:uuidString];
     if (!uuid) {
         return nil;
+    }
+    if (![self.activeUUID isEqualToString:uuid]) {
+        [self cancelSubscriptionRefresh];
+        [self.refreshCacheByUUID removeAllObjects];
+        [self.probeCache removeAllObjects];
     }
     for (czzSubscriptionProfile *existing in self.mutableProfiles) {
         if ([existing.uuid isEqualToString:uuid]) {
@@ -342,6 +438,11 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
 - (BOOL)selectProfileWithUUID:(NSString *)uuidString {
     for (czzSubscriptionProfile *profile in self.mutableProfiles) {
         if ([profile.uuid isEqualToString:uuidString]) {
+            if (![self.activeUUID isEqualToString:profile.uuid]) {
+                [self cancelSubscriptionRefresh];
+                [self.refreshCacheByUUID removeAllObjects];
+                [self.probeCache removeAllObjects];
+            }
             self.activeUUID = profile.uuid;
             [self saveState];
             return YES;
@@ -363,6 +464,9 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
     [self.mutableProfiles removeObjectsAtIndexes:indexes];
     [self.recordsByUUID removeObjectForKey:uuidString];
     if ([self.activeUUID isEqualToString:uuidString]) {
+        [self cancelSubscriptionRefresh];
+        [self.refreshCacheByUUID removeAllObjects];
+        [self.probeCache removeAllObjects];
         self.activeUUID = self.mutableProfiles.firstObject.uuid;
     }
     [self saveState];
@@ -417,9 +521,13 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
 #pragma mark - Network
 
 + (NSURL *)feedURLForUUID:(NSString *)uuid page:(NSInteger)page backup:(BOOL)backup {
-    NSString *base = backup ? [czzAPIClient sharedClient].cachedBackupHosts.firstObject : nil;
+    NSString *primary = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
+    NSString *base = nil;
+    if (backup && [czzAPIClient isXIslandHost:[NSURL URLWithString:primary].host]) {
+        base = [czzAPIClient sharedClient].cachedBackupHosts.firstObject;
+    }
     if (!base.length) {
-        base = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
+        base = primary;
     }
     if (!base.length) {
         base = @"https://www.nmbxd1.com";
@@ -430,69 +538,333 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
                                 backup:backup];
 }
 
+- (void)cancelSubscriptionRefresh {
+    self.refreshGeneration += 1;
+    CZSubscriptionRefreshOperation *op = self.activeRefresh;
+    if (op) {
+        [self cancelRefreshOperation:op];
+    }
+    [self.unsubscribedDuringRefresh removeAllObjects];
+}
+
+- (void)reload {
+    [self cancelSubscriptionRefresh];
+    [self.refreshCacheByUUID removeAllObjects];
+    [self.probeCache removeAllObjects];
+    [self loadState];
+    [[NSNotificationCenter defaultCenter] postNotificationName:kSubscriptionStateDidChangeNotification object:self];
+}
+
+- (BOOL)isOperationCurrent:(CZSubscriptionRefreshOperation *)op {
+    return op &&
+        !op.finished &&
+        !op.cancelled &&
+        self.activeRefresh == op &&
+        op.generation == self.refreshGeneration &&
+        [op.uuid isEqualToString:self.activeUUID];
+}
+
+- (void)cancelRefreshOperation:(CZSubscriptionRefreshOperation *)op {
+    if (!op || op.finished) {
+        return;
+    }
+    op.cancelled = YES;
+    op.finished = YES;
+    NSArray<NSURLSessionDataTask *> *tasks = [op.tasks copy];
+    [op.tasks removeAllObjects];
+    if (self.activeRefresh == op) {
+        self.activeRefresh = nil;
+    }
+    void (^completion)(NSArray<czzThread *> *, NSError *) = op.completion;
+    op.completion = nil;
+    for (NSURLSessionDataTask *task in tasks) {
+        [task cancel];
+    }
+    if (completion) {
+        NSError *error = CZSubscriptionCancelledError();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(nil, error);
+        });
+    }
+}
+
+- (void)completeRefreshOperation:(CZSubscriptionRefreshOperation *)op
+                         threads:(NSArray<czzThread *> *)threads
+                           error:(NSError *)error {
+    if (!op || op.finished) {
+        return;
+    }
+    op.finished = YES;
+    [op.tasks removeAllObjects];
+    if (self.activeRefresh == op) {
+        self.activeRefresh = nil;
+    }
+    void (^completion)(NSArray<czzThread *> *, NSError *) = op.completion;
+    op.completion = nil;
+    if (!completion) {
+        return;
+    }
+    if ([NSThread isMainThread]) {
+        completion(threads, error);
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(threads, error);
+        });
+    }
+}
+
 - (void)refreshSubscriptionsWithCompletion:(void (^)(NSArray<czzThread *> *, NSError *))completion {
+    [self refreshSubscriptionsWithCompletion:completion forceRefresh:NO];
+}
+
+- (void)refreshSubscriptionsWithCompletion:(void (^)(NSArray<czzThread *> *, NSError *))completion
+                              forceRefresh:(BOOL)forceRefresh {
     NSString *uuid = self.activeUUID;
-    [[czzAPIClient sharedClient] GETJSONPath:@"/Api/feed"
-                                       query:@{@"uuid": uuid, @"page": @1}
-                           allowBackupRetry:YES
-                                  completion:^(id jsonObject, NSError *firstError) {
-        if (firstError || ![jsonObject isKindOfClass:[NSArray class]]) {
-            NSError *error = firstError ?: [NSError errorWithDomain:czzAPIErrorDomain
-                                                                 code:czzAPIErrorCodeInvalidJSON
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"订阅列表格式错误"}];
-            if (completion) {
+    if (!uuid.length) {
+        if (completion) {
+            NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
+                                                 code:czzAPIErrorCodeInvalidJSON
+                                             userInfo:@{NSLocalizedDescriptionKey: @"订阅 UUID 无效"}];
+            dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, error);
+            });
+        }
+        return;
+    }
+    if (!forceRefresh) {
+        CZSubscriptionRefreshCache *cache = self.refreshCacheByUUID[uuid];
+        if (cache && [[NSDate date] timeIntervalSinceDate:cache.timestamp] < kSubscriptionRefreshCacheTTL) {
+            NSArray<czzThread *> *cachedThreads = [cache.threads copy] ?: @[];
+            if (completion) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(cachedThreads, nil);
+                });
             }
             return;
         }
-        NSMutableArray<czzThread *> *feedThreads = [NSMutableArray new];
-        for (NSDictionary *entry in (NSArray *)jsonObject) {
-            if (![entry isKindOfClass:[NSDictionary class]]) continue;
-            czzThread *thread = [[czzThread alloc] initWithJSONDictionary:entry];
-            if (thread) [feedThreads addObject:thread];
+    }
+
+    // Starting a new refresh cancels any previous one and invalidates its
+    // callbacks so they cannot mutate newer state.
+    [self cancelSubscriptionRefresh];
+    [self.refreshCacheByUUID removeObjectForKey:uuid];
+    self.refreshGeneration += 1;
+    CZSubscriptionRefreshOperation *op = [CZSubscriptionRefreshOperation new];
+    op.generation = self.refreshGeneration;
+    op.uuid = uuid;
+    op.forceRefresh = forceRefresh;
+    op.completion = completion;
+    self.activeRefresh = op;
+    [self.unsubscribedDuringRefresh removeAllObjects];
+    [self fetchFeedPage:1 forOperation:op];
+}
+
+- (void)fetchFeedPage:(NSInteger)page forOperation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    if (page > kSubscriptionMaxFeedPages) {
+        [self startProbesForOperation:op];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDataTask *task = [[czzAPIClient sharedClient] GETJSONPath:@"/Api/feed"
+                                                                     query:@{@"uuid": op.uuid ?: @"", @"page": @(page)}
+                                                         allowBackupRetry:YES
+                                                                completion:^(id jsonObject, NSError *error) {
+        czzSubscriptionManager *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
         }
-        dispatch_group_t group = dispatch_group_create();
-        NSMutableDictionary<NSNumber *, NSNumber *> *replyCounts = [NSMutableDictionary new];
-        NSObject *lock = [NSObject new];
-        for (czzThread *thread in feedThreads) {
-            dispatch_group_enter(group);
-            [[czzAPIClient sharedClient] GETJSONPath:@"/Api/thread"
-                                               query:@{@"id": @(thread.ID), @"page": @999999}
-                                   allowBackupRetry:YES
-                                          completion:^(id probe, NSError *probeError) {
-                if (!probeError && [probe isKindOfClass:[NSDictionary class]]) {
-                    id count = ((NSDictionary *)probe)[@"ReplyCount"];
-                    if ([count respondsToSelector:@selector(integerValue)]) {
-                        @synchronized(lock) {
-                            replyCounts[@(thread.ID)] = @([count integerValue]);
-                        }
-                    }
-                }
-                dispatch_group_leave(group);
-            }];
+        [strongSelf handleFeedPage:page jsonObject:jsonObject error:error operation:op];
+    }];
+    if (task) {
+        [op.tasks addObject:task];
+    }
+}
+
+- (void)handleFeedPage:(NSInteger)page
+            jsonObject:(id)jsonObject
+                 error:(NSError *)error
+             operation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    if (error || ![jsonObject isKindOfClass:[NSArray class]]) {
+        NSError *resultError = error ?: [NSError errorWithDomain:czzAPIErrorDomain
+                                                            code:czzAPIErrorCodeInvalidJSON
+                                                        userInfo:@{NSLocalizedDescriptionKey: @"订阅列表格式错误"}];
+        [self completeRefreshOperation:op threads:nil error:resultError];
+        return;
+    }
+    NSMutableArray<czzThread *> *pageThreads = [NSMutableArray new];
+    for (NSDictionary *entry in (NSArray *)jsonObject) {
+        if (![entry isKindOfClass:[NSDictionary class]]) {
+            continue;
         }
-        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-            if (![uuid isEqualToString:self.activeUUID]) {
-                // Profile switched while refreshing; ignore the stale result.
-                if (completion) {
-                    completion(nil, nil);
-                }
+        czzThread *thread = [[czzThread alloc] initWithJSONDictionary:entry];
+        if (thread && thread.ID > 0) {
+            [pageThreads addObject:thread];
+        }
+    }
+    if (!pageThreads.count) {
+        [self startProbesForOperation:op];
+        return;
+    }
+    // Stop if the server repeats a page instead of advancing (broken paging
+    // would otherwise loop forever even with a page cap).
+    NSMutableArray<NSNumber *> *threadIDs = [NSMutableArray new];
+    for (czzThread *thread in pageThreads) {
+        [threadIDs addObject:@(thread.ID)];
+    }
+    NSArray<NSNumber *> *sortedIDs = [threadIDs sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+        return [a compare:b];
+    }];
+    NSString *signature = [sortedIDs componentsJoinedByString:@","];
+    if ([op.seenPageSignatures containsObject:signature]) {
+        [self startProbesForOperation:op];
+        return;
+    }
+    [op.seenPageSignatures addObject:signature];
+    BOOL addedAny = NO;
+    for (czzThread *thread in pageThreads) {
+        NSNumber *key = @(thread.ID);
+        if (![op.seenThreadIDs containsObject:key]) {
+            [op.seenThreadIDs addObject:key];
+            [op.feedThreads addObject:thread];
+            addedAny = YES;
+        }
+    }
+    if (!addedAny) {
+        [self startProbesForOperation:op];
+        return;
+    }
+    [self fetchFeedPage:page + 1 forOperation:op];
+}
+
+- (void)startProbesForOperation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    [op.pendingProbes removeAllObjects];
+    [op.replyCounts removeAllObjects];
+    op.activeProbes = 0;
+    NSDate *now = [NSDate date];
+    for (czzThread *thread in op.feedThreads) {
+        NSNumber *key = @(thread.ID);
+        if ([self.unsubscribedDuringRefresh containsObject:key]) {
+            continue;
+        }
+        CZSubscriptionProbeCacheEntry *cached = self.probeCache[key];
+        if (!op.forceRefresh && cached && [now timeIntervalSinceDate:cached.timestamp] < kSubscriptionProbeCacheTTL) {
+            op.replyCounts[key] = @(cached.replyCount);
+        } else {
+            [op.pendingProbes addObject:thread];
+        }
+    }
+    if (!op.pendingProbes.count) {
+        [self finishWithMergedResultsForOperation:op];
+        return;
+    }
+    [self startNextProbeBatchForOperation:op];
+}
+
+- (void)startNextProbeBatchForOperation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    while (op.activeProbes < kSubscriptionMaxConcurrentProbes && op.pendingProbes.count > 0) {
+        czzThread *thread = op.pendingProbes.firstObject;
+        [op.pendingProbes removeObjectAtIndex:0];
+        NSNumber *key = @(thread.ID);
+        if ([self.unsubscribedDuringRefresh containsObject:key]) {
+            continue;
+        }
+        op.activeProbes += 1;
+        __weak typeof(self) weakSelf = self;
+        NSURLSessionDataTask *task = [[czzAPIClient sharedClient] GETJSONPath:@"/Api/thread"
+                                                                         query:@{@"id": @(thread.ID), @"page": @999999}
+                                                             allowBackupRetry:YES
+                                                                    completion:^(id probe, NSError *probeError) {
+            czzSubscriptionManager *strongSelf = weakSelf;
+            if (!strongSelf) {
                 return;
             }
-            NSDictionary<NSNumber *, czzSubscriptionRecord *> *updated = nil;
-            NSArray<czzThread *> *threads = [czzSubscriptionManager mergeFeedThreads:feedThreads
-                                                                          replyCounts:replyCounts
-                                                                              records:[self activeRecords]
-                                                                       updatedRecords:&updated];
-            if (updated) {
-                [self.activeRecords addEntriesFromDictionary:updated];
-                [self saveState];
-            }
-            if (completion) {
-                completion(threads, nil);
-            }
-        });
-    }];
+            [strongSelf handleProbeResult:probe error:probeError threadID:thread.ID operation:op];
+        }];
+        if (task) {
+            [op.tasks addObject:task];
+        }
+    }
+    if (op.activeProbes == 0 && op.pendingProbes.count == 0) {
+        [self finishWithMergedResultsForOperation:op];
+    }
+}
+
+- (void)handleProbeResult:(id)probe
+                    error:(NSError *)probeError
+                 threadID:(NSInteger)threadID
+                operation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    op.activeProbes = MAX(0, op.activeProbes - 1);
+    NSNumber *key = @(threadID);
+    if (![self.unsubscribedDuringRefresh containsObject:key] &&
+        !probeError &&
+        [probe isKindOfClass:[NSDictionary class]]) {
+        id count = ((NSDictionary *)probe)[@"ReplyCount"];
+        if ([count respondsToSelector:@selector(integerValue)]) {
+            NSInteger replyCount = [count integerValue];
+            op.replyCounts[key] = @(replyCount);
+            CZSubscriptionProbeCacheEntry *entry = [CZSubscriptionProbeCacheEntry new];
+            entry.timestamp = [NSDate date];
+            entry.replyCount = replyCount;
+            self.probeCache[key] = entry;
+        }
+    }
+    if (op.pendingProbes.count) {
+        [self startNextProbeBatchForOperation:op];
+    } else if (op.activeProbes == 0) {
+        [self finishWithMergedResultsForOperation:op];
+    }
+}
+
+- (void)finishWithMergedResultsForOperation:(CZSubscriptionRefreshOperation *)op {
+    if (![self isOperationCurrent:op]) {
+        return;
+    }
+    NSMutableArray<czzThread *> *feedThreads = [NSMutableArray new];
+    for (czzThread *thread in op.feedThreads) {
+        if (![self.unsubscribedDuringRefresh containsObject:@(thread.ID)]) {
+            [feedThreads addObject:thread];
+        }
+    }
+    NSMutableDictionary<NSNumber *, NSNumber *> *replyCounts = [op.replyCounts mutableCopy];
+    for (NSNumber *key in self.unsubscribedDuringRefresh) {
+        [replyCounts removeObjectForKey:key];
+    }
+    NSDictionary<NSNumber *, czzSubscriptionRecord *> *updated = nil;
+    NSArray<czzThread *> *threads = [czzSubscriptionManager mergeFeedThreads:feedThreads
+                                                                  replyCounts:replyCounts
+                                                                      records:[self activeRecords]
+                                                               updatedRecords:&updated];
+    if (updated) {
+        NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *filtered = [updated mutableCopy];
+        NSMutableDictionary<NSNumber *, czzSubscriptionRecord *> *active = [self activeRecords];
+        for (NSNumber *key in self.unsubscribedDuringRefresh) {
+            [filtered removeObjectForKey:key];
+            [active removeObjectForKey:key];
+        }
+        [active addEntriesFromDictionary:filtered];
+        [self saveState];
+    }
+    CZSubscriptionRefreshCache *cache = [CZSubscriptionRefreshCache new];
+    cache.timestamp = [NSDate date];
+    cache.threads = [threads copy] ?: @[];
+    self.refreshCacheByUUID[op.uuid] = cache;
+    [self.unsubscribedDuringRefresh removeAllObjects];
+    [self completeRefreshOperation:op threads:threads error:nil];
 }
 
 - (void)subscribeToThread:(czzThread *)thread completion:(void (^)(BOOL, NSString *))completion {
@@ -517,6 +889,7 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
             return;
         }
         if ([uuid isEqualToString:self.activeUUID]) {
+            [self.unsubscribedDuringRefresh removeObject:@(thread.ID)];
             czzSubscriptionRecord *record = [self activeRecords][@(thread.ID)];
             if (!record) {
                 record = [czzSubscriptionRecord new];
@@ -545,11 +918,18 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
         return;
     }
     NSString *uuid = self.activeUUID;
+    BOOL trackTombstone = (self.activeRefresh != nil && [uuid isEqualToString:self.activeUUID]);
+    if (trackTombstone) {
+        [self.unsubscribedDuringRefresh addObject:@(threadID)];
+    }
     [[czzAPIClient sharedClient] GETJSONPath:@"/Api/delFeed"
                                        query:@{@"uuid": uuid, @"tid": @(threadID)}
                            allowBackupRetry:YES
                                   completion:^(id jsonObject, NSError *error) {
         if (error || ![jsonObject isKindOfClass:[NSString class]]) {
+            if (trackTombstone) {
+                [self.unsubscribedDuringRefresh removeObject:@(threadID)];
+            }
             if (completion) {
                 completion(NO, error.localizedDescription ?: @"取消订阅失败");
             }
@@ -557,10 +937,14 @@ static NSString * const kSubscriptionStateKey = @"czzSubscriptionState.v1";
         }
         NSString *message = (NSString *)jsonObject;
         if (![message containsString:@"成功"]) {
+            if (trackTombstone) {
+                [self.unsubscribedDuringRefresh removeObject:@(threadID)];
+            }
             if (completion) completion(NO, message);
             return;
         }
         if ([uuid isEqualToString:self.activeUUID]) {
+            [self.unsubscribedDuringRefresh addObject:@(threadID)];
             [[self activeRecords] removeObjectForKey:@(threadID)];
             [self saveState];
         }

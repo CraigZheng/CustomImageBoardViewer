@@ -5,6 +5,7 @@
 
 #import "czzSubscriptionViewController.h"
 #import "czzSubscriptionManager.h"
+#import "czzAPIClient.h"
 #import "czzThread.h"
 #import "czzBannerNotificationUtil.h"
 #import "czzURLHandler.h"
@@ -21,7 +22,10 @@
 @property (nonatomic, strong) UIImageView *qrImageView;
 @property (nonatomic, strong) UILabel *uuidLabel;
 @property (nonatomic, strong) UILabel *summaryLabel;
+@property (nonatomic, strong) CIVButton *revealCredentialsButton;
+@property (nonatomic, assign) BOOL credentialsVisible;
 @property (nonatomic, assign) BOOL loading;
+@property (nonatomic, assign) NSUInteger refreshGeneration;
 @end
 
 @implementation czzSubscriptionViewController
@@ -94,6 +98,7 @@
     qrView.layer.cornerCurve = kCACornerCurveContinuous;
     qrView.clipsToBounds = YES;
     qrView.accessibilityLabel = @"订阅二维码";
+    qrView.hidden = YES;
     self.qrImageView = qrView;
     [header addSubview:qrView];
 
@@ -119,6 +124,12 @@
     self.summaryLabel = summary;
     [header addSubview:summary];
 
+    CIVButton *revealButton = [CIVButton secondaryButtonWithTitle:@"导出 / 显示 UUID 与二维码" systemImageName:@"qrcode"];
+    revealButton.accessibilityIdentifier = @"subscription_reveal_credentials";
+    [revealButton addTarget:self action:@selector(toggleCredentialsVisibility:) forControlEvents:UIControlEventTouchUpInside];
+    self.revealCredentialsButton = revealButton;
+    [header addSubview:revealButton];
+
     CIVButton *shareButton = [CIVButton secondaryButtonWithTitle:@"分享" systemImageName:@"square.and.arrow.up"];
     [shareButton addTarget:self action:@selector(shareAction:) forControlEvents:UIControlEventTouchUpInside];
     CIVButton *copyButton = [CIVButton secondaryButtonWithTitle:@"复制" systemImageName:@"doc.on.doc"];
@@ -143,7 +154,11 @@
         [summary.topAnchor constraintEqualToAnchor:uuidLabel.bottomAnchor constant:6],
         [summary.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
         [summary.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
-        [buttons.topAnchor constraintEqualToAnchor:summary.bottomAnchor constant:12],
+        [revealButton.topAnchor constraintEqualToAnchor:summary.bottomAnchor constant:12],
+        [revealButton.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
+        [revealButton.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
+        [revealButton.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [buttons.topAnchor constraintEqualToAnchor:revealButton.bottomAnchor constant:8],
         [buttons.leadingAnchor constraintEqualToAnchor:uuidLabel.leadingAnchor],
         [buttons.trailingAnchor constraintEqualToAnchor:uuidLabel.trailingAnchor],
         [buttons.heightAnchor constraintGreaterThanOrEqualToConstant:44],
@@ -173,10 +188,36 @@
     [self reloadFromCache];
 }
 
+- (NSString *)displayedUUIDText {
+    if (self.credentialsVisible) {
+        return [czzSubscriptionManager sharedManager].activeUUID ?: @"";
+    }
+    return @"UUID 已隐藏";
+}
+
+- (void)updateCredentialVisibility {
+    NSString *uuid = [czzSubscriptionManager sharedManager].activeUUID ?: @"";
+    if (self.credentialsVisible) {
+        self.qrImageView.hidden = NO;
+        self.qrImageView.image = [czzSubscriptionViewController QRCodeImageForString:uuid];
+        self.uuidLabel.text = uuid;
+        [self.revealCredentialsButton setTitleText:@"隐藏 UUID 与二维码"];
+    } else {
+        self.qrImageView.hidden = YES;
+        self.qrImageView.image = nil;
+        self.uuidLabel.text = [self displayedUUIDText];
+        [self.revealCredentialsButton setTitleText:@"导出 / 显示 UUID 与二维码"];
+    }
+}
+
+- (IBAction)toggleCredentialsVisibility:(id)sender {
+    self.credentialsVisible = !self.credentialsVisible;
+    [self updateCredentialVisibility];
+}
+
 - (void)reloadFromCache {
     czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
-    self.uuidLabel.text = manager.activeUUID;
-    self.qrImageView.image = [czzSubscriptionViewController QRCodeImageForString:manager.activeUUID];
+    [self updateCredentialVisibility];
     NSString *activeName = @"默认";
     for (czzSubscriptionProfile *profile in manager.profiles) {
         if ([profile.uuid isEqualToString:manager.activeUUID]) {
@@ -191,18 +232,22 @@
 }
 
 - (void)refreshAction:(UIRefreshControl *)control {
-    if (self.loading) {
-        [control endRefreshing];
-        return;
-    }
+    self.refreshGeneration += 1;
+    NSUInteger generation = self.refreshGeneration;
     self.loading = YES;
+    BOOL forceRefresh = (control != nil);
     __weak typeof(self) weakSelf = self;
     [[czzSubscriptionManager sharedManager] refreshSubscriptionsWithCompletion:^(NSArray<czzThread *> *threads, NSError *error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
+        if (generation != strongSelf.refreshGeneration) return;
         strongSelf.loading = NO;
         [strongSelf.refreshControl endRefreshing];
         if (error) {
+            if (error.code == czzAPIErrorCodeCancelled) {
+                [strongSelf reloadFromCache];
+                return;
+            }
             [czzBannerNotificationUtil displayMessage:error.localizedDescription ?: @"订阅刷新失败"
                                              position:BannerNotificationPositionTop];
             [strongSelf reloadFromCache];
@@ -210,7 +255,21 @@
         }
         strongSelf.threads = threads ?: @[];
         [strongSelf reloadFromCache];
-    }];
+    } forceRefresh:forceRefresh];
+}
+
+- (void)cancelActiveRefresh {
+    self.refreshGeneration += 1;
+    self.loading = NO;
+    [self.refreshControl endRefreshing];
+    [[czzSubscriptionManager sharedManager] cancelSubscriptionRefresh];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    if (self.isMovingFromParentViewController || self.isBeingDismissed) {
+        [self cancelActiveRefresh];
+    }
 }
 
 - (IBAction)shareAction:(id)sender {
@@ -248,6 +307,7 @@
     [alert addAction:[UIAlertAction actionWithTitle:@"导入" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *value = alert.textFields.firstObject.text;
         if ([[czzSubscriptionManager sharedManager] importUUIDString:value]) {
+            weakSelf.credentialsVisible = NO;
             [czzBannerNotificationUtil displayMessage:@"已切换订阅 UUID" position:BannerNotificationPositionTop];
             [weakSelf reloadFromCache];
             [weakSelf refreshAction:nil];
@@ -271,6 +331,7 @@
         }
         [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             if ([manager selectProfileWithUUID:profile.uuid]) {
+                weakSelf.credentialsVisible = NO;
                 [weakSelf reloadFromCache];
                 [weakSelf refreshAction:nil];
             }
@@ -279,6 +340,7 @@
     [sheet addAction:[UIAlertAction actionWithTitle:@"新建订阅配置" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         NSString *uuid = [czzSubscriptionManager generatedUUIDString];
         [manager addProfileWithUUIDString:uuid name:nil];
+        weakSelf.credentialsVisible = NO;
         [czzBannerNotificationUtil displayMessage:@"已新建订阅配置" position:BannerNotificationPositionTop];
         [weakSelf reloadFromCache];
         [weakSelf refreshAction:nil];
@@ -286,6 +348,7 @@
     if (manager.profiles.count > 1) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"删除当前配置" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
             [manager removeProfileWithUUID:manager.activeUUID];
+            weakSelf.credentialsVisible = NO;
             [weakSelf reloadFromCache];
             [weakSelf refreshAction:nil];
         }]];

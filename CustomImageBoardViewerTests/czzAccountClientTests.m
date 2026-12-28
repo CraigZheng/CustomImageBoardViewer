@@ -5,11 +5,141 @@
 
 #import <XCTest/XCTest.h>
 #import "czzAccountClient.h"
+#import "czzSettingsCentre.h"
+
+@interface CZAccountMockURLProtocol : NSURLProtocol
++ (void)setHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error))handler;
++ (void)setResponseURL:(NSURL *)responseURL;
++ (NSArray<NSURLRequest *> *)recordedRequests;
++ (void)reset;
+@end
+
+static NSData *(^sAccountHandler)(NSURLRequest *, NSInteger *, NSError **);
+static NSMutableArray<NSURLRequest *> *sAccountRequests;
+static NSURL *sAccountResponseURL;
+
+@implementation CZAccountMockURLProtocol
+
++ (void)initialize {
+    if (self == [CZAccountMockURLProtocol class]) {
+        sAccountRequests = [NSMutableArray new];
+    }
+}
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return request.URL.scheme.length > 0;
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
++ (void)setHandler:(NSData *(^)(NSURLRequest *, NSInteger *, NSError **))handler {
+    @synchronized(self) {
+        sAccountHandler = [handler copy];
+    }
+}
+
++ (void)setResponseURL:(NSURL *)responseURL {
+    @synchronized(self) {
+        sAccountResponseURL = responseURL;
+    }
+}
+
++ (NSArray<NSURLRequest *> *)recordedRequests {
+    @synchronized(self) {
+        return [sAccountRequests copy];
+    }
+}
+
++ (void)reset {
+    @synchronized(self) {
+        sAccountHandler = nil;
+        sAccountResponseURL = nil;
+        [sAccountRequests removeAllObjects];
+    }
+}
+
+- (void)startLoading {
+    NSURLRequest *request = self.request;
+    NSData *(^handler)(NSURLRequest *, NSInteger *, NSError **) = nil;
+    @synchronized([CZAccountMockURLProtocol class]) {
+        [sAccountRequests addObject:request];
+        handler = sAccountHandler;
+    }
+    NSInteger status = 200;
+    NSError *error = nil;
+    NSData *data = handler ? handler(request, &status, &error) : [NSData data];
+    NSURL *responseURL = nil;
+    @synchronized([CZAccountMockURLProtocol class]) {
+        responseURL = sAccountResponseURL ?: request.URL;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (error) {
+            [self.client URLProtocol:self didFailWithError:error];
+            return;
+        }
+        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:responseURL
+                                                                  statusCode:status
+                                                                 HTTPVersion:@"HTTP/1.1"
+                                                                headerFields:nil];
+        [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+        [self.client URLProtocol:self didLoadData:data ?: [NSData data]];
+        [self.client URLProtocolDidFinishLoading:self];
+    });
+}
+
+- (void)stopLoading {
+}
+
+@end
 
 @interface czzAccountClientTests : XCTestCase
+@property (nonatomic, strong) NSURLSession *mockSession;
+@property (nonatomic, copy) NSString *savedACIsleHost;
+@property (nonatomic, strong) UIWindow *hostWindow;
 @end
 
 @implementation czzAccountClientTests
+
+- (void)setUp {
+    [super setUp];
+    self.savedACIsleHost = [settingCentre valueForKey:@"ac_isle_host"];
+    [CZAccountMockURLProtocol reset];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZAccountMockURLProtocol class]];
+    self.mockSession = [NSURLSession sessionWithConfiguration:configuration];
+    [[czzAccountClient sharedClient] setValue:self.mockSession forKey:@"session"];
+}
+
+- (void)tearDown {
+    if (self.hostWindow.rootViewController.presentedViewController) {
+        [self.hostWindow.rootViewController dismissViewControllerAnimated:NO completion:nil];
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
+    self.hostWindow.hidden = YES;
+    self.hostWindow = nil;
+    [settingCentre setValue:self.savedACIsleHost forKey:@"ac_isle_host"];
+    [[czzAccountClient sharedClient] setValue:nil forKey:@"session"];
+    [self.mockSession invalidateAndCancel];
+    self.mockSession = nil;
+    [CZAccountMockURLProtocol reset];
+    [super tearDown];
+}
+
+- (NSArray<NSURLRequest *> *)recordedRequestsContainingPath:(NSString *)pathPart {
+    NSMutableArray<NSURLRequest *> *matching = [NSMutableArray new];
+    for (NSURLRequest *request in [CZAccountMockURLProtocol recordedRequests]) {
+        if ([request.URL.path containsString:pathPart]) {
+            [matching addObject:request];
+        }
+    }
+    return matching;
+}
+
+- (void)pumpRunLoop:(NSTimeInterval)seconds {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
 
 - (void)testCookieListHTMLParsing {
     NSString *html = @"<div class='cookie'><span>使用中</span>"
@@ -56,6 +186,148 @@
     XCTAssertTrue([url.host containsString:@"nmbxd1.com"]);
     XCTAssertEqualObjects(url.path, @"/Member/User/Cookie/index.html");
     XCTAssertTrue([url.query containsString:@"a=1"]);
+}
+
+- (void)testLoginRequiresHTTPSForPasswordSubmission {
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        return [@"<a>退出登录</a>" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    [settingCentre setValue:@"http://www.nmbxd1.com/" forKey:@"ac_isle_host"];
+    XCTestExpectation *refused = [self expectationWithDescription:@"HTTP login refused"];
+    [[czzAccountClient sharedClient] loginWithEmail:@"a@b.com" password:@"secret" verify:@"1234" completion:^(BOOL success, NSString *message) {
+        XCTAssertFalse(success);
+        XCTAssertTrue([[message lowercaseString] containsString:@"https"]);
+        [refused fulfill];
+    }];
+    [self waitForExpectations:@[refused] timeout:2.0];
+    XCTAssertEqual([CZAccountMockURLProtocol recordedRequests].count, 0u,
+                   @"password must never be posted over HTTP");
+
+    [settingCentre setValue:@"https://www.nmbxd1.com/" forKey:@"ac_isle_host"];
+    [CZAccountMockURLProtocol reset];
+    [CZAccountMockURLProtocol setResponseURL:[NSURL URLWithString:@"https://www.nmbxd1.com/Member/User/Cookie/index.html"]];
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        return [@"<a>退出登录</a>" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    XCTestExpectation *allowed = [self expectationWithDescription:@"HTTPS login allowed"];
+    [[czzAccountClient sharedClient] loginWithEmail:@"a@b.com" password:@"secret" verify:@"1234" completion:^(BOOL success, NSString *message) {
+        XCTAssertTrue(success);
+        [allowed fulfill];
+    }];
+    [self waitForExpectations:@[allowed] timeout:2.0];
+    NSArray<NSURLRequest *> *requests = [CZAccountMockURLProtocol recordedRequests];
+    XCTAssertEqual(requests.count, 1u);
+    XCTAssertEqualObjects(requests.firstObject.URL.scheme, @"https");
+    XCTAssertEqualObjects(requests.firstObject.HTTPMethod, @"POST");
+    XCTAssertEqualObjects(requests.firstObject.URL.path, @"/Member/User/Index/login.html");
+}
+
+- (UITableViewController *)hostCookiesViewController {
+    Class cookiesClass = NSClassFromString(@"czzAccountCookiesViewController");
+    XCTAssertNotNil(cookiesClass);
+    UITableViewController *controller = (UITableViewController *)[[cookiesClass alloc] initWithStyle:UITableViewStylePlain];
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:controller];
+    self.hostWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    self.hostWindow.rootViewController = navigation;
+    [self.hostWindow makeKeyAndVisible];
+    [navigation.view layoutIfNeeded];
+    [controller loadViewIfNeeded];
+    [controller.view setNeedsLayout];
+    [controller.view layoutIfNeeded];
+    [navigation.view layoutIfNeeded];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    while ([self recordedRequestsContainingPath:@"/Member/User/Cookie/index.html"].count == 0 &&
+           [deadline timeIntervalSinceNow] > 0) {
+        [self pumpRunLoop:0.02];
+    }
+    [self pumpRunLoop:0.1];
+    return controller;
+}
+
+- (czzAccountCookieInfo *)cookieInfo {
+    czzAccountCookieInfo *info = [czzAccountCookieInfo new];
+    info.cookieID = @"42";
+    info.label = @"测试饼干";
+    info.statusText = @"可用";
+    return info;
+}
+
+- (NSString *)bannerTitleInView:(UIView *)view {
+    for (UIView *subview in view.subviews) {
+        if ([NSStringFromClass(subview.class) isEqualToString:@"CZBannerView"] ||
+            [NSStringFromClass(subview.class) isEqualToString:@"czzBannerView"]) {
+            return [subview valueForKey:@"title"];
+        }
+        NSString *title = [self bannerTitleInView:subview];
+        if (title.length) {
+            return title;
+        }
+    }
+    return nil;
+}
+
+- (NSString *)visibleBannerTitle {
+    for (UIWindow *window in UIApplication.sharedApplication.windows) {
+        NSString *title = [self bannerTitleInView:window];
+        if (title.length) {
+            return title;
+        }
+    }
+    return nil;
+}
+
+- (void)testExportErrorDuringSwitchIsSurfacedAndSkipsSwitch {
+    UITableViewController *controller = [self hostCookiesViewController];
+    [controller setValue:@[[self cookieInfo]] forKey:@"cookies"];
+    [CZAccountMockURLProtocol reset];
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        if ([request.URL.path containsString:@"/export/"]) {
+            return [@"<html>no cookie value</html>" dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        return [NSData data];
+    }];
+    [(id<UITableViewDelegate>)controller tableView:controller.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    while ([self recordedRequestsContainingPath:@"/export/"].count == 0 && [deadline timeIntervalSinceNow] > 0) {
+        [self pumpRunLoop:0.02];
+    }
+    [self pumpRunLoop:0.2];
+    XCTAssertEqual([self recordedRequestsContainingPath:@"/export/"].count, 1u);
+    XCTAssertEqual([self recordedRequestsContainingPath:@"/switchTo/"].count, 0u,
+                   @"an export failure must not silently continue to switch cookies");
+    NSString *bannerTitle = [self visibleBannerTitle];
+    XCTAssertTrue([bannerTitle containsString:@"失败"], @"export error should be surfaced, got: %@", bannerTitle);
+}
+
+- (void)testDeleteCookieShowsConfirmationBeforeRequestingDeletion {
+    UITableViewController *controller = [self hostCookiesViewController];
+    [controller setValue:@[[self cookieInfo]] forKey:@"cookies"];
+    UITextField *verifyField = [controller valueForKey:@"verifyField"];
+    verifyField.text = @"1234";
+    [CZAccountMockURLProtocol reset];
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        return [@"成功" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:0 inSection:0];
+    UISwipeActionsConfiguration *configuration = [(id<UITableViewDelegate>)controller tableView:controller.tableView
+                               trailingSwipeActionsConfigurationForRowAtIndexPath:indexPath];
+    XCTAssertEqual(configuration.actions.count, 1u);
+    UIContextualAction *deleteAction = configuration.actions.firstObject;
+    XCTAssertNotNil(deleteAction.handler);
+    deleteAction.handler(deleteAction, controller.view, ^(BOOL didPerform) {
+    });
+    [self pumpRunLoop:0.2];
+
+    UIViewController *presented = controller;
+    while (presented.presentedViewController) {
+        presented = presented.presentedViewController;
+    }
+    XCTAssertTrue([presented isKindOfClass:[UIAlertController class]], @"delete requires an explicit confirmation alert");
+    UIAlertController *alert = (UIAlertController *)presented;
+    XCTAssertTrue([alert.title containsString:@"删除"]);
+    XCTAssertEqual(alert.actions.count, 2u);
+    XCTAssertEqual([self recordedRequestsContainingPath:@"/delete/"].count, 0u,
+                   @"cookie deletion must wait for confirmation");
 }
 
 @end

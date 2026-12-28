@@ -19,6 +19,8 @@
 #import "czzAPIClient.h"
 #import "CustomImageBoardViewer-Swift.h"
 
+NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
+
 @interface czzThread()
 @end
 
@@ -251,7 +253,8 @@
         if (inner.length) {
             [attributed addAttributes:@{
                 NSBackgroundColorAttributeName: concealed,
-                NSForegroundColorAttributeName: concealed
+                NSForegroundColorAttributeName: concealed,
+                kCZThreadSpoilerAttributeName: @YES
             } range:NSMakeRange(match.range.location, inner.length)];
         }
     }

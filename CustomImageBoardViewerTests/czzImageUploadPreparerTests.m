@@ -4,6 +4,7 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <ImageIO/ImageIO.h>
 #import "czzImageUploadPreparer.h"
 #import "czzPost.h"
 #import "czzPostSender.h"
@@ -57,7 +58,8 @@
     XCTAssertFalse(preparedPNG.converted);
     XCTAssertFalse(preparedPNG.resized);
     XCTAssertEqualObjects(preparedPNG.format, @"png");
-    XCTAssertEqualObjects(preparedPNG.data, png);
+    XCTAssertEqualObjects([czzImageUploadPreparer formatForImageData:preparedPNG.data], @"png");
+    XCTAssertEqual([UIImage imageWithData:preparedPNG.data].size.width, [UIImage imageWithData:png].size.width);
 
     UIImage *image = [UIImage imageWithData:png];
     NSData *jpeg = UIImageJPEGRepresentation(image, 0.9);
@@ -65,17 +67,89 @@
     czzPreparedImage *preparedJPEG = [czzImageUploadPreparer prepareImageData:jpeg];
     XCTAssertTrue(preparedJPEG.passthrough);
     XCTAssertEqualObjects(preparedJPEG.format, @"jpeg");
-    XCTAssertEqualObjects(preparedJPEG.data, jpeg);
+    XCTAssertEqualObjects([czzImageUploadPreparer formatForImageData:preparedJPEG.data], @"jpeg");
+    XCTAssertEqual([UIImage imageWithData:preparedJPEG.data].size.height, image.size.height);
 }
 
 - (void)testGIFIsNeverModified {
     NSData *gif = [[NSData alloc] initWithBase64EncodedString:@"R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" options:0];
-    czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:gif maxBytes:8];
+    czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:gif maxBytes:kCzzMaxUploadImageBytes];
     XCTAssertNotNil(prepared);
     XCTAssertTrue(prepared.passthrough);
     XCTAssertFalse(prepared.resized);
     XCTAssertEqualObjects(prepared.format, @"gif");
     XCTAssertEqualObjects(prepared.data, gif);
+}
+
+- (void)testOversizedGIFReturnsClearError {
+    NSData *gif = [[NSData alloc] initWithBase64EncodedString:@"R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" options:0];
+    NSMutableData *oversized = [NSMutableData dataWithData:gif];
+    [oversized increaseLengthBy:kCzzMaxUploadImageBytes];
+    XCTAssertGreaterThan(oversized.length, kCzzMaxUploadImageBytes);
+    NSError *error = nil;
+    czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:oversized maxBytes:kCzzMaxUploadImageBytes error:&error];
+    XCTAssertNil(prepared);
+    XCTAssertNotNil(error);
+    XCTAssertEqual(error.code, czzImageUploadErrorGIFTooLarge);
+    XCTAssertTrue([error.localizedDescription containsString:@"GIF"]);
+}
+
+- (void)testPNGAndJPEGPassthroughStripsGPSAndCameraMetadata {
+    NSData *png = [self testImagePNG];
+    UIImage *image = [UIImage imageWithData:png];
+    NSMutableData *jpegWithMetadata = [NSMutableData data];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpegWithMetadata,
+                                                                         CFSTR("public.jpeg"), 1, NULL);
+    XCTAssertTrue(destination != NULL);
+    NSDictionary *properties = @{
+        (id)kCGImagePropertyGPSDictionary: @{
+            (id)kCGImagePropertyGPSLatitude: @37.7749,
+            (id)kCGImagePropertyGPSLatitudeRef: @"N",
+            (id)kCGImagePropertyGPSLongitude: @(-122.4194),
+            (id)kCGImagePropertyGPSLongitudeRef: @"W"
+        },
+        (id)kCGImagePropertyExifDictionary: @{
+            (id)kCGImagePropertyExifDateTimeOriginal: @"2026:12:25 10:00:00"
+        },
+        (id)kCGImagePropertyTIFFDictionary: @{
+            (id)kCGImagePropertyTIFFMake: @"SecretCamera",
+            (id)kCGImagePropertyTIFFModel: @"SecretModel"
+        }
+    };
+    CGImageDestinationAddImage(destination, image.CGImage, (__bridge CFDictionaryRef)properties);
+    XCTAssertTrue(CGImageDestinationFinalize(destination));
+    CFRelease(destination);
+
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)jpegWithMetadata, NULL);
+    XCTAssertTrue(source != NULL);
+    NSDictionary *sourceProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    CFRelease(source);
+    XCTAssertNotNil(sourceProperties[(id)kCGImagePropertyGPSDictionary], @"test fixture should carry GPS metadata");
+
+    czzPreparedImage *preparedJPEG = [czzImageUploadPreparer prepareImageData:jpegWithMetadata];
+    XCTAssertNotNil(preparedJPEG);
+    XCTAssertEqualObjects(preparedJPEG.format, @"jpeg");
+    XCTAssertTrue(preparedJPEG.passthrough);
+    CGImageSourceRef strippedSource = CGImageSourceCreateWithData((__bridge CFDataRef)preparedJPEG.data, NULL);
+    XCTAssertTrue(strippedSource != NULL);
+    NSDictionary *strippedProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(strippedSource, 0, NULL));
+    CFRelease(strippedSource);
+    XCTAssertNotNil(strippedProperties);
+    XCTAssertNil(strippedProperties[(id)kCGImagePropertyGPSDictionary]);
+    XCTAssertNil([strippedProperties[(id)kCGImagePropertyExifDictionary] objectForKey:(id)kCGImagePropertyExifDateTimeOriginal]);
+    XCTAssertNil([strippedProperties[(id)kCGImagePropertyTIFFDictionary] objectForKey:(id)kCGImagePropertyTIFFMake]);
+    XCTAssertNil([strippedProperties[(id)kCGImagePropertyTIFFDictionary] objectForKey:(id)kCGImagePropertyTIFFModel]);
+
+    czzPreparedImage *preparedPNG = [czzImageUploadPreparer prepareImageData:png];
+    XCTAssertNotNil(preparedPNG);
+    XCTAssertEqualObjects(preparedPNG.format, @"png");
+    CGImageSourceRef pngSource = CGImageSourceCreateWithData((__bridge CFDataRef)preparedPNG.data, NULL);
+    XCTAssertTrue(pngSource != NULL);
+    NSDictionary *pngProperties = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(pngSource, 0, NULL));
+    CFRelease(pngSource);
+    XCTAssertNotNil(pngProperties);
+    XCTAssertNil(pngProperties[(id)kCGImagePropertyGPSDictionary]);
+    XCTAssertNil([pngProperties[(id)kCGImagePropertyExifDictionary] objectForKey:(id)kCGImagePropertyExifDateTimeOriginal]);
 }
 
 - (void)testOversizedPNGIsResizedUnderLimit {

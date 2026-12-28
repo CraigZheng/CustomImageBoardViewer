@@ -9,7 +9,13 @@
 @implementation czzAccountCookieInfo
 @end
 
+@interface czzAccountClient ()
+@property (nonatomic, strong) NSURLSession *session;
++ (BOOL)isSecureLoginURL:(NSURL *)url;
+@end
+
 @implementation czzAccountClient
+@synthesize session = _session;
 
 + (instancetype)sharedClient {
     static czzAccountClient *client;
@@ -178,7 +184,14 @@
 
 - (NSURLSession *)session {
     [NSHTTPCookieStorage sharedHTTPCookieStorage].cookieAcceptPolicy = NSHTTPCookieAcceptPolicyAlways;
-    return [NSURLSession sharedSession];
+    if (!_session) {
+        _session = [NSURLSession sharedSession];
+    }
+    return _session;
+}
+
++ (BOOL)isSecureLoginURL:(NSURL *)url {
+    return [url.scheme.lowercaseString isEqualToString:@"https"] && url.host.length > 0;
 }
 
 - (NSMutableURLRequest *)requestForPath:(NSString *)path
@@ -214,6 +227,15 @@
 }
 
 - (void)loginWithEmail:(NSString *)email password:(NSString *)password verify:(NSString *)verify completion:(void (^)(BOOL, NSString *))completion {
+    NSURL *loginURL = [czzAccountClient URLForPath:@"/Member/User/Index/login.html" query:nil];
+    if (![czzAccountClient isSecureLoginURL:loginURL]) {
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(NO, @"登录必须使用 HTTPS，已阻止不安全的密码提交");
+            });
+        }
+        return;
+    }
     NSString *body = [czzAccountClient formEncodedStringForParameters:@{@"email": email ?: @"", @"password": password ?: @"", @"verify": verify ?: @""}];
     NSMutableURLRequest *request = [self requestForPath:@"/Member/User/Index/login.html" query:nil method:@"POST"];
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];

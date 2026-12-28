@@ -722,11 +722,17 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     }
 }
 
-- (IBAction)togglePOOnlyModeAction:(id)sender {
-    self.threadViewManager.shouldUseServerSidePOFilter = self.poOnlySwitch.isOn;
+- (void)applyPOOnlyModeEnabled:(BOOL)enabled {
+    self.threadViewManager.shouldUseServerSidePOFilter = enabled;
     if (self.threadViewManager.parentThread.ID > 0) {
-        [self.threadViewManager jumpToPage:MAX(1, self.threadViewManager.pageNumber)];
+        // PO pages have different contents from normal pages, so always
+        // restart from page 1 when toggling either way.
+        [self.threadViewManager jumpToPage:1];
     }
+}
+
+- (IBAction)togglePOOnlyModeAction:(id)sender {
+    [self applyPOOnlyModeEnabled:self.poOnlySwitch.isOn];
     [self updateTableView];
 }
 

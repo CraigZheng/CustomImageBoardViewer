@@ -7,13 +7,81 @@
 #import "czzMyPostsManager.h"
 #import "czzPostSender.h"
 #import "czzAPIClient.h"
+#import "czzSettingsCentre.h"
 
 @interface czzMyPostsManager (Testing)
 - (void)load;
++ (void)fetchLastPostWithCompletion:(void (^)(id jsonObject, BOOL isNull, BOOL validCookie, NSError *error))completion
+                            session:(NSURLSession *)session;
+@end
+
+@interface CZLastPostMockURLProtocol : NSURLProtocol
++ (void)setHandler:(NSData *(^)(NSURLRequest *request))handler;
++ (NSInteger)requestCount;
++ (void)reset;
+@end
+
+static NSData *(^sLastPostHandler)(NSURLRequest *);
+static NSInteger sLastPostRequestCount = 0;
+
+@implementation CZLastPostMockURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return [request.URL.host isEqualToString:@"fixture.invalid"];
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
++ (void)setHandler:(NSData *(^)(NSURLRequest *))handler {
+    @synchronized(self) {
+        sLastPostHandler = [handler copy];
+    }
+}
+
++ (NSInteger)requestCount {
+    @synchronized(self) {
+        return sLastPostRequestCount;
+    }
+}
+
++ (void)reset {
+    @synchronized(self) {
+        sLastPostHandler = nil;
+        sLastPostRequestCount = 0;
+    }
+}
+
+- (void)startLoading {
+    NSURLRequest *request = self.request;
+    @synchronized([CZLastPostMockURLProtocol class]) {
+        sLastPostRequestCount += 1;
+    }
+    NSData *(^handler)(NSURLRequest *) = nil;
+    @synchronized([CZLastPostMockURLProtocol class]) {
+        handler = sLastPostHandler;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *data = handler ? handler(request) : [NSData data];
+        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                                  statusCode:200
+                                                                 HTTPVersion:@"HTTP/1.1"
+                                                                headerFields:nil];
+        [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+        [self.client URLProtocol:self didLoadData:data ?: [NSData data]];
+        [self.client URLProtocolDidFinishLoading:self];
+    });
+}
+
+- (void)stopLoading {
+}
+
 @end
 
 @interface czzMyPostsTests : XCTestCase
 @property (nonatomic, strong) id savedPosts;
+@property (nonatomic, copy) NSString *savedActiveHost;
 @end
 
 @implementation czzMyPostsTests
@@ -21,6 +89,7 @@
 - (void)setUp {
     [super setUp];
     self.savedPosts = [[NSUserDefaults standardUserDefaults] objectForKey:@"czzMyPosts.v1"];
+    self.savedActiveHost = settingCentre.activeHost;
 }
 
 - (void)tearDown {
@@ -32,6 +101,8 @@
     }
     [defaults synchronize];
     [[czzMyPostsManager sharedManager] load];
+    settingCentre.activeHost = self.savedActiveHost;
+    [CZLastPostMockURLProtocol reset];
     [super tearDown];
 }
 
@@ -116,6 +187,33 @@
     XCTAssertEqual(manager.posts.firstObject.postID, 111);
     [manager clearPosts];
     XCTAssertEqual(manager.posts.count, 0u);
+}
+
+- (void)testFetchLastPostResumesTaskAndFiresCompletion {
+    settingCentre.activeHost = @"https://fixture.invalid";
+    [CZLastPostMockURLProtocol reset];
+    [CZLastPostMockURLProtocol setHandler:^NSData *(NSURLRequest *request) {
+        XCTAssertEqualObjects(request.URL.path, @"/Api/getLastPost");
+        return [@"{\"id\":69990001,\"content\":\"hello\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZLastPostMockURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+
+    XCTestExpectation *expectation = [self expectationWithDescription:@"getLastPost completion"];
+    [czzMyPostsManager fetchLastPostWithCompletion:^(id jsonObject, BOOL isNull, BOOL validCookie, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertFalse(isNull);
+        XCTAssertTrue(validCookie);
+        XCTAssertTrue([jsonObject isKindOfClass:[NSDictionary class]]);
+        XCTAssertEqual([jsonObject[@"id"] integerValue], 69990001);
+        [expectation fulfill];
+    } session:session];
+
+    [self waitForExpectations:@[expectation] timeout:3.0];
+    XCTAssertEqual([CZLastPostMockURLProtocol requestCount], 1,
+                   @"the data task must be resumed so the mock protocol sees it");
+    [session invalidateAndCancel];
 }
 
 @end

@@ -1076,58 +1076,72 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }];
         return;
     }
-    czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:originalData];
-    if (!prepared) {
-        [czzBannerNotificationUtil displayMessage:@"无法读取这张图片，请换一张尝试"
-                                         position:BannerNotificationPositionTop];
-        [picker dismissViewControllerAnimated:YES completion:^{
-            [self.postTextView becomeFirstResponder];
-        }];
-        return;
-    }
-    self.pickedImageFormat = prepared.format;
-    self.pickedImageData = prepared.data;
-    NSString *originalSize = [ValueFormatter convertByte:originalData.length];
-    NSString *finalSize = [ValueFormatter convertByte:prepared.data.length];
-    UIImage *previewImage = [UIImage imageWithData:prepared.data];
-    if (prepared.resized) {
-        [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
-                               duration:1.5
-                               position:@"top"
-                                  title:@"图片超过 2 MB，已压缩"
-                                  image:previewImage];
-    } else if (prepared.converted) {
-        [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
-                               duration:1.5
-                               position:@"top"
-                                  title:[NSString stringWithFormat:@"已转换为 %@", prepared.format.uppercaseString]
-                                  image:previewImage];
-    } else {
-        [[AppDelegate window] makeToast:finalSize
-                               duration:1.5
-                               position:@"top"
-                                  image:previewImage];
-    }
-    // Confirm watermark after the picker is gone. UIAlertController cannot
-    // present over another presented controller the way UIAlertView could.
     __weak typeof(self) weakSelf = self;
-    [picker dismissViewControllerAnimated:YES completion:^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
-        UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
-                                                                                message:@"是否包含水印？"
-                                                                         preferredStyle:UIAlertControllerStyleAlert];
-        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-            [weakSelf.postTextView becomeFirstResponder];
-        }]];
-        [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            weakSelf.postSender.watermark = YES;
-            [weakSelf.postTextView becomeFirstResponder];
-        }]];
-        [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
-    }];
+    __weak UIImagePickerController *weakPicker = picker;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *prepError = nil;
+        czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:originalData
+                                                                     maxBytes:kCzzMaxUploadImageBytes
+                                                                        error:&prepError];
+        UIImage *previewImage = prepared.data.length ? [UIImage imageWithData:prepared.data] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            czzPostViewController *strongSelf = weakSelf;
+            UIImagePickerController *strongPicker = weakPicker;
+            if (!strongSelf) {
+                return;
+            }
+            if (!prepared) {
+                [czzBannerNotificationUtil displayMessage:prepError.localizedDescription ?: @"无法读取这张图片，请换一张尝试"
+                                                 position:BannerNotificationPositionTop];
+                if (strongPicker) {
+                    [strongPicker dismissViewControllerAnimated:YES completion:^{
+                        [strongSelf.postTextView becomeFirstResponder];
+                    }];
+                }
+                return;
+            }
+            strongSelf.pickedImageFormat = prepared.format;
+            strongSelf.pickedImageData = prepared.data;
+            NSString *originalSize = [ValueFormatter convertByte:originalData.length];
+            NSString *finalSize = [ValueFormatter convertByte:prepared.data.length];
+            if (prepared.resized) {
+                [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                                       duration:1.5
+                                       position:@"top"
+                                          title:@"图片超过 2 MB，已压缩"
+                                          image:previewImage];
+            } else if (prepared.converted) {
+                [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                                       duration:1.5
+                                       position:@"top"
+                                          title:[NSString stringWithFormat:@"已转换为 %@", prepared.format.uppercaseString]
+                                          image:previewImage];
+            } else {
+                [[AppDelegate window] makeToast:finalSize
+                                       duration:1.5
+                                       position:@"top"
+                                          image:previewImage];
+            }
+            // Confirm watermark after the picker is gone. UIAlertController cannot
+            // present over another presented controller the way UIAlertView could.
+            if (!strongPicker) {
+                return;
+            }
+            [strongPicker dismissViewControllerAnimated:YES completion:^{
+                UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                        message:@"是否包含水印？"
+                                                                                 preferredStyle:UIAlertControllerStyleAlert];
+                [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                    [weakSelf.postTextView becomeFirstResponder];
+                }]];
+                [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    weakSelf.postSender.watermark = YES;
+                    [weakSelf.postTextView becomeFirstResponder];
+                }]];
+                [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+            }];
+        });
+    });
 }
 
 -(void)imagePickerControllerDidCancel:(UIImagePickerController *)picker{

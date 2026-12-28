@@ -11,6 +11,13 @@
 #import <Foundation/Foundation.h>
 
 extern NSUInteger const kCzzMaxUploadImageBytes;
+extern NSString * const kCzzImageUploadErrorDomain;
+
+typedef NS_ENUM(NSInteger, czzImageUploadErrorCode) {
+    czzImageUploadErrorUnreadable = 1,
+    czzImageUploadErrorGIFTooLarge = 2,
+    czzImageUploadErrorTooLarge = 3
+};
 
 @interface czzPreparedImage : NSObject
 @property (nonatomic, strong) NSData *data;
@@ -30,5 +37,6 @@ extern NSUInteger const kCzzMaxUploadImageBytes;
 
 + (czzPreparedImage *)prepareImageData:(NSData *)data;
 + (czzPreparedImage *)prepareImageData:(NSData *)data maxBytes:(NSUInteger)maxBytes;
++ (czzPreparedImage *)prepareImageData:(NSData *)data maxBytes:(NSUInteger)maxBytes error:(NSError **)error;
 
 @end

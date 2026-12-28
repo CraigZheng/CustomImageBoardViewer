@@ -11,6 +11,9 @@
 #import "czzForum.h"
 #import "czzWKThread.h"
 
+// Marks ranges produced from the server's [h]...[/h] spoiler markup.
+extern NSString * const kCZThreadSpoilerAttributeName;
+
 @interface czzThread : NSObject
 @property (assign, nonatomic) NSInteger responseCount;
 @property (assign, nonatomic) NSInteger ID;
