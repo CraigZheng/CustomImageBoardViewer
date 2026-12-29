@@ -24,6 +24,9 @@
 - (void)cancelActiveRefresh;
 - (void)reloadFromCache;
 - (void)applyFilterAndSort;
+- (IBAction)profilesAction:(id)sender;
+- (IBAction)importAction:(id)sender;
+- (IBAction)closeAction:(id)sender;
 @end
 
 @interface czzThreadViewController (CZProgressTesting)
@@ -281,6 +284,21 @@ static NSData *CZSubscriptionJSON(id object) {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
     }
     XCTFail(@"Timed out waiting for probe for thread %ld", (long)threadID);
+}
+
+- (void)stubEmptySubscriptionFeed {
+    [CZSubscriptionMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return CZSubscriptionJSON(@[]);
+    }];
+}
+
+- (UIBarButtonItem *)barItemInItems:(NSArray<UIBarButtonItem *> *)items action:(SEL)action {
+    for (UIBarButtonItem *item in items) {
+        if (item.action == action) {
+            return item;
+        }
+    }
+    return nil;
 }
 
 - (void)testUnreadCount {
@@ -961,6 +979,80 @@ static NSData *CZSubscriptionJSON(id object) {
     [self waitForExpectations:@[expectation] timeout:2.0];
     XCTAssertNotNil(resultError);
     XCTAssertEqual(resultError.code, czzAPIErrorCodeCancelled);
+}
+
+- (void)testPushedSubscriptionViewControllerKeepsBackButtonAndRightActions {
+    [self stubEmptySubscriptionFeed];
+    UIViewController *root = [UIViewController new];
+    UINavigationController *navigationController = [[UINavigationController alloc] initWithRootViewController:root];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = navigationController;
+    [window makeKeyAndVisible];
+    [navigationController.view layoutIfNeeded];
+
+    czzSubscriptionViewController *controller = [czzSubscriptionViewController new];
+    [navigationController pushViewController:controller animated:NO];
+    [controller loadViewIfNeeded];
+    navigationController.navigationBarHidden = YES;
+    navigationController.interactivePopGestureRecognizer.enabled = NO;
+    [controller viewWillAppear:NO];
+    [navigationController.view layoutIfNeeded];
+
+    XCTAssertNil(controller.navigationItem.leftBarButtonItem,
+                 @"a leading item would replace the system back button");
+    XCTAssertNil(controller.navigationItem.leftBarButtonItems);
+    XCTAssertFalse(controller.navigationItem.hidesBackButton,
+                   @"the standard back button must not be hidden");
+    XCTAssertGreaterThan(navigationController.viewControllers.count, 1,
+                         @"the subscriptions screen must be pushed, not presented modally");
+    XCTAssertFalse(navigationController.navigationBarHidden,
+                   @"the pushed subscriptions screen must show its navigation bar");
+    XCTAssertTrue(navigationController.interactivePopGestureRecognizer.enabled,
+                  @"edge-swipe back must remain enabled on the pushed screen");
+
+    NSArray<UIBarButtonItem *> *rightItems = controller.navigationItem.rightBarButtonItems;
+    XCTAssertEqual(rightItems.count, 2u, @"配置 and + import must both live on the right");
+    UIBarButtonItem *profilesItem = [self barItemInItems:rightItems action:@selector(profilesAction:)];
+    UIBarButtonItem *importItem = [self barItemInItems:rightItems action:@selector(importAction:)];
+    XCTAssertNotNil(profilesItem, @"the 配置 action must be preserved");
+    XCTAssertEqual(profilesItem.target, controller);
+    XCTAssertEqualObjects(profilesItem.title, @"配置");
+    XCTAssertNotNil(importItem, @"the + import action must be preserved");
+    XCTAssertEqual(importItem.target, controller);
+
+    [controller cancelActiveRefresh];
+    window.hidden = YES;
+}
+
+- (void)testModalSubscriptionViewControllerRootShowsCloseButton {
+    [self stubEmptySubscriptionFeed];
+    UIViewController *host = [UIViewController new];
+    [host loadViewIfNeeded];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = host;
+    [window makeKeyAndVisible];
+
+    czzSubscriptionViewController *controller = [czzSubscriptionViewController new];
+    UINavigationController *navigationController = [[UINavigationController alloc] initWithRootViewController:controller];
+    [host presentViewController:navigationController animated:NO completion:nil];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [controller loadViewIfNeeded];
+    [controller viewWillAppear:NO];
+    [navigationController.view layoutIfNeeded];
+
+    UIBarButtonItem *closeItem = controller.navigationItem.leftBarButtonItem;
+    XCTAssertNotNil(closeItem, @"a modal root needs a close button instead of a back button");
+    XCTAssertEqual(closeItem.target, controller);
+    XCTAssertEqual(closeItem.action, @selector(closeAction:));
+    XCTAssertEqualObjects(closeItem.accessibilityLabel, @"关闭");
+    XCTAssertFalse(navigationController.navigationBarHidden);
+    XCTAssertEqual(controller.navigationItem.rightBarButtonItems.count, 2u,
+                   @"the modal root keeps 配置 and + import on the right");
+
+    [host dismissViewControllerAnimated:NO completion:nil];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [controller cancelActiveRefresh];
+    window.hidden = YES;
 }
 
 - (void)testBackupRestoreInvalidatesInFlightRefresh {

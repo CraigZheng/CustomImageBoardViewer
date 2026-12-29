@@ -35,6 +35,9 @@
 - (void)applyFilterAndSort;
 - (void)filterChanged:(UISegmentedControl *)sender;
 - (void)sortChanged:(id)sender;
+- (void)configureNavigationItems;
+- (void)updateLeftBarButtonItem;
+- (BOOL)isPresentedAsModalRoot;
 @end
 
 @implementation czzSubscriptionViewController
@@ -81,15 +84,7 @@
     [self.tableView registerClass:[UITableViewCell class] forCellReuseIdentifier:@"subscription_cell"];
     self.refreshControl = [[UIRefreshControl alloc] init];
     [self.refreshControl addTarget:self action:@selector(refreshAction:) forControlEvents:UIControlEventValueChanged];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
-                                                                                           target:self
-                                                                                           action:@selector(importAction:)];
-    self.navigationItem.rightBarButtonItem.accessibilityLabel = @"导入订阅 UUID";
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"配置"
-                                                                             style:UIBarButtonItemStylePlain
-                                                                            target:self
-                                                                            action:@selector(profilesAction:)];
-    self.navigationItem.leftBarButtonItem.accessibilityLabel = @"切换订阅配置";
+    [self configureNavigationItems];
     [self buildHeader];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(stateDidChange:)
@@ -97,6 +92,55 @@
                                                object:nil];
     [self reloadFromCache];
     [self refreshAction:nil];
+}
+
+- (void)configureNavigationItems {
+    UIBarButtonItem *importItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd
+                                                                                target:self
+                                                                                action:@selector(importAction:)];
+    importItem.accessibilityLabel = @"导入订阅 UUID";
+    UIBarButtonItem *profilesItem = [[UIBarButtonItem alloc] initWithTitle:@"配置"
+                                                                     style:UIBarButtonItemStylePlain
+                                                                    target:self
+                                                                    action:@selector(profilesAction:)];
+    profilesItem.accessibilityLabel = @"切换订阅配置";
+    // First item is rightmost: keep + import at the trailing edge and put 配置 beside it.
+    self.navigationItem.rightBarButtonItems = @[importItem, profilesItem];
+    [self updateLeftBarButtonItem];
+}
+
+- (BOOL)isPresentedAsModalRoot {
+    UINavigationController *navigationController = self.navigationController;
+    if (navigationController && navigationController.viewControllers.firstObject != self) {
+        return NO;
+    }
+    return self.presentingViewController != nil || navigationController.presentingViewController != nil;
+}
+
+- (void)updateLeftBarButtonItem {
+    // A pushed screen must leave the leading slot to UIKit's back button.
+    // A modal root has no back stack, so it gets a close button instead.
+    if ([self isPresentedAsModalRoot]) {
+        UIBarButtonItem *close = [[UIBarButtonItem alloc] initWithImage:[CIVIcon imageWithSystemName:@"xmark" fallbackAsset:@"delete.png"]
+                                                                  style:UIBarButtonItemStylePlain
+                                                                 target:self
+                                                                 action:@selector(closeAction:)];
+        close.accessibilityLabel = @"关闭";
+        self.navigationItem.leftBarButtonItem = close;
+    } else {
+        self.navigationItem.leftBarButtonItem = nil;
+        self.navigationItem.leftBarButtonItems = nil;
+    }
+    self.navigationItem.hidesBackButton = NO;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.navigationController.navigationBarHidden = NO;
+    if (self.navigationController.viewControllers.count > 1) {
+        self.navigationController.interactivePopGestureRecognizer.enabled = YES;
+    }
+    [self updateLeftBarButtonItem];
 }
 
 - (void)buildHeader {
@@ -429,6 +473,14 @@
     sheet.popoverPresentationController.sourceView = self.view;
     sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (IBAction)closeAction:(id)sender {
+    if (self.navigationController.viewControllers.count > 1) {
+        [self.navigationController popViewControllerAnimated:YES];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
 }
 
 #pragma mark - Table

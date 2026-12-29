@@ -741,6 +741,13 @@ static SlideNavigationController *singletonInstance;
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
 {
+  // Keep the drawer's full-screen pan from competing with UIKit's edge-swipe
+  // back gesture on screens that do not show either drawer.
+  if (gestureRecognizer == self.panRecognizer &&
+      ![self shouldDisplayMenu:MenuLeft forViewController:self.topViewController] &&
+      ![self shouldDisplayMenu:MenuRight forViewController:self.topViewController])
+    return NO;
+
   if (self.panGestureSideOffset == 0)
     return YES;
   
