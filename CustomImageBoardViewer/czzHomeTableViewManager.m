@@ -40,6 +40,7 @@
 @property (nonatomic, readonly) BOOL bigImageMode;
 @property (nonatomic, strong) czzMenuEnabledTableViewCell *sizingCell;
 @property (nonatomic, strong) NSTimer *bulkUpdateTimer;
+@property (nonatomic, strong) id forumPickedObserver;
 @property (nonatomic, strong) NSMutableDictionary *contentEstimatedHeights;
 
 - (BOOL)tableViewIsDraggedOverTheBottomWithPadding:(CGFloat)padding;
@@ -71,7 +72,7 @@
         self.imageViewerUtil = [czzImageViewerUtil new];
         [[czzImageDownloaderManager sharedManager] addDelegate:self];
         __weak czzHomeTableViewManager *weakSelf = self;
-        [[NSNotificationCenter defaultCenter] addObserverForName:kForumPickedNotification
+        self.forumPickedObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kForumPickedNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
@@ -82,6 +83,13 @@
          ];
     }
     return self;
+}
+
+- (void)dealloc {
+    [self.bulkUpdateTimer invalidate];
+    if (self.forumPickedObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.forumPickedObserver];
+    }
 }
 
 - (void)reloadData {
@@ -421,7 +429,7 @@ estimatedHeightForRowAtIndexPath:indexPath];
                 [self.homeViewManager showContentWithThread:thread];
             } else {
                 [MessagePopup showMessagePopupWithTitle:nil
-                                                message:[NSString stringWithFormat:@"找不到引用串：%ld", (long)thread.ID]
+                                                message:[NSString stringWithFormat:@"找不到引用串：%ld", (long)text.integerValue]
                                                  layout:MessagePopupLayoutMessageView
                                                   theme:MessagePopupThemeError
                                                position:MessagePopupPresentationStyleTop
