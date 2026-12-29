@@ -53,6 +53,14 @@ extern NSString * const kHomeViewManagerContentDidChangeNotification;
 // already-loaded timeline threads locally by their fid.
 @property (nonatomic, assign) NSInteger timelineSourceForumFilterID;
 @property (nonatomic, strong, readonly) NSError *lastDownloadError;
+// YES while a timeline page request is in flight.
+@property (nonatomic, readonly) BOOL isLoadingTimeline;
+// Last error from loading a timeline page, cleared when a new request starts
+// or succeeds.
+@property (nonatomic, strong, readonly) NSError *timelineLoadError;
+// Distinct source forum ids seen across every timeline page loaded for the
+// current selection. Reset on refresh and when the selected timeline changes.
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *timelineLoadedSourceForumIDs;
 
 - (void)refresh;
 - (void)reloadData;
@@ -68,6 +76,15 @@ extern NSString * const kHomeViewManagerContentDidChangeNotification;
 // selection forces a reload; re-picking the current timeline only switches
 // when Home was showing a forum, avoiding duplicate downloads.
 - (void)activateTimelineForSelection:(BOOL)forceReload;
+// Syncs timeline context/filter with czzTimelineManager's current selection.
+// Returns YES when the selection changed and stale timeline data was discarded.
+- (BOOL)syncTimelineSelectionIfNeeded;
+// Loads page 1 of the selected timeline when nothing has been loaded for it
+// yet. Returns YES if a request was started.
+- (BOOL)loadTimelineFirstPageIfNeeded;
+// Retries the most recent failed timeline page (or page 1 when none is known).
+- (BOOL)retryTimelineLoad;
+- (BOOL)hasLoadedTimelineDataForTimelineID:(NSInteger)timelineID;
 - (void)loadLatestResponse;
 - (void)removeAll;
 

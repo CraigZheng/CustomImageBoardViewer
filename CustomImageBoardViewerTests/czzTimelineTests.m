@@ -14,9 +14,12 @@
 #import "czzSettingsViewController.h"
 #import "czzThread.h"
 #import "czzAPIClient.h"
+#import "SlideNavigationController.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface CZAPIMockURLProtocol : NSURLProtocol
 + (void)setHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay))handler;
++ (NSArray<NSURLRequest *> *)recordedRequests;
 + (void)reset;
 @end
 
@@ -29,6 +32,9 @@
 @property (nonatomic, copy) id savedDefaultsCachedTimelinesTimestamp;
 @property (nonatomic, copy) NSString *savedTimelineURL;
 @property (nonatomic, strong) UIWindow *testWindow;
+@property (nonatomic, strong) NSDictionary<NSString *, id> *savedSharedHomeState;
+@property (nonatomic, strong) NSURLSession *mockSession;
+@property (nonatomic, strong) id savedAPISession;
 @end
 
 @implementation czzTimelineTests
@@ -44,6 +50,7 @@
     self.savedDefaultsCachedTimelines = [defaults objectForKey:@"czzCachedTimelines.v1"];
     self.savedDefaultsCachedTimelinesTimestamp = [defaults objectForKey:@"czzCachedTimelinesTimestamp"];
     self.savedTimelineURL = settingCentre.timeline_url;
+    [self snapshotSharedHomeState];
 }
 
 - (void)tearDown {
@@ -72,7 +79,95 @@
         [defaults removeObjectForKey:@"czzSelectedTimelineID"];
     }
     [defaults synchronize];
+    [self restoreMockSession];
+    [self restoreSharedHomeState];
     [super tearDown];
+}
+
+- (void)snapshotSharedHomeState {
+    czzHomeViewManager *homeManager = [czzHomeViewManager sharedManager];
+    NSMutableArray *threads = [homeManager valueForKey:@"_threads"];
+    NSMutableDictionary *timelineForumIDsByPage = [homeManager valueForKey:@"timelineForumIDsByPage"];
+    self.savedSharedHomeState = @{
+        @"delegate": homeManager.delegate ?: NSNull.null,
+        @"forum": homeManager.forum ?: NSNull.null,
+        @"isShowingLatestResponse": @(homeManager.isShowingLatestResponse),
+        @"timelineSourceForumFilterID": @(homeManager.timelineSourceForumFilterID),
+        @"pageNumber": @(homeManager.pageNumber),
+        @"totalPages": @(homeManager.totalPages),
+        @"latestResponses": homeManager.latestResponses ?: NSNull.null,
+        @"threads": threads ? [threads mutableCopy] : NSNull.null,
+        @"isLoadingTimeline": @(homeManager.isLoadingTimeline),
+        @"timelineLoadError": homeManager.timelineLoadError ?: NSNull.null,
+        @"currentTimelineID": @([[homeManager valueForKey:@"currentTimelineID"] integerValue]),
+        @"timelineDataTimelineID": @([[homeManager valueForKey:@"timelineDataTimelineID"] integerValue]),
+        @"timelineForumIDsByPage": timelineForumIDsByPage ? [timelineForumIDsByPage mutableCopy] : [NSMutableDictionary new],
+        @"inFlightTimelineID": @([[homeManager valueForKey:@"inFlightTimelineID"] integerValue]),
+        @"inFlightTimelinePageNumber": @([[homeManager valueForKey:@"inFlightTimelinePageNumber"] integerValue]),
+        @"hasFailedTimelinePage": @([[homeManager valueForKey:@"hasFailedTimelinePage"] boolValue]),
+        @"failedTimelinePageNumber": @([[homeManager valueForKey:@"failedTimelinePageNumber"] integerValue]),
+        @"lastActivatedSelectionTimelineID": @([[homeManager valueForKey:@"lastActivatedSelectionTimelineID"] integerValue])
+    };
+}
+
+- (void)restoreSharedHomeState {
+    NSDictionary<NSString *, id> *state = self.savedSharedHomeState;
+    if (!state) {
+        return;
+    }
+    czzHomeViewManager *homeManager = [czzHomeViewManager sharedManager];
+    id forum = state[@"forum"];
+    homeManager.forum = forum == NSNull.null ? nil : forum;
+    homeManager.isShowingLatestResponse = [state[@"isShowingLatestResponse"] boolValue];
+    homeManager.timelineSourceForumFilterID = [state[@"timelineSourceForumFilterID"] integerValue];
+    homeManager.pageNumber = [state[@"pageNumber"] integerValue];
+    homeManager.totalPages = [state[@"totalPages"] integerValue];
+    id latestResponses = state[@"latestResponses"];
+    homeManager.latestResponses = latestResponses == NSNull.null ? nil : latestResponses;
+    id threads = state[@"threads"];
+    [homeManager setValue:threads == NSNull.null ? nil : threads forKey:@"threads"];
+    [homeManager setValue:state[@"isLoadingTimeline"] forKey:@"isLoadingTimeline"];
+    id timelineLoadError = state[@"timelineLoadError"];
+    [homeManager setValue:timelineLoadError == NSNull.null ? nil : timelineLoadError forKey:@"timelineLoadError"];
+    [homeManager setValue:state[@"currentTimelineID"] forKey:@"currentTimelineID"];
+    [homeManager setValue:state[@"timelineDataTimelineID"] forKey:@"timelineDataTimelineID"];
+    [homeManager setValue:state[@"timelineForumIDsByPage"] forKey:@"timelineForumIDsByPage"];
+    [homeManager setValue:state[@"inFlightTimelineID"] forKey:@"inFlightTimelineID"];
+    [homeManager setValue:state[@"inFlightTimelinePageNumber"] forKey:@"inFlightTimelinePageNumber"];
+    [homeManager setValue:state[@"hasFailedTimelinePage"] forKey:@"hasFailedTimelinePage"];
+    [homeManager setValue:state[@"failedTimelinePageNumber"] forKey:@"failedTimelinePageNumber"];
+    [homeManager setValue:state[@"lastActivatedSelectionTimelineID"] forKey:@"lastActivatedSelectionTimelineID"];
+    id delegate = state[@"delegate"];
+    homeManager.delegate = delegate == NSNull.null ? nil : delegate;
+    self.savedSharedHomeState = nil;
+}
+
+- (NSURLSession *)installMockSessionWithHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay))handler {
+    [self restoreMockSession];
+    [CZAPIMockURLProtocol reset];
+    [CZAPIMockURLProtocol setHandler:handler];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZAPIMockURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    self.mockSession = session;
+    self.savedAPISession = [[czzAPIClient sharedClient] valueForKey:@"session"];
+    [[czzAPIClient sharedClient] setValue:session forKey:@"session"];
+    return session;
+}
+
+- (void)restoreMockSession {
+    if (!self.mockSession) {
+        return;
+    }
+    [self.mockSession invalidateAndCancel];
+    self.mockSession = nil;
+    id previousSession = self.savedAPISession;
+    if (previousSession == [NSURLSession sharedSession]) {
+        previousSession = nil;
+    }
+    [[czzAPIClient sharedClient] setValue:previousSession forKey:@"session"];
+    self.savedAPISession = nil;
+    [CZAPIMockURLProtocol reset];
 }
 
 - (NSData *)fixtureNamed:(NSString *)name {
@@ -235,6 +330,55 @@
     [page setValue:threads forKey:@"threads"];
     [page setValue:@1 forKey:@"pageNumber"];
     return page;
+}
+
+- (NSArray<czzThread *> *)threadsWithFIDs:(NSArray<NSNumber *> *)fids {
+    NSMutableArray<czzThread *> *threads = [NSMutableArray new];
+    for (NSNumber *fidNumber in fids) {
+        czzThread *thread = [czzThread new];
+        thread.ID = 3000 + threads.count;
+        thread.fid = fidNumber.integerValue;
+        [threads addObject:thread];
+    }
+    return threads;
+}
+
+- (void)deliverTimelinePageNumber:(NSInteger)pageNumber
+                             fids:(NSArray<NSNumber *> *)fids
+                  toHomeViewManager:(czzHomeViewManager *)homeManager {
+    czzThreadDownloader *downloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    downloader.pageNumber = pageNumber;
+    [homeManager threadDownloaderCompleted:downloader
+                                   success:YES
+                         downloadedThreads:[self threadsWithFIDs:fids]
+                                     error:nil];
+}
+
+- (void)waitUntil:(BOOL (^)(void))condition timeout:(NSTimeInterval)timeout {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while (!condition() && [deadline timeIntervalSinceNow] > 0) {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    XCTAssertTrue(condition(), @"condition not met before timeout");
+}
+
+- (NSUInteger)recordedRequestCountContainingPath:(NSString *)path {
+    NSUInteger count = 0;
+    for (NSURLRequest *request in [CZAPIMockURLProtocol recordedRequests]) {
+        if ([request.URL.path containsString:path]) {
+            count++;
+        }
+    }
+    return count;
+}
+
+- (NSArray<NSString *> *)footerTextsForController:(czzTimelineSettingsViewController *)controller {
+    UIView *footer = [controller tableView:controller.tableView viewForFooterInSection:1];
+    NSMutableArray<NSString *> *texts = [NSMutableArray new];
+    if (footer) {
+        [self collectVisibleLabelTexts:footer into:texts];
+    }
+    return texts;
 }
 
 - (void)collectVisibleLabelTexts:(UIView *)view into:(NSMutableArray<NSString *> *)texts {
@@ -440,6 +584,513 @@
                        (long)section, sectionTitles[sectionNumber], texts);
     }
     window.hidden = YES;
+}
+
+#pragma mark - Timeline settings loading, accumulation and filtering
+
+- (void)testTimelineSettingsAccumulatesSourceForumsAcrossLoadedPages {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    [self deliverTimelinePageNumber:2 fids:@[@32] toHomeViewManager:homeManager];
+
+    XCTAssertEqual(homeManager.pageNumber, 2);
+    XCTAssertEqual(homeManager.latestResponses.pageNumber, 2);
+    NSArray<czzThread *> *visibleThreads = [[homeManager.threads.firstObject valueForKey:@"threads"] copy];
+    XCTAssertEqual(visibleThreads.count, 1u, @"Home must keep showing only the current timeline page");
+    XCTAssertEqual(visibleThreads.firstObject.fid, 32);
+    XCTAssertEqualObjects([NSSet setWithArray:[controller sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @17, @32]]),
+                          @"source forums must accumulate across every loaded page");
+
+    [controller selectSourceForumFilterID:17];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 17);
+    NSArray<czzThread *> *filteredThreads = [[homeManager.threads.firstObject valueForKey:@"threads"] copy];
+    XCTAssertEqual(filteredThreads.count, 0u,
+                   @"a page without the selected forum filters to an empty page, not clears the filter");
+    XCTAssertEqualObjects([NSSet setWithArray:[controller sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @17, @32]]),
+                          @"filtering must not change the accumulated source forum options");
+    NSIndexPath *selectedPath = [self indexPathOfRowTitled:controller.sourceForumNames[@17]
+                                                  inTable:controller.tableView
+                                                dataSource:controller];
+    XCTAssertNotNil(selectedPath, @"filter from an earlier page stays visible");
+    UITableViewCell *selectedCell = [controller tableView:controller.tableView cellForRowAtIndexPath:selectedPath];
+    XCTAssertTrue((selectedCell.accessibilityTraits & UIAccessibilityTraitSelected) != 0);
+    XCTAssertTrue([selectedCell.accessibilityLabel containsString:@"已选中"]);
+}
+
+- (void)testTimelineSettingsPreservesFilterAcrossPaginationRefreshAndReload {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17, @4] toHomeViewManager:homeManager];
+    [self deliverTimelinePageNumber:2 fids:@[@32] toHomeViewManager:homeManager];
+    [controller selectSourceForumFilterID:4];
+
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 4);
+    XCTAssertEqual([[[homeManager.threads.firstObject valueForKey:@"threads"] copy] count], 0u);
+
+    // Re-opening/reloading the page must preserve the selected filter.
+    czzTimelineSettingsViewController *reopened = [czzTimelineSettingsViewController new];
+    reopened.homeViewManager = homeManager;
+    [reopened loadViewIfNeeded];
+    [reopened reloadContent];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 4);
+    XCTAssertEqualObjects([NSSet setWithArray:[reopened sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @17, @32]]));
+    NSIndexPath *selectedPath = [self indexPathOfRowTitled:reopened.sourceForumNames[@4]
+                                                  inTable:reopened.tableView
+                                                dataSource:reopened];
+    XCTAssertNotNil(selectedPath);
+    XCTAssertTrue(([reopened tableView:reopened.tableView cellForRowAtIndexPath:selectedPath].accessibilityTraits
+                   & UIAccessibilityTraitSelected) != 0);
+
+    // Pagination continues to accumulate source forums without clearing the filter.
+    [self deliverTimelinePageNumber:3 fids:@[@4, @99] toHomeViewManager:homeManager];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 4);
+    XCTAssertEqualObjects([NSSet setWithArray:[reopened sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @17, @32, @99]]));
+    XCTAssertEqual([[[homeManager.threads.firstObject valueForKey:@"threads"] copy] count], 1u);
+
+    // Refresh resets accumulated source forums and keeps the selected forum
+    // visible even when the new first page no longer contains it.
+    [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 1.0;
+        return [NSData data];
+    }];
+    czzThreadDownloader *downloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [downloader setValue:self.mockSession forKey:@"session"];
+    [homeManager refresh];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 4);
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertTrue(homeManager.isLoadingTimeline);
+    [reopened reloadContent];
+    XCTAssertTrue([[[self footerTextsForController:reopened] componentsJoinedByString:@"|"] containsString:@"正在加载"]);
+
+    [downloader stop];
+    [self deliverTimelinePageNumber:1 fids:@[@32] toHomeViewManager:homeManager];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 4,
+                   @"refresh must not clear the selected source-forum filter");
+    XCTAssertEqualObjects([NSSet setWithArray:[reopened sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @32]]),
+                          @"refresh resets old pages, but keeps the selected forum visible");
+    XCTAssertEqual([[[homeManager.threads.firstObject valueForKey:@"threads"] copy] count], 0u);
+
+    // A selected forum that is not present on any loaded page still gets a
+    // checked row so it can be changed back via 全部.
+    [reopened selectSourceForumFilterID:999];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 999);
+    NSString *missingForumName = reopened.sourceForumNames[@999];
+    XCTAssertNotNil(missingForumName);
+    NSIndexPath *missingPath = [self indexPathOfRowTitled:missingForumName
+                                                inTable:reopened.tableView
+                                              dataSource:reopened];
+    XCTAssertNotNil(missingPath);
+    XCTAssertTrue(([reopened tableView:reopened.tableView cellForRowAtIndexPath:missingPath].accessibilityTraits
+                   & UIAccessibilityTraitSelected) != 0);
+    [reopened reloadContent];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 999,
+                   @"reloading the page must not silently clear a missing selected forum");
+
+    NSIndexPath *allPath = [self indexPathOfRowTitled:@"全部"
+                                              inTable:reopened.tableView
+                                            dataSource:reopened];
+    XCTAssertNotNil(allPath);
+    [reopened tableView:reopened.tableView didSelectRowAtIndexPath:allPath];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 0);
+    XCTAssertEqual([[[homeManager.threads.firstObject valueForKey:@"threads"] copy] count], 1u);
+}
+
+- (void)testSwitchingTimelineResetsFilterAndDiscardsStaleSourceForums {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    [controller selectSourceForumFilterID:17];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 17);
+    XCTAssertEqualObjects([NSSet setWithArray:[controller sortedSourceForumIDs]], ([NSSet setWithArray:@[@4, @17]]));
+
+    [[czzTimelineManager sharedManager] selectTimelineID:3];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 0,
+                   @"switching timelines resets the source-forum filter to 全部");
+    XCTAssertNil(homeManager.latestResponses, @"stale data from the previous timeline must be discarded");
+    XCTAssertEqualObjects([controller sortedSourceForumIDs], @[]);
+    XCTAssertTrue([[self childHeaderTexts:controller] containsObject:@"非创作线"]);
+    XCTAssertTrue([[self childNoticeTexts:controller] containsObject:@"当前时间线暂无公告。"]);
+
+    [self deliverTimelinePageNumber:1 fids:@[@32] toHomeViewManager:homeManager];
+    XCTAssertEqualObjects([controller sortedSourceForumIDs], @[@32]);
+    [controller selectSourceForumFilterID:32];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 32);
+
+    // Re-selecting the same timeline preserves the active filter.
+    [[czzTimelineManager sharedManager] selectTimelineID:3];
+    [homeManager activateTimelineForSelection:NO];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 32);
+    XCTAssertEqualObjects([controller sortedSourceForumIDs], @[@32]);
+    XCTAssertEqual(homeManager.latestResponses.pageNumber, 1);
+
+    // Switching again discards the stale page and resets the filter.
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    XCTAssertEqual(homeManager.timelineSourceForumFilterID, 0);
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertEqualObjects([controller sortedSourceForumIDs], @[]);
+    XCTAssertTrue([[self childHeaderTexts:controller] containsObject:@"综合线"]);
+}
+
+- (void)testTimelineSettingsLoadsMissingTimelineListAndFirstPage {
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    [timelineManager setValue:@[] forKey:@"mutableTimelines"];
+    [timelineManager setValue:@0 forKey:@"cachedTimelinesTimestamp"];
+    [timelineManager setValue:@1 forKey:@"mutableSelectedTimelineID"];
+
+    NSData *listData = [self fixtureNamed:@"nmbxd1-getTimelineList"];
+    NSData *pageData = [self fixtureNamed:@"nmbxd1-timeline-line1-page1"];
+    NSURLSession *session = [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 0.15;
+        if ([request.URL.path containsString:@"getTimelineList"]) {
+            return listData;
+        }
+        if ([request.URL.path containsString:@"/Api/timeline"]) {
+            return pageData;
+        }
+        return [NSData data];
+    }];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    czzThreadDownloader *downloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [downloader setValue:session forKey:@"session"];
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    [controller loadMissingTimelineDataIfNeeded];
+    XCTAssertTrue(homeManager.isLoadingTimeline);
+    XCTAssertTrue([[controller valueForKey:@"isFetchingTimelineList"] boolValue]);
+    XCTAssertTrue([[self childNoticeTexts:controller] containsObject:@"正在加载时间线公告…"]);
+    XCTAssertTrue([[[self footerTextsForController:controller] componentsJoinedByString:@"|"] containsString:@"正在加载时间线…"]);
+
+    [self waitUntil:^BOOL{
+        return !homeManager.isLoadingTimeline &&
+            ![[controller valueForKey:@"isFetchingTimelineList"] boolValue];
+    } timeout:5.0];
+
+    XCTAssertNotNil(homeManager.latestResponses);
+    XCTAssertTrue([[self childNoticeTexts:controller] containsObject:@"不包含部分特殊版块"]);
+    NSArray<NSDictionary *> *rawThreads = [NSJSONSerialization JSONObjectWithData:pageData options:0 error:nil];
+    NSMutableSet<NSNumber *> *expectedFIDs = [NSMutableSet new];
+    for (NSDictionary *rawThread in rawThreads) {
+        if ([rawThread[@"fid"] integerValue] > 0) {
+            [expectedFIDs addObject:@([rawThread[@"fid"] integerValue])];
+        }
+    }
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs], expectedFIDs);
+    XCTAssertEqualObjects([NSSet setWithArray:[controller sortedSourceForumIDs]], expectedFIDs);
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"getTimelineList"], 1u);
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"/Api/timeline"], 1u);
+
+    // Repeating the call must not start redundant requests.
+    [controller loadMissingTimelineDataIfNeeded];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"getTimelineList"], 1u);
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"/Api/timeline"], 1u);
+
+    // A stale list cache refreshes only the timeline list; the already-loaded
+    // timeline page must not be fetched again.
+    [timelineManager setValue:@([[NSDate date] timeIntervalSince1970] - [czzTimelineManager timelineListCacheTTL] - 1)
+                       forKey:@"cachedTimelinesTimestamp"];
+    [controller loadMissingTimelineDataIfNeeded];
+    [self waitUntil:^BOOL{
+        return ![[controller valueForKey:@"isFetchingTimelineList"] boolValue];
+    } timeout:5.0];
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"getTimelineList"], 2u);
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"/Api/timeline"], 1u);
+}
+
+- (void)testTimelineSettingsDoesNotAutoLoadDuringUnitTests {
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    [timelineManager setValue:@[] forKey:@"mutableTimelines"];
+    [timelineManager setValue:@0 forKey:@"cachedTimelinesTimestamp"];
+    [timelineManager setValue:@1 forKey:@"mutableSelectedTimelineID"];
+
+    NSURLSession *session = [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return [NSData data];
+    }];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    czzThreadDownloader *downloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [downloader setValue:session forKey:@"session"];
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+    [controller viewWillAppear:NO];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SlideNavigationControllerDidReveal
+                                                        object:nil];
+    [[czzTimelineManager sharedManager] selectTimelineID:3];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+
+    XCTAssertFalse(homeManager.isLoadingTimeline);
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertEqual([CZAPIMockURLProtocol recordedRequests].count, 0u,
+                   @"opening the page in unit tests must not start automatic network requests");
+}
+
+- (void)testTimelineSettingsLoadsNewlySelectedTimelineAfterSelectionChanges {
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    [self installTimelineListFixture];
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    [timelineManager selectTimelineID:1];
+
+    NSData *pageData = [self fixtureNamed:@"nmbxd1-timeline-line1-page1"];
+    NSURLSession *session = [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 0.05;
+        return pageData;
+    }];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    czzThreadDownloader *latestDownloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [latestDownloader setValue:session forKey:@"session"];
+    homeManager.isShowingLatestResponse = YES;
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    [controller loadMissingTimelineDataIfNeeded];
+    [self waitUntil:^BOOL{
+        return homeManager.latestResponses != nil && !homeManager.isLoadingTimeline;
+    } timeout:5.0];
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"/Api/timeline"], 1u);
+    XCTAssertTrue([[self childHeaderTexts:controller] containsObject:@"综合线"]);
+
+    [timelineManager selectTimelineID:3];
+    XCTAssertNil(homeManager.latestResponses,
+                 @"changing timeline selection must discard the previous timeline page");
+    XCTAssertEqualObjects([controller sortedSourceForumIDs], @[]);
+    XCTAssertTrue([[self childHeaderTexts:controller] containsObject:@"非创作线"]);
+
+    [controller loadMissingTimelineDataIfNeeded];
+    XCTAssertTrue(homeManager.isLoadingTimeline);
+    [self waitUntil:^BOOL{
+        return homeManager.latestResponses != nil && !homeManager.isLoadingTimeline;
+    } timeout:5.0];
+    XCTAssertEqual([self recordedRequestCountContainingPath:@"/Api/timeline"], 2u);
+    NSURLRequest *lastTimelineRequest = nil;
+    for (NSURLRequest *request in [CZAPIMockURLProtocol recordedRequests]) {
+        if ([request.URL.path containsString:@"/Api/timeline"]) {
+            lastTimelineRequest = request;
+        }
+    }
+    NSURLComponents *components = [NSURLComponents componentsWithURL:lastTimelineRequest.URL
+                                            resolvingAgainstBaseURL:NO];
+    NSDictionary *queryItems = [NSDictionary dictionaryWithObjects:[components.queryItems valueForKey:@"value"]
+                                                           forKeys:[components.queryItems valueForKey:@"name"]];
+    XCTAssertEqualObjects(queryItems[@"id"], @"3");
+    XCTAssertGreaterThan(homeManager.timelineLoadedSourceForumIDs.count, 0u);
+}
+
+- (void)testTimelineSettingsShowsFailureAndRetries {
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    [timelineManager setValue:@[] forKey:@"mutableTimelines"];
+    [timelineManager setValue:@0 forKey:@"cachedTimelinesTimestamp"];
+    [timelineManager setValue:@1 forKey:@"mutableSelectedTimelineID"];
+
+    NSData *errorData = [@"{\"success\":false,\"error\":\"测试时间线失败\"}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSURLSession *session = [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 0.05;
+        return errorData;
+    }];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    czzThreadDownloader *downloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [downloader setValue:session forKey:@"session"];
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+    [controller loadMissingTimelineDataIfNeeded];
+
+    [self waitUntil:^BOOL{
+        return !homeManager.isLoadingTimeline &&
+            ![[controller valueForKey:@"isFetchingTimelineList"] boolValue] &&
+            homeManager.timelineLoadError != nil;
+    } timeout:5.0];
+
+    XCTAssertEqual([controller tableView:controller.tableView numberOfRowsInSection:0], 2u);
+    NSIndexPath *errorPath = [NSIndexPath indexPathForRow:1 inSection:0];
+    UITableViewCell *errorCell = [controller tableView:controller.tableView cellForRowAtIndexPath:errorPath];
+    NSString *errorText = [[self visibleTextsInCell:errorCell] componentsJoinedByString:@"|"];
+    XCTAssertTrue([errorText containsString:@"测试时间线失败"]);
+    XCTAssertTrue([errorText containsString:@"点击重试"]);
+    XCTAssertTrue([[self childNoticeTexts:controller] containsObject:@"时间线公告加载失败。"]);
+
+    NSData *listData = [self fixtureNamed:@"nmbxd1-getTimelineList"];
+    NSData *pageData = [self fixtureNamed:@"nmbxd1-timeline-line1-page1"];
+    [CZAPIMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        if ([request.URL.path containsString:@"getTimelineList"]) {
+            return listData;
+        }
+        if ([request.URL.path containsString:@"/Api/timeline"]) {
+            return pageData;
+        }
+        return [NSData data];
+    }];
+
+    [controller tableView:controller.tableView didSelectRowAtIndexPath:errorPath];
+    [self waitUntil:^BOOL{
+        return homeManager.latestResponses != nil &&
+            !homeManager.isLoadingTimeline &&
+            ![[controller valueForKey:@"isFetchingTimelineList"] boolValue];
+    } timeout:5.0];
+
+    XCTAssertEqual([controller tableView:controller.tableView numberOfRowsInSection:0], 1u);
+    XCTAssertTrue([[self childNoticeTexts:controller] containsObject:@"不包含部分特殊版块"]);
+    XCTAssertGreaterThan([controller sortedSourceForumIDs].count, 0u);
+}
+
+#pragma mark - Normal forum responses and timeline prefetch races
+
+- (void)testNormalForumCompletionPreservesPrefetchedTimelineData {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = NO;
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    XCTAssertNotNil(homeManager.latestResponses);
+
+    czzThreadDownloader *forumDownloader = [czzThreadDownloader new];
+    forumDownloader.pageNumber = 2;
+    [homeManager threadDownloaderCompleted:forumDownloader
+                                   success:YES
+                         downloadedThreads:[self threadsWithFIDs:@[@32]]
+                                     error:nil];
+
+    XCTAssertNotNil(homeManager.latestResponses,
+                    @"a normal forum response must not wipe prefetched timeline data");
+    XCTAssertEqual(homeManager.latestResponses.pageNumber, 1);
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs],
+                          ([NSSet setWithArray:@[@4, @17]]));
+    XCTAssertEqual(homeManager.pageNumber, 2,
+                   @"normal forum pagination still updates while a timeline is prefetched");
+    NSArray<czzThread *> *visibleThreads = [[homeManager.threads.firstObject valueForKey:@"threads"] copy];
+    XCTAssertEqual(visibleThreads.count, 1u);
+    XCTAssertEqual(visibleThreads.firstObject.fid, 32);
+}
+
+- (void)testNormalForumCompletionPreservesInFlightTimelinePrefetch {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    NSURLSession *session = [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 5.0;
+        return [NSData data];
+    }];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = NO;
+    czzThreadDownloader *latestDownloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [latestDownloader setValue:session forKey:@"session"];
+    XCTAssertTrue([homeManager loadTimelineFirstPageIfNeeded]);
+    XCTAssertTrue(homeManager.isLoadingTimeline);
+
+    czzThreadDownloader *forumDownloader = [czzThreadDownloader new];
+    forumDownloader.pageNumber = 1;
+    [homeManager threadDownloaderCompleted:forumDownloader
+                                   success:YES
+                         downloadedThreads:[self threadsWithFIDs:@[@32]]
+                                     error:nil];
+
+    XCTAssertTrue(homeManager.isLoadingTimeline,
+                  @"a normal forum response must not cancel the in-flight timeline load");
+    XCTAssertEqual([[homeManager valueForKey:@"inFlightTimelineID"] integerValue], 1);
+    XCTAssertEqual([[homeManager valueForKey:@"inFlightTimelinePageNumber"] integerValue], 1);
+    XCTAssertNil(homeManager.timelineLoadError);
+
+    [latestDownloader stop];
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    XCTAssertNotNil(homeManager.latestResponses);
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs],
+                          ([NSSet setWithArray:@[@4, @17]]));
+}
+
+- (void)testStaleNormalForumResponseIgnoredWhileTimelineIsShown {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    XCTAssertEqual(homeManager.pageNumber, 1);
+
+    czzThreadDownloader *forumDownloader = [czzThreadDownloader new];
+    forumDownloader.pageNumber = 3;
+    [homeManager threadDownloaderCompleted:forumDownloader
+                                   success:YES
+                         downloadedThreads:[self threadsWithFIDs:@[@32, @99]]
+                                     error:nil];
+
+    XCTAssertNotNil(homeManager.latestResponses);
+    XCTAssertEqual(homeManager.latestResponses.pageNumber, 1);
+    XCTAssertEqual(homeManager.pageNumber, 1);
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs],
+                          ([NSSet setWithArray:@[@4, @17]]));
+    NSArray<czzThread *> *visibleThreads = [[homeManager.threads.firstObject valueForKey:@"threads"] copy];
+    XCTAssertEqual(visibleThreads.count, 2u);
+    XCTAssertEqual(visibleThreads.firstObject.fid, 4);
+    XCTAssertEqual(((NSArray *)[homeManager valueForKey:@"_threads"]).count, 0u,
+                   @"stale forum pages must not be appended while timeline is shown");
+}
+
+#pragma mark - Timeline page jumps and refresh
+
+- (void)testTimelinePageJumpPreservesSourceForumsWhileRefreshResetsThem {
+    [self installTimelineListFixture];
+    [[czzTimelineManager sharedManager] selectTimelineID:1];
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    [self deliverTimelinePageNumber:1 fids:@[@4, @17] toHomeViewManager:homeManager];
+    [self deliverTimelinePageNumber:2 fids:@[@32] toHomeViewManager:homeManager];
+    NSSet<NSNumber *> *expectedAccumulated = [NSSet setWithArray:@[@4, @17, @32]];
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs], expectedAccumulated);
+
+    // Home's jump action calls removeAll before loading another page of the
+    // same timeline.
+    [homeManager removeAll];
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs], expectedAccumulated,
+                          @"jumping within a timeline must keep accumulated source forums");
+    [self deliverTimelinePageNumber:3 fids:@[@4, @99] toHomeViewManager:homeManager];
+    XCTAssertEqualObjects([NSSet setWithArray:homeManager.timelineLoadedSourceForumIDs],
+                          ([NSSet setWithArray:@[@4, @17, @32, @99]]));
+
+    [self installMockSessionWithHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        *delay = 5.0;
+        return [NSData data];
+    }];
+    czzThreadDownloader *latestDownloader = [homeManager valueForKey:@"latestResponseDownloader"];
+    [latestDownloader setValue:self.mockSession forKey:@"session"];
+    [homeManager refresh];
+    XCTAssertTrue(homeManager.isLoadingTimeline);
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertEqualObjects(homeManager.timelineLoadedSourceForumIDs, @[],
+                          @"refresh must reset accumulated source forums");
+    [latestDownloader stop];
+
+    [self deliverTimelinePageNumber:1 fids:@[@4] toHomeViewManager:homeManager];
+    XCTAssertEqualObjects(homeManager.timelineLoadedSourceForumIDs, @[@4]);
+
+    // Switching to a normal forum also resets accumulated timeline source forums.
+    homeManager.isShowingLatestResponse = NO;
+    [homeManager refresh];
+    XCTAssertNil(homeManager.latestResponses);
+    XCTAssertEqualObjects(homeManager.timelineLoadedSourceForumIDs, @[],
+                          @"switching to a normal forum must reset accumulated source forums");
 }
 
 #pragma mark - Timeline selection sync helpers

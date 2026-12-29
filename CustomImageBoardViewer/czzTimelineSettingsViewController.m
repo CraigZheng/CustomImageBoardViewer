@@ -202,6 +202,8 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 @property (strong, nonatomic) CIVButton *openTimelineButton;
 @property (copy, nonatomic) NSDictionary<NSNumber *, NSString *> *currentSourceForumNames;
 @property (copy, nonatomic) NSArray<NSNumber *> *currentSortedSourceForumIDs;
+@property (assign, nonatomic) BOOL isFetchingTimelineList;
+@property (strong, nonatomic) NSError *timelineListError;
 @end
 
 @implementation czzTimelineSettingsViewController
@@ -252,6 +254,10 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
                                              selector:@selector(handleTimelineChangeNotification:)
                                                  name:kHomeViewManagerContentDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSlideNavigationControllerDidReveal:)
+                                                 name:SlideNavigationControllerDidReveal
+                                               object:nil];
     [self reloadContent];
 }
 
@@ -259,6 +265,9 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
     [super viewWillAppear:animated];
     self.navigationController.navigationBarHidden = NO;
     [self reloadContent];
+    if ([self shouldAutomaticallyLoadMissingData]) {
+        [self loadMissingTimelineDataIfNeeded];
+    }
 }
 
 - (void)viewDidLayoutSubviews {
@@ -299,7 +308,7 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
     subtitleLabel.adjustsFontForContentSizeCategory = YES;
     subtitleLabel.textColor = [CIVPalette secondaryInk];
     subtitleLabel.numberOfLines = 0;
-    subtitleLabel.text = @"来源板块筛选只作用于当前已加载的时间线串。";
+    subtitleLabel.text = @"来源板块来自当前时间线已加载的所有页面。";
     self.timelineSubtitleLabel = subtitleLabel;
     [header addSubview:subtitleLabel];
 
@@ -331,12 +340,127 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
         return;
     }
     [self reloadContent];
+    BOOL timelineSelectionChanged =
+        [notification.name isEqualToString:kSelectedTimelineDidChangeNotification] &&
+        ![notification.userInfo[kTimelineChangeReasonKey] isEqualToString:kTimelineChangeReasonMetadata];
+    if (timelineSelectionChanged && [self shouldAutomaticallyLoadMissingData]) {
+        [self loadMissingTimelineDataIfNeeded];
+    }
+}
+
+- (void)handleSlideNavigationControllerDidReveal:(NSNotification *)notification {
+    if (!self.isViewLoaded) {
+        return;
+    }
+    [self reloadContent];
+    if ([self shouldAutomaticallyLoadMissingData]) {
+        [self loadMissingTimelineDataIfNeeded];
+    }
 }
 
 #pragma mark - Data
 
 - (czzHomeViewManager *)resolvedHomeViewManager {
     return self.homeViewManager ?: [czzHomeViewManager sharedManager];
+}
+
+- (BOOL)shouldAutomaticallyLoadMissingData {
+    // Unit tests and UNITTEST builds opt in explicitly through
+    // loadMissingTimelineDataIfNeeded so opening the page never starts an
+    // unexpected network request.
+    if (NSClassFromString(@"XCTestCase") != nil) {
+        return NO;
+    }
+#ifdef UNITTEST
+    return NO;
+#else
+    return YES;
+#endif
+}
+
+- (BOOL)hasCachedTimelineList {
+    return [czzTimelineManager sharedManager].cachedTimelines.count > 0;
+}
+
+- (NSError *)timelinePageLoadError {
+    return [self resolvedHomeViewManager].timelineLoadError;
+}
+
+- (BOOL)hasLoadError {
+    return self.timelineListError != nil || [self timelinePageLoadError] != nil;
+}
+
+- (NSString *)loadErrorMessage {
+    NSMutableArray<NSString *> *messages = [NSMutableArray new];
+    if (self.timelineListError) {
+        NSString *description = self.timelineListError.localizedDescription.length
+            ? self.timelineListError.localizedDescription
+            : @"未知错误";
+        [messages addObject:[NSString stringWithFormat:@"时间线列表加载失败：%@", description]];
+    }
+    NSError *timelineError = [self timelinePageLoadError];
+    if (timelineError) {
+        NSString *description = timelineError.localizedDescription.length
+            ? timelineError.localizedDescription
+            : @"未知错误";
+        [messages addObject:[NSString stringWithFormat:@"时间线内容加载失败：%@", description]];
+    }
+    if (!messages.count) {
+        return nil;
+    }
+    return [[messages componentsJoinedByString:@"\n"] stringByAppendingString:@"\n点击重试"];
+}
+
+- (void)beginTimelineListFetch {
+    self.isFetchingTimelineList = YES;
+    self.timelineListError = nil;
+    __weak typeof(self) weakSelf = self;
+    [[czzTimelineManager sharedManager] fetchTimelineListWithCompletion:^(NSArray<czzTimeline *> *timelines, NSError *error) {
+        czzTimelineSettingsViewController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        strongSelf.isFetchingTimelineList = NO;
+        strongSelf.timelineListError = error;
+        [strongSelf reloadContent];
+    }];
+}
+
+- (void)loadMissingTimelineDataIfNeeded {
+    if (!self.isViewLoaded) {
+        return;
+    }
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    BOOL startedListFetch = NO;
+    if (![timelineManager hasFreshCachedTimelines] && !self.isFetchingTimelineList) {
+        [self beginTimelineListFetch];
+        startedListFetch = YES;
+    }
+    BOOL startedPageLoad = [[self resolvedHomeViewManager] loadTimelineFirstPageIfNeeded];
+    if (startedListFetch || startedPageLoad || self.isFetchingTimelineList) {
+        [self reloadContent];
+    }
+}
+
+- (void)retryTimelineLoading {
+    if (!self.isViewLoaded) {
+        return;
+    }
+    czzTimelineManager *timelineManager = [czzTimelineManager sharedManager];
+    czzHomeViewManager *homeManager = [self resolvedHomeViewManager];
+    BOOL startedListFetch = NO;
+    if ((self.timelineListError || ![timelineManager hasFreshCachedTimelines]) && !self.isFetchingTimelineList) {
+        [self beginTimelineListFetch];
+        startedListFetch = YES;
+    }
+    BOOL startedPageLoad = NO;
+    if (homeManager.timelineLoadError ||
+        (![homeManager hasLoadedTimelineDataForTimelineID:timelineManager.selectedTimelineID] && !homeManager.isLoadingTimeline)) {
+        startedPageLoad = [homeManager retryTimelineLoad];
+    }
+    if (startedListFetch || startedPageLoad) {
+        [self reloadContent];
+    }
 }
 
 - (NSDictionary<NSNumber *, NSString *> *)sourceForumNames {
@@ -346,14 +470,21 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
             forumNames[@(forum.forumID)] = forum.name;
         }
     }
+    czzHomeViewManager *homeManager = [self resolvedHomeViewManager];
     NSMutableDictionary<NSNumber *, NSString *> *sources = [NSMutableDictionary new];
-    for (czzThread *thread in [self resolvedHomeViewManager].latestResponses.threads) {
-        if (thread.fid <= 0) {
+    for (NSNumber *key in homeManager.timelineLoadedSourceForumIDs) {
+        if (key.integerValue <= 0) {
             continue;
         }
-        NSNumber *key = @(thread.fid);
         if (!sources[key]) {
-            sources[key] = forumNames[key] ?: [NSString stringWithFormat:@"板块 %ld", (long)thread.fid];
+            sources[key] = forumNames[key] ?: [NSString stringWithFormat:@"板块 %ld", (long)key.integerValue];
+        }
+    }
+    NSInteger selectedFID = homeManager.timelineSourceForumFilterID;
+    if (selectedFID > 0) {
+        NSNumber *selectedKey = @(selectedFID);
+        if (!sources[selectedKey]) {
+            sources[selectedKey] = forumNames[selectedKey] ?: [NSString stringWithFormat:@"板块 %ld", (long)selectedFID];
         }
     }
     return sources.copy;
@@ -375,17 +506,20 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
         return;
     }
     czzHomeViewManager *homeManager = [self resolvedHomeViewManager];
+    [homeManager syncTimelineSelectionIfNeeded];
     NSDictionary<NSNumber *, NSString *> *sources = [self sourceForumNames];
-    NSInteger selectedFID = homeManager.timelineSourceForumFilterID;
-    if (sources.count > 0 && selectedFID > 0 && !sources[@(selectedFID)]) {
-        homeManager.timelineSourceForumFilterID = 0;
-        selectedFID = 0;
-    }
     self.currentSourceForumNames = sources;
     self.currentSortedSourceForumIDs = [self sortedSourceForumIDsFromDictionary:sources];
 
     czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
     self.timelineNameLabel.text = [czzTimelineManager displayTitleForTimeline:timeline] ?: @"时间线";
+    if (self.isFetchingTimelineList && [self hasCachedTimelineList]) {
+        self.timelineSubtitleLabel.text = @"正在刷新时间线公告和来源板块…";
+    } else if (homeManager.isLoadingTimeline) {
+        self.timelineSubtitleLabel.text = @"正在加载当前时间线…";
+    } else {
+        self.timelineSubtitleLabel.text = @"来源板块来自当前时间线已加载的所有页面。";
+    }
     BOOL timelineMode = homeManager.isShowingLatestResponse;
     [self.openTimelineButton setTitleText:timelineMode ? @"返回时间线" : @"打开时间线"];
     [self.openTimelineButton setSymbolName:timelineMode ? @"arrow.right.circle" : @"clock"];
@@ -432,14 +566,30 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == CIVTimelineSettingsSectionNotice) {
-        return 1;
+        return [self hasLoadError] ? 2 : 1;
     }
     return 1 + self.currentSortedSourceForumIDs.count;
 }
 
 - (NSString *)noticeText {
+    if (self.isFetchingTimelineList && ![self hasCachedTimelineList]) {
+        return @"正在加载时间线公告…";
+    }
+    if (self.timelineListError && ![self hasCachedTimelineList]) {
+        return @"时间线公告加载失败。";
+    }
     czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
     return [timeline.notice stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+}
+
+- (BOOL)noticeIsPlaceholder {
+    if (self.isFetchingTimelineList && ![self hasCachedTimelineList]) {
+        return YES;
+    }
+    if (self.timelineListError && ![self hasCachedTimelineList]) {
+        return YES;
+    }
+    return [self noticeText].length == 0;
 }
 
 - (NSString *)sectionTitleForSection:(NSInteger)section {
@@ -453,12 +603,30 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 }
 
 - (NSString *)sourceForumFooterText {
-    NSInteger selectedFID = [self resolvedHomeViewManager].timelineSourceForumFilterID;
-    if (self.currentSourceForumNames.count > 0) {
-        return @"仅筛选当前已加载的时间线串。";
+    czzHomeViewManager *homeManager = [self resolvedHomeViewManager];
+    NSInteger selectedFID = homeManager.timelineSourceForumFilterID;
+    NSInteger selectedTimelineID = [czzTimelineManager sharedManager].selectedTimelineID;
+    BOOL hasLoadedPages = homeManager.timelineLoadedSourceForumIDs.count > 0;
+    BOOL timelineLoaded = [homeManager hasLoadedTimelineDataForTimelineID:selectedTimelineID];
+    if (homeManager.isLoadingTimeline) {
+        return hasLoadedPages
+            ? @"正在加载更多来源板块…"
+            : @"正在加载时间线…";
+    }
+    if (self.isFetchingTimelineList && ![self hasCachedTimelineList] && self.currentSourceForumNames.count == 0) {
+        return @"正在加载时间线…";
+    }
+    if (timelineLoaded && self.currentSourceForumNames.count > 0) {
+        return @"来源板块来自当前时间线已加载的所有页面。";
     }
     if (selectedFID > 0) {
-        return [NSString stringWithFormat:@"当前筛选：板块 %ld（时间线加载后生效）。", (long)selectedFID];
+        return [NSString stringWithFormat:@"当前筛选：板块 %ld（等待当前时间线加载）。", (long)selectedFID];
+    }
+    if (timelineLoaded) {
+        return @"当前已加载页面没有可筛选的来源板块。";
+    }
+    if ([self hasLoadError]) {
+        return @"时间线加载失败，点击上方提示重试。";
     }
     return @"当前时间线尚未加载。打开时间线后可按来源板块筛选。";
 }
@@ -497,9 +665,19 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == CIVTimelineSettingsSectionNotice) {
         CIVTimelineNoticeCell *cell = [tableView dequeueReusableCellWithIdentifier:kTimelineNoticeCellIdentifier forIndexPath:indexPath];
+        if (indexPath.row > 0) {
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            NSString *errorText = [self loadErrorMessage] ?: @"加载失败，点击重试。";
+            [cell configureWithText:errorText isEmptyState:NO];
+            cell.accessibilityTraits = UIAccessibilityTraitButton;
+            return cell;
+        }
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.accessibilityTraits = UIAccessibilityTraitStaticText;
         NSString *notice = [self noticeText];
         BOOL empty = notice.length == 0;
-        [cell configureWithText:empty ? @"当前时间线暂无公告。" : notice isEmptyState:empty];
+        BOOL placeholder = empty || [self noticeIsPlaceholder];
+        [cell configureWithText:empty ? @"当前时间线暂无公告。" : notice isEmptyState:placeholder];
         return cell;
     }
 
@@ -522,6 +700,12 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == CIVTimelineSettingsSectionNotice) {
+        if (indexPath.row > 0 && [self hasLoadError]) {
+            [self retryTimelineLoading];
+        }
+        return;
+    }
     if (indexPath.section != CIVTimelineSettingsSectionSourceForums) {
         return;
     }

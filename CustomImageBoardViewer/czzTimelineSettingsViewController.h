@@ -15,6 +15,7 @@
 - (NSDictionary<NSNumber *, NSString *> *)sourceForumNames;
 - (NSArray<NSNumber *> *)sortedSourceForumIDs;
 - (void)reloadContent;
+- (void)loadMissingTimelineDataIfNeeded;
 - (void)selectSourceForumFilterID:(NSInteger)filterID;
 - (IBAction)openTimelineAction:(id)sender;
 
