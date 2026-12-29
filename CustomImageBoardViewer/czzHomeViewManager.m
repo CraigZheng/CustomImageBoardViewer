@@ -15,6 +15,8 @@
 #import "czzTimelineManager.h"
 #import "czzTimeline.h"
 
+NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewManagerContentDidChangeNotification";
+
 @interface czzHomeViewManager ()
 @property (nonatomic, assign) BOOL isDownloading;
 @property (nonatomic, strong) LatestResponseDownloader *latestResponseDownloader;
@@ -74,6 +76,15 @@
     [self.downloader stop];
     self.latestResponseDownloader.pageNumber = MAX(1, self.pageNumber);
     [self.latestResponseDownloader start];
+}
+
+- (void)showTimelinePreservingSourceForumFilter {
+    BOOL wasShowingTimeline = self.isShowingLatestResponse;
+    self.isShowingLatestResponse = YES;
+    if (!wasShowingTimeline) {
+        [self refresh];
+    }
+    [self reloadData];
 }
 
 - (void)loadPreviousPage {
@@ -227,6 +238,8 @@
       self.pageNumber = downloader.pageNumber;
     }
   }
+  [[NSNotificationCenter defaultCenter] postNotificationName:kHomeViewManagerContentDidChangeNotification
+                                                      object:self];
   if ([self.delegate respondsToSelector:@selector(homeViewManager:threadListProcessed:newThreads:allThreads:)]) {
     [self.delegate homeViewManager:self threadListProcessed:success newThreads:self.lastBatchOfThreads allThreads:self.threads];
   }

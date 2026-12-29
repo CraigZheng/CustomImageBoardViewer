@@ -49,8 +49,6 @@
 @property (strong, nonatomic) UIBarButtonItem *numberBarButton;
 @property (strong, nonatomic) CIVPageButton *pageButton;
 @property (strong, nonatomic) UILabel *hostSubtitleLabel;
-@property (strong, nonatomic) UILabel *timelineNoticeLabel;
-@property (strong, nonatomic) UIButton *timelineFilterButton;
 @property (strong, nonatomic) UIView *homeTableHeaderView;
 @property (weak, nonatomic) UIView *postManagerViewContainer;
 @property (strong, nonatomic) czzForum *selectedForum;
@@ -58,9 +56,6 @@
 @property (strong, nonatomic) czzHomeTableViewManager *homeTableViewManager;
 @property (strong, nonatomic) czzOnScreenImageManagerViewController *onScreenImageManagerViewController;
 @property (strong, nonatomic) czzMiniThreadViewController *miniThreadView;
-- (NSDictionary<NSNumber *, NSString *> *)timelineSourceForumNames;
-- (void)updateHomeHeaderContent;
-- (void)timelineFilterAction:(id)sender;
 @end
 
 @implementation czzHomeViewController
@@ -170,17 +165,11 @@ static CGFloat const kHomeContainerInset = 8;
   header.backgroundColor = [CIVPalette canvas];
   self.homeTableHeaderView = header;
 
-  UIStackView *stack = [[UIStackView alloc] init];
-  stack.translatesAutoresizingMaskIntoConstraints = NO;
-  stack.axis = UILayoutConstraintAxisVertical;
-  stack.alignment = UIStackViewAlignmentFill;
-  stack.spacing = 6;
-  [header addSubview:stack];
-
   UIImageView *globeView = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"globe" pointSize:13 weight:UIImageSymbolWeightMedium]];
   globeView.translatesAutoresizingMaskIntoConstraints = NO;
   globeView.tintColor = [CIVPalette tertiaryInk];
   globeView.contentMode = UIViewContentModeScaleAspectFit;
+  [header addSubview:globeView];
 
   UILabel *hostLabel = [[UILabel alloc] init];
   hostLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -190,54 +179,16 @@ static CGFloat const kHomeContainerInset = 8;
   hostLabel.numberOfLines = 1;
   hostLabel.text = @"X岛 · www.nmbxd1.com";
   self.hostSubtitleLabel = hostLabel;
-
-  UIStackView *hostRow = [[UIStackView alloc] initWithArrangedSubviews:@[globeView, hostLabel]];
-  hostRow.axis = UILayoutConstraintAxisHorizontal;
-  hostRow.alignment = UIStackViewAlignmentCenter;
-  hostRow.spacing = 6;
-  [stack addArrangedSubview:hostRow];
-
-  UILabel *noticeLabel = [[UILabel alloc] init];
-  noticeLabel.translatesAutoresizingMaskIntoConstraints = NO;
-  noticeLabel.font = [CIVTypography caption];
-  noticeLabel.adjustsFontForContentSizeCategory = YES;
-  noticeLabel.textColor = [CIVPalette secondaryInk];
-  noticeLabel.numberOfLines = 0;
-  noticeLabel.hidden = YES;
-  self.timelineNoticeLabel = noticeLabel;
-  [stack addArrangedSubview:noticeLabel];
-
-  UIButton *filterButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  filterButton.translatesAutoresizingMaskIntoConstraints = NO;
-  filterButton.titleLabel.font = [CIVTypography caption];
-  filterButton.titleLabel.adjustsFontForContentSizeCategory = YES;
-  [filterButton setTitleColor:[CIVPalette accentInk] forState:UIControlStateNormal];
-  [filterButton setImage:[CIVIcon imageWithSystemName:@"line.3.horizontal.decrease.circle" pointSize:13 weight:UIImageSymbolWeightMedium] forState:UIControlStateNormal];
-  filterButton.tintColor = [CIVPalette accentInk];
-  filterButton.contentEdgeInsets = UIEdgeInsetsMake(6, 10, 6, 10);
-  filterButton.imageEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 5);
-  filterButton.backgroundColor = [CIVPalette surface2];
-  filterButton.layer.cornerRadius = 12;
-  filterButton.layer.cornerCurve = kCACornerCurveContinuous;
-  filterButton.hidden = YES;
-  filterButton.accessibilityLabel = @"筛选时间线来源板块";
-  [filterButton addTarget:self action:@selector(timelineFilterAction:) forControlEvents:UIControlEventTouchUpInside];
-  self.timelineFilterButton = filterButton;
-
-  UIView *spacer = [[UIView alloc] init];
-  [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-  UIStackView *filterRow = [[UIStackView alloc] initWithArrangedSubviews:@[filterButton, spacer]];
-  filterRow.axis = UILayoutConstraintAxisHorizontal;
-  filterRow.alignment = UIStackViewAlignmentCenter;
-  [stack addArrangedSubview:filterRow];
+  [header addSubview:hostLabel];
 
   [NSLayoutConstraint activateConstraints:@[
-    [stack.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
-    [stack.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
-    [stack.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
-    [stack.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-6],
+    [globeView.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+    [globeView.centerYAnchor constraintEqualToAnchor:header.centerYAnchor],
     [globeView.widthAnchor constraintEqualToConstant:16],
-    [globeView.heightAnchor constraintEqualToConstant:16]
+    [globeView.heightAnchor constraintEqualToConstant:16],
+    [hostLabel.leadingAnchor constraintEqualToAnchor:globeView.trailingAnchor constant:6],
+    [hostLabel.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-16],
+    [hostLabel.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
   ]];
   self.threadTableView.tableHeaderView = header;
 }
@@ -373,7 +324,6 @@ static CGFloat const kHomeContainerInset = 8;
     [self.pageButton setTitleText:[NSString stringWithFormat:@"第 %ld 页", (long)self.homeViewManager.pageNumber]];
     NSString *host = [[NSURL URLWithString:czzSettingsCentre.sharedInstance.activeHost] host];
     self.hostSubtitleLabel.text = [NSString stringWithFormat:@"X岛 · %@", host.length ? host : @"本机"];
-    [self updateHomeHeaderContent];
     self.navigationItem.backBarButtonItem.title = @"主页";
     [self.homeTableViewManager reloadData];
     [self.view setNeedsLayout];
@@ -383,106 +333,13 @@ static CGFloat const kHomeContainerInset = 8;
     [super viewDidLayoutSubviews];
     if (self.homeTableHeaderView) {
         CGFloat width = CGRectGetWidth(self.threadTableView.bounds);
-        if (width > 0) {
-            CGSize fitted = [self.homeTableHeaderView systemLayoutSizeFittingSize:CGSizeMake(width, 0)
-                                               withHorizontalFittingPriority:UILayoutPriorityRequired
-                                                     verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-            CGRect frame = self.homeTableHeaderView.frame;
-            CGFloat height = MAX(38, fitted.height);
-            if (fabs(CGRectGetWidth(frame) - width) > 0.5 || fabs(CGRectGetHeight(frame) - height) > 0.5) {
-                frame.size = CGSizeMake(width, height);
-                self.homeTableHeaderView.frame = frame;
-                [self.homeTableHeaderView layoutIfNeeded];
-                self.threadTableView.tableHeaderView = self.homeTableHeaderView;
-            }
+        CGRect frame = self.homeTableHeaderView.frame;
+        if (CGRectGetWidth(frame) != width) {
+            frame.size.width = width;
+            self.homeTableHeaderView.frame = frame;
+            self.threadTableView.tableHeaderView = self.homeTableHeaderView;
         }
     }
-}
-
-- (NSDictionary<NSNumber *, NSString *> *)timelineSourceForumNames {
-    NSMutableDictionary<NSNumber *, NSString *> *forumNames = [NSMutableDictionary new];
-    for (czzForum *forum in [czzForumManager sharedManager].forums) {
-        if (forum.name.length) {
-            forumNames[@(forum.forumID)] = forum.name;
-        }
-    }
-    NSMutableDictionary<NSNumber *, NSString *> *sources = [NSMutableDictionary new];
-    for (czzThread *thread in self.homeViewManager.latestResponses.threads) {
-        if (thread.fid <= 0) {
-            continue;
-        }
-        NSNumber *key = @(thread.fid);
-        if (!sources[key]) {
-            sources[key] = forumNames[key] ?: [NSString stringWithFormat:@"板块 %ld", (long)thread.fid];
-        }
-    }
-    return sources.copy;
-}
-
-- (void)updateHomeHeaderContent {
-    BOOL timelineMode = self.homeViewManager.isShowingLatestResponse;
-    self.timelineNoticeLabel.hidden = YES;
-    self.timelineNoticeLabel.text = nil;
-    self.timelineFilterButton.hidden = YES;
-    if (!timelineMode) {
-        return;
-    }
-    czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
-    NSString *notice = [timeline.notice stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (notice.length) {
-        self.timelineNoticeLabel.text = [NSString stringWithFormat:@"公告：%@", notice];
-        self.timelineNoticeLabel.hidden = NO;
-    }
-    NSDictionary<NSNumber *, NSString *> *sources = [self timelineSourceForumNames];
-    if (!sources.count) {
-        return;
-    }
-    NSInteger selectedFID = self.homeViewManager.timelineSourceForumFilterID;
-    if (selectedFID > 0 && !sources[@(selectedFID)]) {
-        self.homeViewManager.timelineSourceForumFilterID = 0;
-        selectedFID = 0;
-    }
-    NSString *title = selectedFID > 0
-        ? [NSString stringWithFormat:@"来源：%@", sources[@(selectedFID)] ?: [NSString stringWithFormat:@"板块 %ld", (long)selectedFID]]
-        : @"全部板块";
-    [self.timelineFilterButton setTitle:title forState:UIControlStateNormal];
-    self.timelineFilterButton.hidden = NO;
-}
-
-- (void)timelineFilterAction:(id)sender {
-    NSDictionary<NSNumber *, NSString *> *sources = [self timelineSourceForumNames];
-    if (!sources.count) {
-        return;
-    }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"筛选来源板块"
-                                                                   message:@"仅筛选当前已加载的时间线串"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    __weak typeof(self) weakSelf = self;
-    NSInteger current = self.homeViewManager.timelineSourceForumFilterID;
-    [sheet addAction:[UIAlertAction actionWithTitle:(current == 0 ? @"✓ 全部" : @"全部")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) {
-        weakSelf.homeViewManager.timelineSourceForumFilterID = 0;
-        [weakSelf updateTableView];
-    }]];
-    NSArray<NSNumber *> *keys = [sources.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
-        return [sources[a] compare:sources[b]];
-    }];
-    for (NSNumber *key in keys) {
-        NSString *name = sources[key];
-        NSString *title = key.integerValue == current ? [NSString stringWithFormat:@"✓ %@", name] : name;
-        [sheet addAction:[UIAlertAction actionWithTitle:title
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-            weakSelf.homeViewManager.timelineSourceForumFilterID = key.integerValue;
-            [weakSelf updateTableView];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.view;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
-                                                                CGRectGetMidY(self.view.bounds), 1, 1);
-    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 #pragma mark - ButtonActions
@@ -549,20 +406,8 @@ static CGFloat const kHomeContainerInset = 8;
 }
 
 -(IBAction)moreInfoAction:(id)sender {
-    if (self.homeViewManager.isShowingLatestResponse) {
-        czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
-        NSString *notice = [timeline.notice stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if (notice.length) {
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:timeline.displayName.length ? timeline.displayName : @"时间线"
-                                                                           message:notice
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-            [self presentViewController:alert animated:YES completion:nil];
-            return;
-        }
-    }
     czzMoreInfoViewController *moreInfoViewController = [czzMoreInfoViewController new];
-    moreInfoViewController.forum = self.homeViewManager.forum;
+    moreInfoViewController.forum = self.homeViewManager.isShowingLatestResponse ? nil : self.homeViewManager.forum;
     UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:moreInfoViewController];
     navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
     [NavigationManager.delegate presentViewController:navigationController
@@ -604,7 +449,7 @@ static CGFloat const kHomeContainerInset = 8;
 }
 
 - (void)homeViewManagerWantsToReload:(czzHomeViewManager *)manager {
-    if (manager.threads.count) {
+    if (self.isViewLoaded) {
         [self updateTableView];
     }
 }

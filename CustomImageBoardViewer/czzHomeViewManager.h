@@ -14,6 +14,8 @@
 
 #import <Foundation/Foundation.h>
 
+extern NSString * const kHomeViewManagerContentDidChangeNotification;
+
 @class czzHomeViewManager, ContentPage;
 @protocol czzHomeViewManagerDelegate <NSObject>
 @optional
@@ -60,6 +62,8 @@
 // Upper bound applied to page requests. Thread view overrides this in PO mode
 // because the PO page count is not derived from the total ReplyCount.
 - (NSInteger)maximumPageNumberForLoading;
+// Switches Home to the selected timeline without clearing the source-forum filter.
+- (void)showTimelinePreservingSourceForumFilter;
 - (void)loadLatestResponse;
 - (void)removeAll;
 
