@@ -362,4 +362,45 @@
     XCTAssertEqual(filteredThreads.firstObject.fid, 17);
 }
 
+- (void)testTimelineSettingsSectionHeadersDisplayEachTitleOnce {
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    homeManager.latestResponses = [self pageWithFIDs:@[@4]];
+    czzTimelineSettingsViewController *controller = [czzTimelineSettingsViewController new];
+    controller.homeViewManager = homeManager;
+    [controller loadViewIfNeeded];
+
+    UINavigationController *navigationController =
+        [[UINavigationController alloc] initWithRootViewController:controller];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = navigationController;
+    [window makeKeyAndVisible];
+    [navigationController.view layoutIfNeeded];
+    [controller.view layoutIfNeeded];
+    [controller.tableView layoutIfNeeded];
+
+    NSDictionary<NSNumber *, NSString *> *sectionTitles = @{
+        @0: @"公告",
+        @1: @"来源板块"
+    };
+    for (NSNumber *sectionNumber in sectionTitles) {
+        NSInteger section = sectionNumber.integerValue;
+        UITableViewHeaderFooterView *header = [controller.tableView headerViewForSection:section];
+        XCTAssertNotNil(header, @"section %ld header must be visible", (long)section);
+
+        NSMutableArray<NSString *> *texts = [NSMutableArray new];
+        [self collectVisibleLabelTexts:header into:texts];
+        NSUInteger matches = 0;
+        for (NSString *text in texts) {
+            if ([text isEqualToString:sectionTitles[sectionNumber]]) {
+                matches++;
+            }
+        }
+        XCTAssertEqual(matches, 1u,
+                       @"section %ld header must display \"%@\" exactly once, got %@",
+                       (long)section, sectionTitles[sectionNumber], texts);
+    }
+    window.hidden = YES;
+}
+
 @end

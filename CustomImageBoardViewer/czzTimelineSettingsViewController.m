@@ -442,7 +442,7 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
     return [timeline.notice stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+- (NSString *)sectionTitleForSection:(NSInteger)section {
     if (section == CIVTimelineSettingsSectionNotice) {
         return @"公告";
     }
@@ -468,7 +468,7 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
     if (!header) {
         header = [[CIVTimelineSettingsSectionView alloc] initWithReuseIdentifier:kTimelineSectionHeaderIdentifier];
     }
-    [header configureWithText:[self tableView:tableView titleForHeaderInSection:section]
+    [header configureWithText:[self sectionTitleForSection:section]
                         color:[CIVPalette secondaryInk]];
     return header;
 }
