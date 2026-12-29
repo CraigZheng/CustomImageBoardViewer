@@ -211,6 +211,14 @@
     XCTAssertEqual(found.actions.count, 2u);
 }
 
+- (void)settleComposer:(czzPostViewController *)controller {
+    [controller.view layoutIfNeeded];
+    [CATransaction flush];
+    // Let delayed keyboard animation completions finish before the next step.
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    XCTAssertFalse([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue]);
+}
+
 - (UIImage *)sampleImage {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(8, 8), YES, 1.0);
     [[UIColor redColor] setFill];
@@ -784,11 +792,16 @@
         CGFloat neededBottom = CGRectGetMaxY([self statusChipRectInScrollView:scrollView controller:controller]) + 12;
         [self pinComposerScrollView:scrollView toHeight:neededBottom + 8];
         [controller.view layoutIfNeeded];
+        [self settleComposer:controller];
         scrollView.contentOffset = CGPointMake(0, 70);
 
-        // The image attachment schedules a deferred adjustment because the
-        // image slot collapses and status chips update after layout.
-        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        // Attach again after setting the stale offset so the assertion always
+        // observes a newly scheduled deferred adjustment.
+        [controller setValue:nil forKey:@"pickedImageData"];
+        [controller setValue:png forKey:@"pickedImageData"];
+        scrollView.contentOffset = CGPointMake(0, 70);
+        XCTAssertTrue([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue]);
+        [self settleComposer:controller];
 
         XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 0, 0.5,
                                    @"mode %ld should return to the top after attaching an image", (long)mode);
@@ -835,6 +848,7 @@
     [self pinComposerScrollView:scrollView toHeight:neededBottom + 8];
     [controller.view layoutIfNeeded];
     [self simulateKeyboardDidShowForController:controller];
+    [self settleComposer:controller];
     XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 0, 0.5);
 
     scrollView.contentOffset = CGPointMake(0, 24);
