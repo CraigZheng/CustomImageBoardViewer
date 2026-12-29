@@ -281,6 +281,14 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
                                            selector:@selector(settingsDidChangedNotification:)
                                                name:settingsChangedNotification
                                              object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(timelineDidChangeNotification:)
+                                               name:kSelectedTimelineDidChangeNotification
+                                             object:nil];
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -293,6 +301,13 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
 
 - (void)settingsDidChangedNotification:(NSNotification *)notification {
     [self prepareCommands];
+    [self.settingsTableView reloadData];
+}
+
+- (void)timelineDidChangeNotification:(NSNotification *)notification {
+    if (!self.isViewLoaded) {
+        return;
+    }
     [self.settingsTableView reloadData];
 }
 
@@ -396,7 +411,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         symbol = @"clock";
     } else if ([command isEqualToString:kTimelineCommand]) {
         symbol = @"clock.arrow.circlepath";
-        detail = [czzTimelineManager sharedManager].selectedTimeline.displayName ?: @"综合线";
+        detail = [czzTimelineManager displayTitleForTimeline:[czzTimelineManager sharedManager].selectedTimeline];
         showChevron = YES;
     } else if ([command isEqualToString:kImageManagerCommand]) {
         symbol = @"photo.on.rectangle";
@@ -563,9 +578,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         [self.navigationController pushViewController:[czzMyPostsViewController new] animated:YES];
     } else if ([command isEqualToString:kTimelineCommand]) {
         [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
-            [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
-                                                                object:self
-                                                              userInfo:@{kPickedTimeline: @YES}];
+            [[czzHomeViewManager sharedManager] activateTimelineForSelection:NO];
         }];
     } else if ([command isEqualToString:kMarkerManagerCommand]) {
         AddMarkerViewController *markerViewController = [[AddMarkerViewController alloc] initWithStyle:UITableViewStylePlain];

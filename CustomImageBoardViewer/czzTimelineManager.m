@@ -9,6 +9,10 @@
 #import "czzSettingsCentre.h"
 
 NSString * const kSelectedTimelineDidChangeNotification = @"czzSelectedTimelineDidChangeNotification";
+NSString * const kTimelineChangeReasonKey = @"czzTimelineChangeReason";
+NSString * const kTimelineChangeReasonSelection = @"selection";
+NSString * const kTimelineChangeReasonReload = @"reload";
+NSString * const kTimelineChangeReasonMetadata = @"metadata";
 static NSString * const kCachedTimelinesKey = @"czzCachedTimelines.v1";
 static NSString * const kSelectedTimelineIDKey = @"czzSelectedTimelineID";
 static NSString * const kCachedTimelinesTimestampKey = @"czzCachedTimelinesTimestamp";
@@ -120,8 +124,7 @@ static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
     [[NSUserDefaults standardUserDefaults] setInteger:timelineID forKey:kSelectedTimelineIDKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
     if (changed) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kSelectedTimelineDidChangeNotification
-                                                            object:self];
+        [self postTimelineChangeNotificationWithReason:kTimelineChangeReasonSelection];
     }
 }
 
@@ -129,8 +132,32 @@ static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
     [self loadCachedTimelines];
     NSInteger selected = [[NSUserDefaults standardUserDefaults] integerForKey:kSelectedTimelineIDKey];
     _mutableSelectedTimelineID = selected > 0 ? selected : 1;
-    [[NSNotificationCenter defaultCenter] postNotificationName:kSelectedTimelineDidChangeNotification
-                                                        object:self];
+    [self postTimelineChangeNotificationWithReason:kTimelineChangeReasonReload];
+}
+
+- (void)postTimelineChangeNotificationWithReason:(NSString *)reason {
+    NSDictionary *userInfo = reason.length ? @{kTimelineChangeReasonKey: reason} : nil;
+    void (^post)(void) = ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:kSelectedTimelineDidChangeNotification
+                                                            object:self
+                                                          userInfo:userInfo];
+    };
+    if ([NSThread isMainThread]) {
+        post();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), post);
+    }
+}
+
+- (void)notifyIfSelectedTimelineDisplayChangedFromTitle:(NSString *)previousTitle
+                                                  notice:(NSString *)previousNotice {
+    czzTimeline *selected = [self selectedTimeline];
+    NSString *currentTitle = [czzTimelineManager displayTitleForTimeline:selected];
+    NSString *currentNotice = selected.notice ?: @"";
+    if (![previousTitle isEqualToString:currentTitle] ||
+        ![previousNotice isEqualToString:currentNotice]) {
+        [self postTimelineChangeNotificationWithReason:kTimelineChangeReasonMetadata];
+    }
 }
 
 - (czzTimeline *)timelineWithID:(NSInteger)timelineID {
@@ -216,8 +243,13 @@ static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
             }
             return;
         }
+        czzTimeline *previousSelected = [self selectedTimeline];
+        NSString *previousTitle = [czzTimelineManager displayTitleForTimeline:previousSelected];
+        NSString *previousNotice = previousSelected.notice ?: @"";
+
         self.mutableTimelines = timelines;
         [self saveCachedTimelines];
+        [self notifyIfSelectedTimelineDisplayChangedFromTitle:previousTitle notice:previousNotice];
         if (completion) {
             completion(timelines, nil);
         }

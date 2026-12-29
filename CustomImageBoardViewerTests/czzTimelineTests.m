@@ -11,11 +11,24 @@
 #import "czzHomeViewManager.h"
 #import "czzForumsViewController.h"
 #import "czzTimelineSettingsViewController.h"
+#import "czzSettingsViewController.h"
 #import "czzThread.h"
+#import "czzAPIClient.h"
+
+@interface CZAPIMockURLProtocol : NSURLProtocol
++ (void)setHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay))handler;
++ (void)reset;
+@end
 
 @interface czzTimelineTests : XCTestCase
 @property (nonatomic, strong) NSArray<czzTimeline *> *savedTimelines;
 @property (nonatomic, assign) NSInteger savedSelectedTimelineID;
+@property (nonatomic, assign) NSTimeInterval savedCachedTimelinesTimestamp;
+@property (nonatomic, copy) id savedDefaultsSelectedTimelineID;
+@property (nonatomic, copy) id savedDefaultsCachedTimelines;
+@property (nonatomic, copy) id savedDefaultsCachedTimelinesTimestamp;
+@property (nonatomic, copy) NSString *savedTimelineURL;
+@property (nonatomic, strong) UIWindow *testWindow;
 @end
 
 @implementation czzTimelineTests
@@ -25,14 +38,40 @@
     czzTimelineManager *manager = [czzTimelineManager sharedManager];
     self.savedTimelines = [manager valueForKey:@"mutableTimelines"];
     self.savedSelectedTimelineID = manager.selectedTimelineID;
+    self.savedCachedTimelinesTimestamp = [(NSNumber *)[manager valueForKey:@"cachedTimelinesTimestamp"] doubleValue];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    self.savedDefaultsSelectedTimelineID = [defaults objectForKey:@"czzSelectedTimelineID"];
+    self.savedDefaultsCachedTimelines = [defaults objectForKey:@"czzCachedTimelines.v1"];
+    self.savedDefaultsCachedTimelinesTimestamp = [defaults objectForKey:@"czzCachedTimelinesTimestamp"];
+    self.savedTimelineURL = settingCentre.timeline_url;
 }
 
 - (void)tearDown {
+    if (self.testWindow) {
+        self.testWindow.hidden = YES;
+        self.testWindow.rootViewController = nil;
+        self.testWindow = nil;
+    }
+    settingCentre.timeline_url = self.savedTimelineURL;
     czzTimelineManager *manager = [czzTimelineManager sharedManager];
     [manager setValue:self.savedTimelines forKey:@"mutableTimelines"];
-    if (self.savedSelectedTimelineID > 0) {
-        [manager selectTimelineID:self.savedSelectedTimelineID];
+    [manager setValue:@(self.savedCachedTimelinesTimestamp) forKey:@"cachedTimelinesTimestamp"];
+    [manager setValue:@(self.savedSelectedTimelineID) forKey:@"mutableSelectedTimelineID"];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    void (^restore)(NSString *, id) = ^(NSString *key, id value) {
+        if (value) {
+            [defaults setObject:value forKey:key];
+        } else {
+            [defaults removeObjectForKey:key];
+        }
+    };
+    restore(@"czzSelectedTimelineID", self.savedDefaultsSelectedTimelineID);
+    restore(@"czzCachedTimelines.v1", self.savedDefaultsCachedTimelines);
+    restore(@"czzCachedTimelinesTimestamp", self.savedDefaultsCachedTimelinesTimestamp);
+    if (!self.savedDefaultsSelectedTimelineID) {
+        [defaults removeObjectForKey:@"czzSelectedTimelineID"];
     }
+    [defaults synchronize];
     [super tearDown];
 }
 
@@ -401,6 +440,346 @@
                        (long)section, sectionTitles[sectionNumber], texts);
     }
     window.hidden = YES;
+}
+
+#pragma mark - Timeline selection sync helpers
+
+- (NSArray<czzTimeline *> *)installTimelineListFixture {
+    NSError *error = nil;
+    NSArray<czzTimeline *> *timelines = [czzTimelineManager timelinesFromData:[self fixtureNamed:@"nmbxd1-getTimelineList"]
+                                                                         error:&error];
+    XCTAssertNil(error);
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    [manager setValue:timelines forKey:@"mutableTimelines"];
+    [manager setValue:@([[NSDate date] timeIntervalSince1970]) forKey:@"cachedTimelinesTimestamp"];
+    return timelines;
+}
+
+- (void)hostViewControllerInWindow:(UIViewController *)controller {
+    if (self.testWindow) {
+        self.testWindow.hidden = YES;
+        self.testWindow.rootViewController = nil;
+    }
+    UINavigationController *navigationController =
+        [[UINavigationController alloc] initWithRootViewController:controller];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = navigationController;
+    [window makeKeyAndVisible];
+    self.testWindow = window;
+    [controller loadViewIfNeeded];
+    [navigationController.view layoutIfNeeded];
+    [controller.view layoutIfNeeded];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+
+- (czzForumsViewController *)loadedForumsViewController {
+    czzForumsViewController *forums = [[czzForumsViewController alloc] initWithStyle:UITableViewStylePlain];
+    // Prevent viewDidLoad from starting a forum-list download.
+    [forums setValue:[NSDate date] forKey:@"lastUpdateTime"];
+    [forums loadViewIfNeeded];
+    return forums;
+}
+
+- (czzTimelineSettingsViewController *)loadedChildPage {
+    czzHomeViewManager *homeManager = [czzHomeViewManager new];
+    homeManager.isShowingLatestResponse = YES;
+    homeManager.latestResponses = [self pageWithFIDs:@[@4]];
+    czzTimelineSettingsViewController *child = [czzTimelineSettingsViewController new];
+    child.homeViewManager = homeManager;
+    [child loadViewIfNeeded];
+    return child;
+}
+
+- (NSArray<NSString *> *)visibleTextsInCell:(UITableViewCell *)cell {
+    NSMutableArray<NSString *> *texts = [NSMutableArray new];
+    [self collectVisibleLabelTexts:cell.contentView into:texts];
+    return texts;
+}
+
+- (NSIndexPath *)timelineMenuRowIndexPath:(czzForumsViewController *)forums {
+    for (NSInteger section = 0; section < [forums numberOfSectionsInTableView:forums.tableView]; section++) {
+        NSInteger rows = [forums tableView:forums.tableView numberOfRowsInSection:section];
+        for (NSInteger row = 0; row < rows; row++) {
+            NSIndexPath *path = [NSIndexPath indexPathForRow:row inSection:section];
+            UITableViewCell *cell = [forums tableView:forums.tableView cellForRowAtIndexPath:path];
+            for (NSString *text in [self visibleTextsInCell:cell]) {
+                if ([text hasPrefix:@"时间线 · "]) {
+                    return path;
+                }
+            }
+        }
+    }
+    return nil;
+}
+
+- (NSString *)timelineMenuTitle:(czzForumsViewController *)forums {
+    NSIndexPath *path = [self timelineMenuRowIndexPath:forums];
+    XCTAssertNotNil(path, @"menu should expose the timeline row");
+    if (!path) {
+        return nil;
+    }
+    UITableViewCell *cell = [forums tableView:forums.tableView cellForRowAtIndexPath:path];
+    for (NSString *text in [self visibleTextsInCell:cell]) {
+        if ([text hasPrefix:@"时间线 · "]) {
+            return text;
+        }
+    }
+    return nil;
+}
+
+- (NSIndexPath *)settingsTimelineRowIndexPath:(czzSettingsViewController *)settings {
+    NSIndexPath *path = [self indexPathOfRowTitled:@"时间线"
+                                          inTable:settings.settingsTableView
+                                        dataSource:settings];
+    XCTAssertNotNil(path, @"settings should expose the timeline row");
+    return path;
+}
+
+- (NSArray<NSString *> *)settingsTimelineCellTexts:(czzSettingsViewController *)settings {
+    NSIndexPath *path = [self settingsTimelineRowIndexPath:settings];
+    if (!path) {
+        return @[];
+    }
+    UITableViewCell *cell = [settings tableView:settings.settingsTableView cellForRowAtIndexPath:path];
+    return [self visibleTextsInCell:cell];
+}
+
+- (NSArray<NSString *> *)childHeaderTexts:(czzTimelineSettingsViewController *)child {
+    NSMutableArray<NSString *> *texts = [NSMutableArray new];
+    [self collectVisibleLabelTexts:child.tableView.tableHeaderView into:texts];
+    return texts;
+}
+
+- (NSArray<NSString *> *)childNoticeTexts:(czzTimelineSettingsViewController *)child {
+    UITableViewCell *cell = [child tableView:child.tableView
+                     cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
+    return [self visibleTextsInCell:cell];
+}
+
+- (UIAlertController *)waitForPickerAlert {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    while ([deadline timeIntervalSinceNow] > 0) {
+        UIViewController *root = self.testWindow.rootViewController;
+        NSMutableArray<UIViewController *> *starts = [NSMutableArray new];
+        if (root) {
+            [starts addObject:root];
+        }
+        if ([root isKindOfClass:[UINavigationController class]] &&
+            ((UINavigationController *)root).topViewController) {
+            [starts addObject:((UINavigationController *)root).topViewController];
+        }
+        for (UIViewController *start in starts) {
+            UIViewController *candidate = start;
+            while (candidate.presentedViewController) {
+                candidate = candidate.presentedViewController;
+            }
+            if ([candidate isKindOfClass:[UIAlertController class]] &&
+                [((UIAlertController *)candidate).title isEqualToString:@"选择时间线"]) {
+                return (UIAlertController *)candidate;
+            }
+        }
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    XCTFail(@"timeline picker should present an alert controller");
+    return nil;
+}
+
+- (UIAlertAction *)actionInAlert:(UIAlertController *)alert containingTitle:(NSString *)title {
+    for (UIAlertAction *action in alert.actions) {
+        if ([action.title containsString:title]) {
+            return action;
+        }
+    }
+    return nil;
+}
+
+- (void)invokeAlertAction:(UIAlertAction *)action {
+    id handler = nil;
+    @try {
+        handler = [action valueForKey:@"handler"];
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    if (handler) {
+        void (^block)(UIAlertAction *) = handler;
+        block(action);
+        return;
+    }
+    SEL selector = NSSelectorFromString(@"_performActionWithSender:");
+    if ([action respondsToSelector:selector]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [action performSelector:selector withObject:nil];
+#pragma clang diagnostic pop
+        return;
+    }
+    XCTFail(@"Unable to invoke timeline picker action %@", action.title);
+}
+
+- (void)dismissAlert:(UIAlertController *)alert {
+    UIViewController *presenting = alert.presentingViewController;
+    if (presenting) {
+        XCTestExpectation *dismissed = [self expectationWithDescription:@"timeline picker dismissed"];
+        [presenting dismissViewControllerAnimated:NO completion:^{
+            [dismissed fulfill];
+        }];
+        [self waitForExpectations:@[dismissed] timeout:3.0];
+    }
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+}
+
+#pragma mark - Timeline selection stays in sync across screens
+
+- (void)testSideMenuTimelineSelectionUpdatesSettingsAndChildPage {
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    [self installTimelineListFixture];
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    [manager selectTimelineID:1];
+
+    czzForumsViewController *forums = [self loadedForumsViewController];
+    [self hostViewControllerInWindow:forums];
+    czzSettingsViewController *settings = [czzSettingsViewController new];
+    [settings loadViewIfNeeded];
+    czzTimelineSettingsViewController *child = [self loadedChildPage];
+
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 综合线");
+    XCTAssertTrue([[self settingsTimelineCellTexts:settings] containsObject:@"综合线"]);
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"综合线"]);
+    XCTAssertTrue([[self childNoticeTexts:child] containsObject:@"不包含部分特殊版块"]);
+
+    NSIndexPath *menuPath = [self timelineMenuRowIndexPath:forums];
+    XCTAssertNotNil(menuPath);
+    [forums tableView:forums.tableView didSelectRowAtIndexPath:menuPath];
+    UIAlertController *picker = [self waitForPickerAlert];
+    UIAlertAction *selectedAction = [self actionInAlert:picker containingTitle:@"综合线"];
+    XCTAssertNotNil(selectedAction);
+    XCTAssertTrue([selectedAction.title hasPrefix:@"✓ "]);
+    UIAlertAction *nonCreativeAction = [self actionInAlert:picker containingTitle:@"非创作线"];
+    XCTAssertNotNil(nonCreativeAction);
+    XCTAssertFalse([nonCreativeAction.title hasPrefix:@"✓ "]);
+
+    [self invokeAlertAction:nonCreativeAction];
+    [self dismissAlert:picker];
+
+    XCTAssertEqual(manager.selectedTimelineID, 3);
+    XCTAssertEqual([[NSUserDefaults standardUserDefaults] integerForKey:@"czzSelectedTimelineID"], 3);
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 非创作线");
+    NSArray<NSString *> *settingsTexts = [self settingsTimelineCellTexts:settings];
+    XCTAssertTrue([settingsTexts containsObject:@"非创作线"]);
+    XCTAssertFalse([settingsTexts containsObject:@"综合线"]);
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"非创作线"]);
+    XCTAssertTrue([[self childNoticeTexts:child] containsObject:@"当前时间线暂无公告。"]);
+}
+
+- (void)testSettingsTimelineSelectionUpdatesSideMenuAndChildPage {
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    [self installTimelineListFixture];
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    [manager selectTimelineID:1];
+
+    czzForumsViewController *forums = [self loadedForumsViewController];
+    czzSettingsViewController *settings = [czzSettingsViewController new];
+    [self hostViewControllerInWindow:settings];
+    czzTimelineSettingsViewController *child = [self loadedChildPage];
+
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 综合线");
+    XCTAssertTrue([[self settingsTimelineCellTexts:settings] containsObject:@"综合线"]);
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"综合线"]);
+
+    NSIndexPath *row = [self settingsTimelineRowIndexPath:settings];
+    XCTAssertNotNil(row);
+    [settings tableView:settings.settingsTableView didSelectRowAtIndexPath:row];
+    UIAlertController *picker = [self waitForPickerAlert];
+    UIAlertAction *nonCreativeAction = [self actionInAlert:picker containingTitle:@"非创作线"];
+    XCTAssertNotNil(nonCreativeAction);
+    XCTAssertFalse([nonCreativeAction.title hasPrefix:@"✓ "]);
+
+    [self invokeAlertAction:nonCreativeAction];
+    [self dismissAlert:picker];
+
+    XCTAssertEqual(manager.selectedTimelineID, 3);
+    XCTAssertEqual([[NSUserDefaults standardUserDefaults] integerForKey:@"czzSelectedTimelineID"], 3);
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 非创作线");
+    XCTAssertTrue([[self settingsTimelineCellTexts:settings] containsObject:@"非创作线"]);
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"非创作线"]);
+
+    // Presenting the picker again reflects the newly selected timeline.
+    [settings tableView:settings.settingsTableView didSelectRowAtIndexPath:row];
+    UIAlertController *pickerAgain = [self waitForPickerAlert];
+    UIAlertAction *nowSelected = [self actionInAlert:pickerAgain containingTitle:@"非创作线"];
+    XCTAssertNotNil(nowSelected);
+    XCTAssertTrue([nowSelected.title hasPrefix:@"✓ "]);
+    UIAlertAction *previouslySelected = [self actionInAlert:pickerAgain containingTitle:@"综合线"];
+    XCTAssertNotNil(previouslySelected);
+    XCTAssertFalse([previouslySelected.title hasPrefix:@"✓ "]);
+    [self dismissAlert:pickerAgain];
+}
+
+- (void)testFetchingTimelineListUpdatesViewsWhenSelectedNameOrNoticeChanges {
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    [self installTimelineListFixture];
+    settingCentre.timeline_url = @"https://www.nmbxd1.com/Api/timeline";
+    [manager selectTimelineID:1];
+
+    czzForumsViewController *forums = [self loadedForumsViewController];
+    czzSettingsViewController *settings = [czzSettingsViewController new];
+    [settings loadViewIfNeeded];
+    czzTimelineSettingsViewController *child = [self loadedChildPage];
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 综合线");
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"综合线"]);
+
+    NSMutableArray *json = [[NSJSONSerialization JSONObjectWithData:[self fixtureNamed:@"nmbxd1-getTimelineList"]
+                                                            options:NSJSONReadingMutableContainers
+                                                              error:nil] mutableCopy];
+    NSMutableDictionary *firstTimeline = [json[0] mutableCopy];
+    firstTimeline[@"display_name"] = @"综合线新版";
+    firstTimeline[@"notice"] = @"新版公告";
+    json[0] = firstTimeline;
+    NSData *responseData = [NSJSONSerialization dataWithJSONObject:json options:0 error:nil];
+
+    id previousSession = [[czzAPIClient sharedClient] valueForKey:@"session"];
+    [CZAPIMockURLProtocol reset];
+    [CZAPIMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return responseData;
+    }];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZAPIMockURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    [[czzAPIClient sharedClient] setValue:session forKey:@"session"];
+
+    __block BOOL metadataNotificationObserved = NO;
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:kSelectedTimelineDidChangeNotification
+                                                                     object:nil
+                                                                      queue:[NSOperationQueue mainQueue]
+                                                                 usingBlock:^(NSNotification *note) {
+        if ([note.userInfo[kTimelineChangeReasonKey] isEqualToString:kTimelineChangeReasonMetadata]) {
+            metadataNotificationObserved = YES;
+        }
+    }];
+
+    XCTestExpectation *fetched = [self expectationWithDescription:@"timeline list fetched"];
+    [manager fetchTimelineListWithCompletion:^(NSArray<czzTimeline *> *timelines, NSError *error) {
+        XCTAssertNil(error);
+        XCTAssertEqual(timelines.count, 7u);
+        [fetched fulfill];
+    }];
+    [self waitForExpectationsWithTimeout:5.0 handler:nil];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+
+    XCTAssertTrue(metadataNotificationObserved);
+    XCTAssertEqualObjects([self timelineMenuTitle:forums], @"时间线 · 综合线新版");
+    XCTAssertTrue([[self settingsTimelineCellTexts:settings] containsObject:@"综合线新版"]);
+    XCTAssertTrue([[self childHeaderTexts:child] containsObject:@"综合线新版"]);
+    XCTAssertTrue([[self childNoticeTexts:child] containsObject:@"新版公告"]);
+
+    [session invalidateAndCancel];
+    if (previousSession == [NSURLSession sharedSession]) {
+        [[czzAPIClient sharedClient] setValue:nil forKey:@"session"];
+    } else {
+        [[czzAPIClient sharedClient] setValue:previousSession forKey:@"session"];
+    }
+    [CZAPIMockURLProtocol reset];
 }
 
 @end

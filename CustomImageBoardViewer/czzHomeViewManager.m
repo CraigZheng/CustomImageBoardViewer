@@ -22,6 +22,7 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
 @property (nonatomic, strong) LatestResponseDownloader *latestResponseDownloader;
 @property (nonatomic, strong, readwrite) NSError *lastDownloadError;
 @property (nonatomic, strong) id timelineObserver;
+@property (nonatomic, assign) NSInteger lastActivatedSelectionTimelineID;
 @end
 
 @implementation czzHomeViewManager
@@ -45,6 +46,18 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
                                                                                object:nil
                                                                                 queue:[NSOperationQueue mainQueue]
                                                                            usingBlock:^(NSNotification * _Nonnull note) {
+        NSString *reason = note.userInfo[kTimelineChangeReasonKey];
+        if ([reason isEqualToString:kTimelineChangeReasonMetadata]) {
+            // The selection did not change; only its cached name/notice refreshed.
+            return;
+        }
+        if ([reason isEqualToString:kTimelineChangeReasonSelection]) {
+            // Picker selection from either screen enters timeline mode and
+            // reloads once, replacing the old picker -> kPickedTimeline path.
+            [weakSelf activateTimelineForSelection:YES];
+            return;
+        }
+        weakSelf.lastActivatedSelectionTimelineID = 0;
         if (weakSelf.isShowingLatestResponse) {
             [weakSelf refresh];
             [weakSelf reloadData];
@@ -84,6 +97,29 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
     if (!wasShowingTimeline) {
         [self refresh];
     }
+    [self reloadData];
+}
+
+- (void)activateTimelineForSelection:(BOOL)forceReload {
+    if (!self.delegate) {
+        return;
+    }
+    BOOL wasShowingTimeline = self.isShowingLatestResponse;
+    NSInteger selectedTimelineID = [czzTimelineManager sharedManager].selectedTimelineID;
+    // The selection notification and the picker's completion run back-to-back.
+    // Treat them as one selection so only the first call starts a download.
+    if (forceReload && self.lastActivatedSelectionTimelineID == selectedTimelineID) {
+        return;
+    }
+    if (!forceReload && wasShowingTimeline) {
+        return;
+    }
+    if (self.timelineSourceForumFilterID != 0) {
+        self.timelineSourceForumFilterID = 0;
+    }
+    self.isShowingLatestResponse = YES;
+    self.lastActivatedSelectionTimelineID = selectedTimelineID;
+    [self refresh];
     [self reloadData];
 }
 

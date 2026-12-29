@@ -327,7 +327,7 @@ typedef NS_ENUM(NSInteger, CIVTimelineSettingsSection) {
 }
 
 - (void)handleTimelineChangeNotification:(NSNotification *)notification {
-    if (!self.isViewLoaded || !self.view.window) {
+    if (!self.isViewLoaded) {
         return;
     }
     [self reloadContent];

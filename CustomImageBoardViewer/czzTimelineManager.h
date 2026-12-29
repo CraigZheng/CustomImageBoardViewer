@@ -10,6 +10,12 @@
 
 extern NSString * const kSelectedTimelineDidChangeNotification;
 
+// User-info keys/values on kSelectedTimelineDidChangeNotification.
+extern NSString * const kTimelineChangeReasonKey;
+extern NSString * const kTimelineChangeReasonSelection;
+extern NSString * const kTimelineChangeReasonReload;
+extern NSString * const kTimelineChangeReasonMetadata;
+
 @class czzTimeline;
 
 @interface czzTimelineManager : NSObject

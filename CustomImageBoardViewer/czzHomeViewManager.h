@@ -64,6 +64,10 @@ extern NSString * const kHomeViewManagerContentDidChangeNotification;
 - (NSInteger)maximumPageNumberForLoading;
 // Switches Home to the selected timeline without clearing the source-forum filter.
 - (void)showTimelinePreservingSourceForumFilter;
+// Switches Home to the selected timeline for a picker selection. A changed
+// selection forces a reload; re-picking the current timeline only switches
+// when Home was showing a forum, avoiding duplicate downloads.
+- (void)activateTimelineForSelection:(BOOL)forceReload;
 - (void)loadLatestResponse;
 - (void)removeAll;
 

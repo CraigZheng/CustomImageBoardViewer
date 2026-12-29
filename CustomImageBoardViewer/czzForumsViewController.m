@@ -186,6 +186,19 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
                                              selector:@selector(handleSettingsChangedNotification)
                                                  name:settingsChangedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:kSelectedTimelineDidChangeNotification
+                                               object:nil];
+    // The drawer reveals its existing view without necessarily calling viewWillAppear.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:SlideNavigationControllerDidReveal
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:kHomeViewManagerContentDidChangeNotification
+                                               object:nil];
     __weak typeof(self) weakSelf = self;
     self.customForumObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kCustomForumDidChangeNotification
                                                                                 object:nil
@@ -431,7 +444,7 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
     }
     if (item == [NSNull null]) {
         BOOL selected = [czzHomeViewManager sharedManager].isShowingLatestResponse;
-        NSString *name = [czzTimelineManager sharedManager].selectedTimeline.displayName ?: @"综合线";
+        NSString *name = [czzTimelineManager displayTitleForTimeline:[czzTimelineManager sharedManager].selectedTimeline];
         [cell configureWithTitle:[NSString stringWithFormat:@"时间线 · %@", name] symbol:@"clock" selected:selected favourite:NO];
         return cell;
     }
@@ -455,9 +468,7 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
     }
     if (item == [NSNull null]) {
         [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
-            [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
-                                                                object:self
-                                                              userInfo:@{kPickedTimeline: @YES}];
+            [[czzHomeViewManager sharedManager] activateTimelineForSelection:NO];
             [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
         }];
         return;
@@ -550,6 +561,13 @@ contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 }
 
 - (void)handleSettingsChangedNotification {
+    [self rebuildFilteredData];
+}
+
+- (void)handleSelectedTimelineChangedNotification:(NSNotification *)notification {
+    if (!self.isViewLoaded) {
+        return;
+    }
     [self rebuildFilteredData];
 }
 
