@@ -29,8 +29,6 @@ extern NSString * const kCZThreadSpoilerAttributeName;
 @property (assign, nonatomic) BOOL lock;
 @property (assign, nonatomic) BOOL sage;
 @property (assign, nonatomic) BOOL admin;
-// Reply count still remaining after the preview replies returned on list pages.
-@property (assign, nonatomic) NSInteger remainReplies;
 // Server-side moderation flag (Hide) and post status (e.g. "n" in ref replies).
 @property (assign, nonatomic) BOOL hidden;
 @property (strong, nonatomic) NSString *status;

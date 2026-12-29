@@ -155,14 +155,12 @@ static NSMutableArray<NSURLRequest *> *sThreadAPIRequests;
     return [NSData dataWithContentsOfFile:path];
 }
 
-- (void)testShowfParsesRemainRepliesAndHide {
+- (void)testShowfParsesHiddenAndReplyCount {
     NSData *data = [self fixtureNamed:@"nmbxd1-showf-4-page1"];
     NSArray *array = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     XCTAssertGreaterThan(array.count, 1);
     czzThread *first = [[czzThread alloc] initWithJSONDictionary:array[0]];
     czzThread *second = [[czzThread alloc] initWithJSONDictionary:array[1]];
-    XCTAssertEqual(first.remainReplies, 2);
-    XCTAssertEqual(second.remainReplies, 15);
     XCTAssertFalse(first.hidden);
     XCTAssertFalse(second.hidden);
     XCTAssertFalse(first.isTips);
@@ -325,32 +323,6 @@ static NSMutableArray<NSURLRequest *> *sThreadAPIRequests;
     [self collectVisibleLabelTexts:header into:headerTexts];
     XCTAssertTrue([headerTexts containsObject:@"Admin"]);
     XCTAssertTrue([headerTexts containsObject:@"PO"]);
-}
-
-- (void)testRemainRepliesLabelAppearsAndResetsOnReuse {
-    czzThread *thread = [[czzThread alloc] initWithJSONDictionary:@{
-        @"id": @1001, @"fid": @4, @"ReplyCount": @20, @"RemainReplies": @7,
-        @"now": @"2026-12-25(五)10:00:00", @"user_hash": @"abc1234",
-        @"name": @"无名氏", @"title": @"无标题", @"content": @"body"
-    }];
-    czzThreadViewCellFooterView *footer = [[czzThreadViewCellFooterView alloc] initWithFrame:CGRectMake(0, 0, 320, 40)];
-    footer.showRemainingReplies = YES;
-    footer.thread = thread;
-    [footer layoutIfNeeded];
-    NSMutableArray<NSString *> *texts = [NSMutableArray new];
-    [self collectVisibleLabelTexts:footer into:texts];
-    XCTAssertTrue([texts containsObject:@"还有 7 条回复"]);
-
-    footer.thread = nil;
-    footer.thread = [[czzThread alloc] initWithJSONDictionary:@{
-        @"id": @1002, @"fid": @4, @"ReplyCount": @3, @"RemainReplies": @0,
-        @"now": @"2026-12-25(五)10:00:00", @"user_hash": @"abc1234",
-        @"name": @"无名氏", @"title": @"无标题", @"content": @"body"
-    }];
-    texts = [NSMutableArray new];
-    [self collectVisibleLabelTexts:footer into:texts];
-    XCTAssertFalse([texts containsObject:@"还有 7 条回复"]);
-    XCTAssertFalse([[texts componentsJoinedByString:@"|"] containsString:@"还有 0 条回复"]);
 }
 
 - (void)testAsyncThreadFetchUsesRefEndpointAndMainQueue {

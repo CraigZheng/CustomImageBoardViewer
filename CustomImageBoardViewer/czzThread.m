@@ -240,7 +240,6 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
  "title": "无标题",
  "content": "A岛安卓客户端领到假饼干的各位请注意：在手机的应用管理里清除A岛客户端的所有应用数据后重新领取饼干即可<br />\r\n现在限时开放领取饼干，请各位在此串回复领取饼干，禁止另开串，谢谢合作。",
  "admin": "1",
- "remainReplys": 2162,
  "replyCount": "2172",
  "replys":
  */
@@ -286,10 +285,6 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
             self.lock = [[data objectForKey:@"lock"] boolValue];
             self.sage = [[data objectForKey:@"sage"] boolValue];
             self.admin = [[data objectForKey:@"admin"] boolValue];
-            id remain = [data objectForKey:@"RemainReplies"]
-                ?: [data objectForKey:@"remainReplies"]
-                ?: [data objectForKey:@"remainReplys"];
-            self.remainReplies = [remain respondsToSelector:@selector(integerValue)] ? [remain integerValue] : 0;
             id hideValue = [data objectForKey:@"Hide"] ?: [data objectForKey:@"hide"];
             self.hidden = [hideValue respondsToSelector:@selector(boolValue)] ? [hideValue boolValue] : NO;
             id statusValue = [data objectForKey:@"status"];
@@ -487,7 +482,6 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
     [encoder encodeBool:self.lock forKey:@"lock"];
     [encoder encodeBool:self.sage forKey:@"sage"];
     [encoder encodeBool:self.admin forKey:@"admin"];
-    [encoder encodeInteger:self.remainReplies forKey:@"remainReplies"];
     [encoder encodeBool:self.hidden forKey:@"hidden"];
     [encoder encodeObject:self.status forKey:@"status"];
     [encoder encodeBool:self.isTips forKey:@"isTips"];
@@ -513,7 +507,6 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
             self.lock = [decoder decodeBoolForKey:@"lock"];
             self.sage = [decoder decodeBoolForKey:@"sage"];
             self.admin = [decoder decodeBoolForKey:@"admin"];
-            self.remainReplies = [decoder decodeIntegerForKey:@"remainReplies"];
             self.hidden = [decoder decodeBoolForKey:@"hidden"];
             self.status = [decoder decodeObjectForKey:@"status"];
             self.isTips = [decoder decodeBoolForKey:@"isTips"];

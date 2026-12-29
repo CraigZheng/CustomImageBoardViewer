@@ -13,6 +13,4 @@
 
 @property (strong, nonatomic) czzThread *thread;
 @property (assign, readonly) BOOL isHidden;
-// Forum/timeline cards show the remaining reply preview; reply cells do not.
-@property (assign, nonatomic) BOOL showRemainingReplies;
 @end

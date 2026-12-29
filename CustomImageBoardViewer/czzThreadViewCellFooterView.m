@@ -15,7 +15,6 @@
 @property (strong, nonatomic) CIVBadgeLabel *sageLabel;
 @property (strong, nonatomic) CIVBadgeLabel *lockedLabel;
 @property (strong, nonatomic) CIVBadgeLabel *hiddenLabel;
-@property (strong, nonatomic) UILabel *remainingRepliesLabel;
 @property (strong, nonatomic) UILabel *responseCountLabel;
 @property (strong, nonatomic) UILabel *forumLabel;
 @property (strong, nonatomic) UIImageView *chatImageView;
@@ -42,7 +41,6 @@
 
 - (void)setupViews {
     self.backgroundColor = [UIColor clearColor];
-    _showRemainingReplies = YES;
 
     _forumLabel = [[UILabel alloc] init];
     _forumLabel.font = [CIVTypography caption];
@@ -53,13 +51,6 @@
     _sageLabel = [CIVBadgeLabel neutralBadgeWithText:@"SAGE"];
     _lockedLabel = [CIVBadgeLabel dangerBadgeWithText:@"已锁"];
     _hiddenLabel = [CIVBadgeLabel amberBadgeWithText:@"隐藏"];
-
-    _remainingRepliesLabel = [[UILabel alloc] init];
-    _remainingRepliesLabel.font = [CIVTypography caption];
-    _remainingRepliesLabel.adjustsFontForContentSizeCategory = YES;
-    _remainingRepliesLabel.textColor = [CIVPalette tertiaryInk];
-    _remainingRepliesLabel.numberOfLines = 1;
-    _remainingRepliesLabel.hidden = YES;
 
     _responseCountLabel = [[UILabel alloc] init];
     _responseCountLabel.font = [CIVTypography caption];
@@ -75,7 +66,7 @@
     [_chatImageView.widthAnchor constraintEqualToConstant:16].active = YES;
     [_chatImageView.heightAnchor constraintEqualToConstant:16].active = YES;
 
-    _stackView = [[UIStackView alloc] initWithArrangedSubviews:@[_forumLabel, _sageLabel, _lockedLabel, _hiddenLabel, _remainingRepliesLabel, _chatImageView, _responseCountLabel]];
+    _stackView = [[UIStackView alloc] initWithArrangedSubviews:@[_forumLabel, _sageLabel, _lockedLabel, _hiddenLabel, _chatImageView, _responseCountLabel]];
     _stackView.translatesAutoresizingMaskIntoConstraints = NO;
     _stackView.axis = UILayoutConstraintAxisHorizontal;
     _stackView.alignment = UIStackViewAlignmentCenter;
@@ -86,7 +77,7 @@
     // Add a flexible spacer between status labels and the reply count.
     UIView *spacer = [[UIView alloc] init];
     [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    [_stackView insertArrangedSubview:spacer atIndex:6];
+    [_stackView insertArrangedSubview:spacer atIndex:4];
 
     [NSLayoutConstraint activateConstraints:@[
         [_stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
@@ -101,11 +92,6 @@
     self.sageLabel.hidden = !myThread.sage;
     self.lockedLabel.hidden = !myThread.lock;
     self.hiddenLabel.hidden = !myThread.hidden;
-    BOOL showRemaining = self.showRemainingReplies && myThread.remainReplies > 0;
-    self.remainingRepliesLabel.hidden = !showRemaining;
-    self.remainingRepliesLabel.text = showRemaining
-        ? [NSString stringWithFormat:@"还有 %ld 条回复", (long)myThread.remainReplies]
-        : nil;
     self.responseCountLabel.hidden = myThread.responseCount <= 0;
     self.chatImageView.hidden = myThread.responseCount <= 0;
     self.responseCountLabel.text = myThread.responseCount > 0 ? [NSString stringWithFormat:@"%ld", (long)myThread.responseCount] : nil;
