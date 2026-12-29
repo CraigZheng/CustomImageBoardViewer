@@ -160,6 +160,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) NSLayoutConstraint *contentBottomConstraint;
 @property (strong, nonatomic) NSLayoutConstraint *postTextViewMinHeightConstraint;
 @property (assign, nonatomic) BOOL keyboardVisible;
+@property (assign, nonatomic) BOOL statusChipRowAdjustmentScheduled;
 
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
@@ -177,6 +178,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)configureStatusChipRowForForumName:(NSString *)forumName;
 - (void)updateAttachmentChipAppearance;
 - (void)ensureStatusChipRowVisible;
+- (void)scheduleStatusChipRowVisibilityAdjustment;
 - (void)configureLegacyEditMenuIfNeeded;
 - (void)clearLegacyEditMenuIfNeeded;
 - (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
@@ -409,7 +411,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
     ]];
     [stack addArrangedSubview:writingSurface];
 
-    // Single-image slot: add action when empty, preview + remove when picked.
+    // Single-image slot: add action when empty. New-thread and reply composers
+    // show the picked image in the status chip row; the legacy preview remains
+    // for display-only and report composers, which have no status chip row.
     UIStackView *imageSlot = [[UIStackView alloc] init];
     imageSlot.axis = UILayoutConstraintAxisHorizontal;
     imageSlot.alignment = UIStackViewAlignmentCenter;
@@ -569,6 +573,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(keyboardWillHide:)
                                                  name:UIKeyboardWillHideNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(keyboardDidShow:)
+                                                 name:UIKeyboardDidShowNotification
                                                object:nil];
     if ([NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey].length > 0) {
         self.nameTextField.text = [NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey];
@@ -903,15 +911,42 @@ static NSString *kPostNameKey = @"kPostNameKey";
     if (self.statusChipScrollView.hidden) {
         return;
     }
+    // Only run in response to keyboard/image transitions; never during typing
+    // or ordinary layout, so a manual scroll position is preserved.
     [self.view layoutIfNeeded];
-    CGRect statusRect = [self.statusChipRow convertRect:self.statusChipRow.bounds toView:self.contentScrollView];
-    CGFloat visibleHeight = CGRectGetHeight(self.contentScrollView.bounds);
+    UIScrollView *scrollView = self.contentScrollView;
+    CGRect statusRect = [self.statusChipRow convertRect:self.statusChipRow.bounds toView:scrollView];
+    CGFloat visibleHeight = CGRectGetHeight(scrollView.bounds);
+    CGFloat topInset = scrollView.adjustedContentInset.top;
+    CGFloat minimumOffset = -topInset;
     CGFloat neededBottom = CGRectGetMaxY(statusRect) + 12;
-    if (neededBottom > visibleHeight) {
-        CGFloat targetOffset = neededBottom - visibleHeight;
-        CGFloat maxOffset = MAX(0, self.contentScrollView.contentSize.height - visibleHeight + self.contentScrollView.adjustedContentInset.bottom);
-        self.contentScrollView.contentOffset = CGPointMake(0, MIN(targetOffset, maxOffset));
+    CGFloat targetOffset = neededBottom <= visibleHeight - topInset
+        ? minimumOffset
+        : neededBottom - visibleHeight;
+    CGFloat maxOffset = MAX(minimumOffset, scrollView.contentSize.height - visibleHeight + scrollView.adjustedContentInset.bottom);
+    targetOffset = MIN(MAX(targetOffset, minimumOffset), maxOffset);
+    if (fabs(scrollView.contentOffset.y - targetOffset) > 0.5) {
+        scrollView.contentOffset = CGPointMake(0, targetOffset);
     }
+}
+
+- (void)scheduleStatusChipRowVisibilityAdjustment {
+    if (!self.keyboardVisible || self.statusChipRowAdjustmentScheduled) {
+        return;
+    }
+    self.statusChipRowAdjustmentScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        czzPostViewController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        strongSelf.statusChipRowAdjustmentScheduled = NO;
+        if (!strongSelf.keyboardVisible) {
+            return;
+        }
+        [strongSelf ensureStatusChipRowVisible];
+    });
 }
 
 - (void)configureLegacyEditMenuIfNeeded {
@@ -1088,16 +1123,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)updateImageSlotAppearance {
     BOOL hasImage = self.postImageView.image != nil;
     BOOL displayOnly = self.postMode == postViewControllerModeDisplayOnly;
+    BOOL usesStatusChipRow = self.postMode == postViewControllerModeNew || self.postMode == postViewControllerModeReply;
     BOOL hideEmptySlotForKeyboard = self.keyboardVisible && !hasImage &&
         (self.postMode == postViewControllerModeReply || self.postMode == postViewControllerModeReport);
-    self.imageSlotContainer.hidden = (displayOnly && !hasImage) || hideEmptySlotForKeyboard;
-    self.previewWrapper.hidden = !hasImage;
-    self.removeImageButton.hidden = !hasImage || displayOnly;
+    // New-thread and reply composers represent attached images with the status
+    // chip row, so the legacy preview block must stay hidden and reserve no
+    // layout space there. Display-only and report composers have no status chip
+    // row, so they keep showing attached images in this slot.
+    BOOL hideSlotForStatusChip = hasImage && usesStatusChipRow;
+    self.imageSlotContainer.hidden = (displayOnly && !hasImage) || hideEmptySlotForKeyboard || hideSlotForStatusChip;
+    self.previewWrapper.hidden = !hasImage || usesStatusChipRow;
+    self.removeImageButton.hidden = !hasImage || displayOnly || usesStatusChipRow;
     self.addImageButton.hidden = hasImage || displayOnly;
-    self.imageTitleLabel.hidden = !hasImage;
+    self.imageTitleLabel.hidden = !hasImage || usesStatusChipRow;
     if (displayOnly) {
         self.imageTitleLabel.text = hasImage ? @"附件图片" : nil;
         self.imageSubtitleLabel.hidden = YES;
+    } else if (usesStatusChipRow) {
+        self.imageTitleLabel.text = nil;
+        self.imageSubtitleLabel.text = hasImage ? nil : @"仅支持 1 张图片";
+        self.imageSubtitleLabel.hidden = hasImage;
     } else if (hasImage) {
         self.imageTitleLabel.text = @"已添加 1 张图片";
         self.imageSubtitleLabel.text = @"仅支持 1 张；点按工具栏图片按钮可更换，点 × 可移除。";
@@ -1502,6 +1547,7 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
     }
     self.postImageView.image = pickedImageData.length ? [UIImage imageWithData:pickedImageData] : nil;
     [self updateImageSlotAppearance];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 - (void)removeImageAction:(id)sender {
@@ -1512,6 +1558,7 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
     }
     self.postImageView.image = nil;
     [self updateImageSlotAppearance];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 #pragma mark - Getters
@@ -1685,10 +1732,21 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
     self.postTextViewMinHeightConstraint.constant = 140;
     [self updateImageSlotAppearance];
     [UIView animateWithDuration:duration animations:^{
-        self.contentScrollView.contentOffset = CGPointZero;
         [self.view layoutIfNeeded];
         [self ensureStatusChipRowVisible];
+    } completion:^(BOOL finished) {
+        [self scheduleStatusChipRowVisibilityAdjustment];
     }];
+}
+
+-(void)keyboardDidShow:(NSNotification*)notification{
+    if (!self.keyboardVisible) {
+        return;
+    }
+    // UIKit can auto-scroll the ancestor scroll view when the text view becomes
+    // first responder, and keyboardLayoutGuide may settle after willShow.
+    [self ensureStatusChipRowVisible];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 -(void)keyboardWillHide:(NSNotification*)notification{

@@ -77,6 +77,55 @@
     return controller;
 }
 
+- (NSLayoutConstraint *)pinComposerScrollView:(UIScrollView *)scrollView toHeight:(CGFloat)height {
+    UIView *rootView = scrollView.superview;
+    for (NSLayoutConstraint *constraint in [rootView.constraints copy]) {
+        if (constraint.firstAttribute == NSLayoutAttributeBottom
+            && (constraint.firstItem == scrollView || constraint.secondItem == scrollView)) {
+            constraint.active = NO;
+        }
+    }
+    for (NSLayoutConstraint *constraint in [scrollView.constraints copy]) {
+        if (constraint.firstItem == scrollView
+            && constraint.secondItem == nil
+            && constraint.firstAttribute == NSLayoutAttributeHeight) {
+            constraint.active = NO;
+        }
+    }
+    NSLayoutConstraint *heightConstraint = [scrollView.heightAnchor constraintEqualToConstant:height];
+    heightConstraint.active = YES;
+    [rootView layoutIfNeeded];
+    return heightConstraint;
+}
+
+- (void)simulateKeyboardWillShowForController:(czzPostViewController *)controller {
+    NSNotification *notification = [NSNotification notificationWithName:UIKeyboardWillShowNotification
+                                                                 object:nil
+                                                               userInfo:@{UIKeyboardAnimationDurationUserInfoKey: @0.0}];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"keyboardWillShow:") withObject:notification];
+#pragma clang diagnostic pop
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+
+- (void)simulateKeyboardDidShowForController:(czzPostViewController *)controller {
+    NSNotification *notification = [NSNotification notificationWithName:UIKeyboardDidShowNotification
+                                                                 object:nil
+                                                               userInfo:@{UIKeyboardAnimationDurationUserInfoKey: @0.0}];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"keyboardDidShow:") withObject:notification];
+#pragma clang diagnostic pop
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+
+- (CGRect)statusChipRectInScrollView:(UIScrollView *)scrollView controller:(czzPostViewController *)controller {
+    [controller.view layoutIfNeeded];
+    UIView *statusRow = [controller valueForKey:@"statusChipRow"];
+    return [statusRow convertRect:statusRow.bounds toView:scrollView];
+}
+
 - (UIAlertController *)findAlertController {
     for (UIWindow *window in UIApplication.sharedApplication.windows) {
         UIViewController *candidate = window.rootViewController;
@@ -530,6 +579,91 @@
     XCTAssertNil(controller.postSender.imgData);
 }
 
+- (void)testAttachedImageHidesLegacyPreviewAndKeepsChipInNewAndReplyComposers {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    NSArray<NSNumber *> *modes = @[@(postViewControllerModeNew), @(postViewControllerModeReply)];
+    for (NSNumber *modeNumber in modes) {
+        postViewControllerMode mode = (postViewControllerMode)modeNumber.integerValue;
+        czzPostViewController *controller = [self hostComposerWithMode:mode];
+        UIView *chip = [controller valueForKey:@"attachmentChip"];
+        UILabel *chipLabel = [controller valueForKey:@"attachmentChipLabel"];
+        UIImageView *thumbnail = [controller valueForKey:@"attachmentThumbnailView"];
+        UIView *previewWrapper = [controller valueForKey:@"previewWrapper"];
+        UIView *imageSlot = [controller valueForKey:@"imageSlotContainer"];
+        UILabel *imageTitle = [controller valueForKey:@"imageTitleLabel"];
+        UILabel *imageSubtitle = [controller valueForKey:@"imageSubtitleLabel"];
+        UIButton *addImageButton = [controller valueForKey:@"addImageButton"];
+        UIImageView *postImageView = [controller valueForKey:@"postImageView"];
+
+        XCTAssertTrue(chip.hidden, @"the attachment chip starts hidden");
+        XCTAssertFalse(addImageButton.hidden, @"the empty state should offer 添加图片");
+        if (mode == postViewControllerModeNew) {
+            XCTAssertFalse(imageSlot.hidden, @"the empty image slot should be visible");
+        }
+        XCTAssertTrue(previewWrapper.hidden, @"the legacy preview should be hidden when empty");
+
+        [controller setValue:png forKey:@"pickedImageData"];
+        [controller.view layoutIfNeeded];
+
+        XCTAssertNotNil(postImageView.image);
+        XCTAssertFalse(chip.hidden, @"the attachment chip must stay visible as the only indicator");
+        XCTAssertEqualObjects(chipLabel.text, @"图片 1");
+        XCTAssertNotNil(thumbnail.image);
+        XCTAssertTrue(previewWrapper.hidden, @"the legacy preview must be hidden while an image is attached");
+        XCTAssertTrue(imageTitle.hidden, @"the legacy 已添加 1 张图片 title must stay hidden");
+        XCTAssertTrue(imageSubtitle.hidden, @"the legacy remove guidance must stay hidden");
+        XCTAssertTrue(addImageButton.hidden);
+        XCTAssertTrue(imageSlot.hidden, @"the whole image slot must collapse while an image is attached");
+        XCTAssertLessThan(CGRectGetHeight(imageSlot.frame), 0.5, @"the collapsed image slot must take no layout space");
+
+        UIButton *removeButton = [controller valueForKey:@"attachmentRemoveButton"];
+        [removeButton sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [controller.view layoutIfNeeded];
+
+        XCTAssertTrue(chip.hidden);
+        XCTAssertNil(postImageView.image);
+        if (mode == postViewControllerModeNew) {
+            XCTAssertFalse(imageSlot.hidden, @"removing the image should restore the empty state");
+        }
+        XCTAssertFalse(addImageButton.hidden, @"removing the image should restore the 添加图片 button");
+        XCTAssertFalse(imageSubtitle.hidden);
+        XCTAssertEqualObjects(imageSubtitle.text, @"仅支持 1 张图片");
+        XCTAssertTrue(previewWrapper.hidden);
+    }
+}
+
+- (void)testDisplayOnlyAndReportComposersStillShowAttachedImagePreview {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+
+    czzPostViewController *displayController = [czzPostViewController new];
+    displayController.postMode = postViewControllerModeDisplayOnly;
+    czzPostSender *displaySender = [czzPostSender new];
+    displaySender.content = @"read only";
+    [displaySender setImgData:png format:@"png"];
+    displayController.displayPostSender = displaySender;
+    [self host:displayController];
+    UIView *displayPreview = [displayController valueForKey:@"previewWrapper"];
+    UIImageView *displayImageView = [displayController valueForKey:@"postImageView"];
+    UIView *displaySlot = [displayController valueForKey:@"imageSlotContainer"];
+    UIView *displayChip = [displayController valueForKey:@"attachmentChip"];
+    XCTAssertNotNil(displayImageView.image);
+    XCTAssertFalse(displayPreview.hidden);
+    XCTAssertFalse(displaySlot.hidden);
+    XCTAssertTrue(displayChip.hidden);
+
+    czzPostViewController *reportController = [self hostComposerWithMode:postViewControllerModeReport];
+    [reportController setValue:png forKey:@"pickedImageData"];
+    [reportController.view layoutIfNeeded];
+    UIView *reportPreview = [reportController valueForKey:@"previewWrapper"];
+    UIImageView *reportImageView = [reportController valueForKey:@"postImageView"];
+    UIView *reportSlot = [reportController valueForKey:@"imageSlotContainer"];
+    UIView *reportChip = [reportController valueForKey:@"attachmentChip"];
+    XCTAssertNotNil(reportImageView.image);
+    XCTAssertFalse(reportPreview.hidden);
+    XCTAssertFalse(reportSlot.hidden);
+    XCTAssertTrue(reportChip.hidden);
+}
+
 - (void)testStatusChipRowShowsForumAndHidesForDisplayOnlyAndReport {
     czzPostViewController *newController = [self hostComposerWithMode:postViewControllerModeNew];
     UIScrollView *newStatus = [newController valueForKey:@"statusChipScrollView"];
@@ -599,6 +733,117 @@
 
     czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
     [self assertComposerToolbarHasFourActions:replyController];
+}
+
+- (void)testKeyboardDidShowResetsFittingComposerToTopWithAttachedImage {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    NSArray<NSNumber *> *modes = @[@(postViewControllerModeNew), @(postViewControllerModeReply)];
+    for (NSNumber *modeNumber in modes) {
+        postViewControllerMode mode = (postViewControllerMode)modeNumber.integerValue;
+        czzPostViewController *controller = [self hostComposerWithMode:mode];
+        [controller setValue:png forKey:@"pickedImageData"];
+
+        UIScrollView *scrollView = [controller valueForKey:@"contentScrollView"];
+        [self simulateKeyboardWillShowForController:controller];
+        CGFloat neededBottom = CGRectGetMaxY([self statusChipRectInScrollView:scrollView controller:controller]) + 12;
+        [self pinComposerScrollView:scrollView toHeight:neededBottom + 8];
+        [controller.view layoutIfNeeded];
+
+        // Simulate UIKit scrolling an ancestor view too far when the text view
+        // becomes first responder.
+        scrollView.contentOffset = CGPointMake(0, 70);
+        [self simulateKeyboardDidShowForController:controller];
+
+        XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 0, 0.5,
+                                   @"mode %ld should return to the top when the whole form fits", (long)mode);
+        CGRect statusRect = [self statusChipRectInScrollView:scrollView controller:controller];
+        XCTAssertLessThanOrEqual(CGRectGetMaxY(statusRect) + 12, CGRectGetHeight(scrollView.bounds) + 0.5,
+                                 @"status chips should remain visible");
+        UIView *topView = mode == postViewControllerModeNew
+            ? [controller valueForKey:@"forumChipRow"]
+            : [controller valueForKey:@"contextContainer"];
+        XCTAssertFalse(topView.hidden);
+        CGRect topRect = [topView convertRect:topView.bounds toView:scrollView];
+        XCTAssertGreaterThanOrEqual(CGRectGetMinY(topRect) - scrollView.contentOffset.y, -0.5,
+                                    @"the reply context card or forum badges should stay visible");
+    }
+}
+
+- (void)testAttachingImageWhileKeyboardOpenReturnsToTopAfterDeferredLayout {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    NSArray<NSNumber *> *modes = @[@(postViewControllerModeNew), @(postViewControllerModeReply)];
+    for (NSNumber *modeNumber in modes) {
+        postViewControllerMode mode = (postViewControllerMode)modeNumber.integerValue;
+        czzPostViewController *controller = [self hostComposerWithMode:mode];
+        UIScrollView *scrollView = [controller valueForKey:@"contentScrollView"];
+        [self pinComposerScrollView:scrollView toHeight:400];
+        [self simulateKeyboardWillShowForController:controller];
+
+        [controller setValue:png forKey:@"pickedImageData"];
+        [controller.view layoutIfNeeded];
+        CGFloat neededBottom = CGRectGetMaxY([self statusChipRectInScrollView:scrollView controller:controller]) + 12;
+        [self pinComposerScrollView:scrollView toHeight:neededBottom + 8];
+        [controller.view layoutIfNeeded];
+        scrollView.contentOffset = CGPointMake(0, 70);
+
+        // The image attachment schedules a deferred adjustment because the
+        // image slot collapses and status chips update after layout.
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+
+        XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 0, 0.5,
+                                   @"mode %ld should return to the top after attaching an image", (long)mode);
+        CGRect statusRect = [self statusChipRectInScrollView:scrollView controller:controller];
+        XCTAssertLessThanOrEqual(CGRectGetMaxY(statusRect) + 12, CGRectGetHeight(scrollView.bounds) + 0.5);
+    }
+}
+
+- (void)testKeyboardDidShowScrollsOnlyAsNeededWhenFormDoesNotFit {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeReply];
+    [controller setValue:png forKey:@"pickedImageData"];
+    UIScrollView *scrollView = [controller valueForKey:@"contentScrollView"];
+    [self simulateKeyboardWillShowForController:controller];
+    CGFloat neededBottom = CGRectGetMaxY([self statusChipRectInScrollView:scrollView controller:controller]) + 12;
+    CGFloat visibleHeight = neededBottom - 35;
+    [self pinComposerScrollView:scrollView toHeight:visibleHeight];
+    [controller.view layoutIfNeeded];
+
+    scrollView.contentOffset = CGPointZero;
+    [self simulateKeyboardDidShowForController:controller];
+    CGFloat expectedOffset = neededBottom - visibleHeight;
+    XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, expectedOffset, 1.0,
+                               @"should scroll just enough to reveal the chips");
+
+    // An over-scrolled position must be reduced to the minimum required offset.
+    scrollView.contentOffset = CGPointMake(0, expectedOffset + 60);
+    [self simulateKeyboardDidShowForController:controller];
+    XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, expectedOffset, 1.0,
+                               @"should not keep excessive scroll offset");
+    CGRect statusRect = [self statusChipRectInScrollView:scrollView controller:controller];
+    XCTAssertEqualWithAccuracy(CGRectGetMaxY(statusRect) + 12 - scrollView.contentOffset.y,
+                               visibleHeight, 1.0,
+                               @"status chips and bottom padding should align with the visible bottom");
+}
+
+- (void)testComposerPreservesManualScrollWhileTyping {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeReply];
+    [controller setValue:png forKey:@"pickedImageData"];
+    UIScrollView *scrollView = [controller valueForKey:@"contentScrollView"];
+    [self simulateKeyboardWillShowForController:controller];
+    CGFloat neededBottom = CGRectGetMaxY([self statusChipRectInScrollView:scrollView controller:controller]) + 12;
+    [self pinComposerScrollView:scrollView toHeight:neededBottom + 8];
+    [controller.view layoutIfNeeded];
+    [self simulateKeyboardDidShowForController:controller];
+    XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 0, 0.5);
+
+    scrollView.contentOffset = CGPointMake(0, 24);
+    controller.postTextView.text = @"typing";
+    [controller.view setNeedsLayout];
+    [controller.view layoutIfNeeded];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    XCTAssertEqualWithAccuracy(scrollView.contentOffset.y, 24, 0.5,
+                               @"typing and normal layout must not yank the user's scroll position");
 }
 
 @end
