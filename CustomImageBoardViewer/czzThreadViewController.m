@@ -378,6 +378,10 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     self.threadTableView.delegate = nil;
     [self.threadViewManager stopAllOperation];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (self.observation) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.observation];
+        self.observation = nil;
+    }
     // Remember the page the reader was on, but only when they asked us to. The
     // restore in commonInit is gated on the same setting, so the switch now
     // governs both reading and writing rather than silently recording forever.

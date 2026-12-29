@@ -25,6 +25,7 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
 @property (nonatomic, assign, readwrite) BOOL isLoadingTimeline;
 @property (nonatomic, strong, readwrite) NSError *timelineLoadError;
 @property (nonatomic, strong) id timelineObserver;
+@property (nonatomic, strong) id markerObserver;
 @property (nonatomic, assign) NSInteger lastActivatedSelectionTimelineID;
 @property (nonatomic, assign) NSInteger currentTimelineID;
 @property (nonatomic, assign) NSInteger inFlightTimelineID;
@@ -49,7 +50,7 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
         self.currentTimelineID = [czzTimelineManager sharedManager].selectedTimelineID;
         self.timelineForumIDsByPage = [NSMutableDictionary new];
         __weak id weakSelf = self;
-        [[NSNotificationCenter defaultCenter] addObserverForName:MarkerManagerDidUpdateNotification
+        self.markerObserver = [[NSNotificationCenter defaultCenter] addObserverForName:MarkerManagerDidUpdateNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
@@ -94,6 +95,9 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (self.timelineObserver) {
         [[NSNotificationCenter defaultCenter] removeObserver:self.timelineObserver];
+    }
+    if (self.markerObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.markerObserver];
     }
 }
 
