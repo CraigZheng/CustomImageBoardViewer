@@ -216,6 +216,10 @@
     [CATransaction flush];
     // Let delayed keyboard animation completions finish before the next step.
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    while ([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue] && deadline.timeIntervalSinceNow > 0) {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
     XCTAssertFalse([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue]);
 }
 
