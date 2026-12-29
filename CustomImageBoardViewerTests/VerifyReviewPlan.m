@@ -466,4 +466,139 @@
     XCTAssertEqualObjects(textView.text, @"x[0,9]");
 }
 
+- (void)testSageChipTogglesAndSyncsWithEmailField {
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeReply];
+    UIButton *sageChip = [controller valueForKey:@"sageControl"];
+    UITextField *emailField = [controller valueForKey:@"emailTextField"];
+    UIStackView *statusRow = [controller valueForKey:@"statusChipRow"];
+
+    XCTAssertTrue([sageChip isDescendantOfView:statusRow]);
+    XCTAssertEqualObjects([sageChip titleForState:UIControlStateNormal], @"SAGE");
+    XCTAssertEqualObjects(emailField.attributedPlaceholder.string, @"电邮（选填）");
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"toggleSageAction:") withObject:sageChip];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects([sageChip titleForState:UIControlStateNormal], @"SAGE 已开启");
+    XCTAssertTrue(sageChip.selected);
+    XCTAssertEqualObjects(emailField.attributedPlaceholder.string, @"SAGE");
+    XCTAssertTrue([sageChip.accessibilityLabel containsString:@"已开启"]);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(controller.postSender.email, @"sage");
+
+    emailField.text = @"a@b.com";
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"toggleSageAction:") withObject:sageChip];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects([sageChip titleForState:UIControlStateNormal], @"SAGE");
+    XCTAssertFalse(sageChip.selected);
+    XCTAssertEqualObjects(emailField.attributedPlaceholder.string, @"电邮（选填）");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(controller.postSender.email, @"a@b.com");
+}
+
+- (void)testAttachmentChipRemovesImageThroughExistingRemovalPath {
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeNew];
+    UIView *chip = [controller valueForKey:@"attachmentChip"];
+    UILabel *label = [controller valueForKey:@"attachmentChipLabel"];
+    UIImageView *thumbnail = [controller valueForKey:@"attachmentThumbnailView"];
+    UIButton *removeButton = [controller valueForKey:@"attachmentRemoveButton"];
+
+    XCTAssertTrue(chip.hidden, @"the attachment chip stays hidden until an image is attached");
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    [controller setValue:png forKey:@"pickedImageData"];
+    XCTAssertFalse(chip.hidden);
+    XCTAssertEqualObjects(label.text, @"图片 1");
+    XCTAssertNotNil(thumbnail.image);
+    XCTAssertEqualObjects(controller.postSender.imgData, png);
+    XCTAssertTrue([removeButton isDescendantOfView:chip]);
+    XCTAssertEqualObjects(removeButton.accessibilityLabel, @"移除图片");
+
+    [removeButton sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertTrue(chip.hidden);
+    XCTAssertNil([controller valueForKey:@"pickedImageData"]);
+    UIImageView *postImageView = [controller valueForKey:@"postImageView"];
+    XCTAssertNil(postImageView.image);
+    XCTAssertNil(controller.postSender.imgData);
+}
+
+- (void)testStatusChipRowShowsForumAndHidesForDisplayOnlyAndReport {
+    czzPostViewController *newController = [self hostComposerWithMode:postViewControllerModeNew];
+    UIScrollView *newStatus = [newController valueForKey:@"statusChipScrollView"];
+    UIButton *forumChip = [newController valueForKey:@"forumStatusChip"];
+    XCTAssertFalse(newStatus.hidden);
+    XCTAssertEqualObjects([forumChip titleForState:UIControlStateNormal], @"综合版1");
+
+    czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
+    XCTAssertFalse([(UIView *)[replyController valueForKey:@"statusChipScrollView"] isHidden]);
+
+    czzPostViewController *displayController = [czzPostViewController new];
+    displayController.postMode = postViewControllerModeDisplayOnly;
+    czzPostSender *displaySender = [czzPostSender new];
+    displaySender.content = @"read only";
+    displayController.displayPostSender = displaySender;
+    [self host:displayController];
+    XCTAssertTrue([(UIView *)[displayController valueForKey:@"statusChipScrollView"] isHidden]);
+
+    czzPostViewController *reportController = [self hostComposerWithMode:postViewControllerModeReport];
+    XCTAssertTrue([(UIView *)[reportController valueForKey:@"statusChipScrollView"] isHidden]);
+}
+
+- (void)assertComposerToolbarHasFourActions:(czzPostViewController *)controller {
+    UIToolbar *toolbar = (UIToolbar *)controller.postTextView.inputAccessoryView;
+    XCTAssertTrue([toolbar isKindOfClass:[UIToolbar class]]);
+    NSMutableArray<NSString *> *titles = [NSMutableArray new];
+    NSUInteger spacerItems = 0;
+    for (UIBarButtonItem *item in toolbar.items) {
+        if (item.customView) {
+            XCTAssertTrue([item.customView isKindOfClass:[UIButton class]]);
+            UIButton *button = (UIButton *)item.customView;
+            XCTAssertNotNil([button imageForState:UIControlStateNormal], @"toolbar actions need icons");
+            NSString *title = [button titleForState:UIControlStateNormal];
+            XCTAssertNotNil(title);
+            if (title) {
+                [titles addObject:title];
+            }
+            BOOL hasMinimumHeight = NO;
+            BOOL hasMinimumWidth = NO;
+            for (NSLayoutConstraint *constraint in button.constraints) {
+                if (constraint.firstAttribute == NSLayoutAttributeHeight
+                    && constraint.relation == NSLayoutRelationGreaterThanOrEqual
+                    && constraint.constant >= 44) {
+                    hasMinimumHeight = YES;
+                }
+                if (constraint.firstAttribute == NSLayoutAttributeWidth
+                    && constraint.relation == NSLayoutRelationGreaterThanOrEqual
+                    && constraint.constant >= 44) {
+                    hasMinimumWidth = YES;
+                }
+            }
+            XCTAssertTrue(hasMinimumHeight && hasMinimumWidth, @"tap target must be at least 44pt");
+        } else {
+            spacerItems += 1;
+        }
+    }
+    XCTAssertEqualObjects(titles, (@[@"表情", @"图片", @"草稿", @"收起"]));
+    XCTAssertEqual(spacerItems, 5u, @"the four actions should be evenly spaced");
+    XCTAssertEqual(toolbar.items.count, 9u);
+}
+
+- (void)testComposerToolbarHasExactlyFourActionsForNewThreadsAndReplies {
+    czzPostViewController *newController = [self hostComposerWithMode:postViewControllerModeNew];
+    [self assertComposerToolbarHasFourActions:newController];
+    UIButton *addImageButton = [newController valueForKey:@"addImageButton"];
+    XCTAssertEqual(addImageButton.titleLabel.numberOfLines, 1, @"添加图片 should stay on one line");
+
+    czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
+    [self assertComposerToolbarHasFourActions:replyController];
+}
+
 @end

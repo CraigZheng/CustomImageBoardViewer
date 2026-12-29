@@ -32,6 +32,68 @@
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
 
+#pragma mark - Composer helpers
+
+/// Pill-shaped button used for the composer status chips.
+@interface CIVComposerPillButton : UIButton
+@property (nonatomic, assign) BOOL filledAccent;
+- (instancetype)initWithTitle:(NSString *)title;
+- (void)applyFilledAccentState:(BOOL)filled;
+@end
+
+@implementation CIVComposerPillButton
+
+- (instancetype)initWithTitle:(NSString *)title {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        [self setTitle:title forState:UIControlStateNormal];
+        self.titleLabel.font = [CIVTypography smallButton];
+        self.titleLabel.adjustsFontForContentSizeCategory = YES;
+        self.titleLabel.numberOfLines = 1;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        self.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
+#pragma clang diagnostic pop
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.borderWidth = 1;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [self applyFilledAccentState:NO];
+    }
+    return self;
+}
+
+- (void)applyFilledAccentState:(BOOL)filled {
+    self.filledAccent = filled;
+    if (filled) {
+        self.backgroundColor = [CIVPalette accent];
+        [self setTitleColor:[CIVPalette accentOn] forState:UIControlStateNormal];
+        self.layer.borderColor = [CIVPalette accent].CGColor;
+    } else {
+        self.backgroundColor = [CIVPalette surface];
+        [self setTitleColor:[CIVPalette secondaryInk] forState:UIControlStateNormal];
+        self.layer.borderColor = [CIVPalette lineStrong].CGColor;
+    }
+    [self setNeedsLayout];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+            [self applyFilledAccentState:self.filledAccent];
+        }
+    }
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2.0;
+}
+
+@end
+
 /// Composer text view that exposes the spoiler action to the iOS 15
 /// UIMenuController menu. On iOS 16+ the edit menu is supplied by the
 /// UITextViewDelegate edit-menu callback.
@@ -86,6 +148,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UILabel *imageSubtitleLabel;
 @property (strong, nonatomic) UILabel *composerHintLabel;
 @property (strong, nonatomic) UILabel *characterCountLabel;
+@property (strong, nonatomic) UIScrollView *statusChipScrollView;
+@property (strong, nonatomic) UIStackView *statusChipRow;
+@property (strong, nonatomic) CIVComposerPillButton *forumStatusChip;
+@property (strong, nonatomic) UIView *attachmentChip;
+@property (strong, nonatomic) UIImageView *attachmentThumbnailView;
+@property (strong, nonatomic) UILabel *attachmentChipLabel;
+@property (strong, nonatomic) UIButton *attachmentRemoveButton;
 @property (strong, nonatomic) UILabel *postTitleLabel;
 @property (strong, nonatomic) UILabel *postSubtitleLabel;
 @property (strong, nonatomic) NSLayoutConstraint *contentBottomConstraint;
@@ -104,9 +173,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)updateSageControlAppearance;
 - (void)preparePostSenderForSubmission;
 - (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset;
-- (UIButton *)compactAccessoryButtonWithTitle:(NSString *)title
-                              accessibilityLabel:(NSString *)accessibilityLabel
-                                          action:(SEL)action;
+- (void)installStatusChipRow;
+- (void)configureStatusChipRowForForumName:(NSString *)forumName;
+- (void)updateAttachmentChipAppearance;
+- (void)ensureStatusChipRowVisible;
 - (void)configureLegacyEditMenuIfNeeded;
 - (void)clearLegacyEditMenuIfNeeded;
 - (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
@@ -392,6 +462,12 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [imageSlot addArrangedSubview:imageTextStack];
 
     CIVButton *addImageButton = [CIVButton secondaryButtonWithTitle:@"添加图片" systemImageName:@"photo.badge.plus"];
+    addImageButton.titleLabel.numberOfLines = 1;
+    addImageButton.titleLabel.lineBreakMode = NSLineBreakByClipping;
+    addImageButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    addImageButton.titleLabel.minimumScaleFactor = 0.8;
+    [addImageButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [addImageButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [addImageButton addTarget:self action:@selector(pickImageAction:) forControlEvents:UIControlEventTouchUpInside];
     self.addImageButton = addImageButton;
     [imageTextStack addArrangedSubview:addImageButton];
@@ -440,6 +516,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
     hintRow.alignment = UIStackViewAlignmentTop;
     hintRow.spacing = 8;
     [stack addArrangedSubview:hintRow];
+
+    [self installStatusChipRow];
+    [stack addArrangedSubview:self.statusChipScrollView];
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
     self.contentBottomConstraint = [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24];
@@ -561,9 +640,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = YES;
+        self.statusChipScrollView.hidden = YES;
         self.reportTypeContainer.hidden = YES;
         self.reportExplanationLabel.hidden = YES;
         self.composerHintLabel.text = nil;
+        [self updateAttachmentChipAppearance];
         [self updateImageSlotAppearance];
         self.postButton.enabled = NO;
         self.didLayout = YES;
@@ -663,17 +744,6 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
     CIVToolbarButton *emojiControl = [[CIVToolbarButton alloc] initWithTitle:@"表情" systemImageName:@"face.smiling" target:self action:@selector(pickEmojiAction:)];
     CIVToolbarButton *imageControl = [[CIVToolbarButton alloc] initWithTitle:@"图片" systemImageName:@"photo" target:self action:@selector(pickImageAction:)];
-    UIButton *spoilerControl = [self compactAccessoryButtonWithTitle:@"剧透"
-                                                   accessibilityLabel:@"插入剧透 [h]"
-                                                               action:@selector(insertSpoilerAction:)];
-    UIButton *diceControl = [self compactAccessoryButtonWithTitle:@"骰子"
-                                                accessibilityLabel:@"插入骰子 [0,9]"
-                                                            action:@selector(insertDiceAction:)];
-    UIButton *sageControl = [self compactAccessoryButtonWithTitle:@"SAGE"
-                                                accessibilityLabel:@"SAGE 未开启"
-                                                            action:@selector(toggleSageAction:)];
-    self.sageControl = sageControl;
-    [self updateSageControlAppearance];
     CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
     CIVToolbarButton *keyboardControl = [[CIVToolbarButton alloc] initWithTitle:@"收起" systemImageName:@"keyboard.chevron.compact.down" target:self action:@selector(keyboardAction:)];
 
@@ -685,15 +755,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:imageControl],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:spoilerControl],
-        flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:diceControl],
-        flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:sageControl],
-        flex(),
         [[UIBarButtonItem alloc] initWithCustomView:draftControl],
         flex(),
-        keyboardItem
+        keyboardItem,
+        flex()
     ];
     self.postTextView.inputAccessoryView = toolbar;
 }
@@ -702,32 +767,151 @@ static NSString *kPostNameKey = @"kPostNameKey";
     if (!self.sageControl) {
         return;
     }
-    [self.sageControl setTitle:self.sageEnabled ? @"SAGE ✓" : @"SAGE" forState:UIControlStateNormal];
-    [self.sageControl setTitleColor:self.sageEnabled ? [CIVPalette accentInk] : [CIVPalette ink] forState:UIControlStateNormal];
-    self.sageControl.backgroundColor = self.sageEnabled ? [CIVPalette accentSoft] : [UIColor clearColor];
-    self.sageControl.layer.cornerRadius = self.sageEnabled ? 8 : 0;
+    [self.sageControl setTitle:self.sageEnabled ? @"SAGE 已开启" : @"SAGE" forState:UIControlStateNormal];
+    if ([self.sageControl isKindOfClass:[CIVComposerPillButton class]]) {
+        [(CIVComposerPillButton *)self.sageControl applyFilledAccentState:self.sageEnabled];
+    } else {
+        [self.sageControl setTitleColor:self.sageEnabled ? [CIVPalette accentOn] : [CIVPalette secondaryInk] forState:UIControlStateNormal];
+        self.sageControl.backgroundColor = self.sageEnabled ? [CIVPalette accent] : [CIVPalette surface];
+    }
     self.sageControl.selected = self.sageEnabled;
-    self.emailTextField.placeholder = self.sageEnabled ? @"SAGE (email=sage)" : @"电邮（选填）";
+    NSString *placeholder = self.sageEnabled ? @"SAGE" : @"电邮（选填）";
+    self.emailTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder
+                                                                                attributes:@{
+        NSForegroundColorAttributeName: [CIVPalette tertiaryInk],
+        NSFontAttributeName: [CIVTypography body]
+    }];
+    self.emailTextField.accessibilityHint = self.sageEnabled ? @"提交时邮箱发送 sage" : nil;
     self.sageControl.accessibilityLabel = self.sageEnabled
         ? @"SAGE 已开启，提交时邮箱发送 sage"
         : @"SAGE 未开启";
 }
 
-- (UIButton *)compactAccessoryButtonWithTitle:(NSString *)title
-                            accessibilityLabel:(NSString *)accessibilityLabel
-                                        action:(SEL)action {
-    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.titleLabel.font = [CIVTypography caption];
-    button.titleLabel.adjustsFontForContentSizeCategory = YES;
-    button.contentEdgeInsets = UIEdgeInsetsMake(8, 4, 8, 4);
-    [button setTitle:title forState:UIControlStateNormal];
-    [button setTitleColor:[CIVPalette ink] forState:UIControlStateNormal];
-    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    button.accessibilityLabel = accessibilityLabel;
-    button.accessibilityTraits = UIAccessibilityTraitButton;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    return button;
+- (void)installStatusChipRow {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 8;
+    self.statusChipRow = row;
+
+    CIVComposerPillButton *forumChip = [[CIVComposerPillButton alloc] initWithTitle:@""];
+    forumChip.userInteractionEnabled = NO;
+    forumChip.accessibilityTraits = UIAccessibilityTraitStaticText;
+    forumChip.accessibilityIdentifier = @"composer.status.forum";
+    self.forumStatusChip = forumChip;
+    [row addArrangedSubview:forumChip];
+
+    CIVComposerPillButton *sageChip = [[CIVComposerPillButton alloc] initWithTitle:@"SAGE"];
+    sageChip.accessibilityIdentifier = @"composer.status.sage";
+    [sageChip addTarget:self action:@selector(toggleSageAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.sageControl = sageChip;
+    [row addArrangedSubview:sageChip];
+
+    CIVCardView *attachmentChip = [[CIVCardView alloc] initWithCornerRadius:22];
+    attachmentChip.backgroundColor = [CIVPalette surface2];
+    attachmentChip.hidden = YES;
+    attachmentChip.accessibilityIdentifier = @"composer.status.attachment";
+    self.attachmentChip = attachmentChip;
+
+    UIImageView *thumbnail = [[UIImageView alloc] init];
+    thumbnail.translatesAutoresizingMaskIntoConstraints = NO;
+    thumbnail.contentMode = UIViewContentModeScaleAspectFill;
+    thumbnail.clipsToBounds = YES;
+    thumbnail.layer.cornerRadius = 6;
+    thumbnail.layer.cornerCurve = kCACornerCurveContinuous;
+    thumbnail.backgroundColor = [CIVPalette surface2];
+    self.attachmentThumbnailView = thumbnail;
+    [attachmentChip addSubview:thumbnail];
+
+    UILabel *label = [[UILabel alloc] init];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = [CIVTypography smallButton];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = [CIVPalette ink];
+    label.numberOfLines = 1;
+    label.text = @"图片 1";
+    [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    self.attachmentChipLabel = label;
+    [attachmentChip addSubview:label];
+
+    UIButton *removeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    removeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [removeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:12 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    removeButton.tintColor = [CIVPalette secondaryInk];
+    removeButton.accessibilityLabel = @"移除图片";
+    removeButton.accessibilityIdentifier = @"composer.status.attachment.remove";
+    [removeButton addTarget:self action:@selector(removeImageAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.attachmentRemoveButton = removeButton;
+    [attachmentChip addSubview:removeButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [attachmentChip.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [thumbnail.leadingAnchor constraintEqualToAnchor:attachmentChip.leadingAnchor constant:6],
+        [thumbnail.centerYAnchor constraintEqualToAnchor:attachmentChip.centerYAnchor],
+        [thumbnail.widthAnchor constraintEqualToConstant:32],
+        [thumbnail.heightAnchor constraintEqualToConstant:32],
+        [label.leadingAnchor constraintEqualToAnchor:thumbnail.trailingAnchor constant:6],
+        [label.centerYAnchor constraintEqualToAnchor:attachmentChip.centerYAnchor],
+        [label.trailingAnchor constraintEqualToAnchor:removeButton.leadingAnchor constant:-2],
+        [removeButton.trailingAnchor constraintEqualToAnchor:attachmentChip.trailingAnchor constant:-2],
+        [removeButton.topAnchor constraintEqualToAnchor:attachmentChip.topAnchor],
+        [removeButton.bottomAnchor constraintEqualToAnchor:attachmentChip.bottomAnchor],
+        [removeButton.widthAnchor constraintEqualToConstant:44],
+        [removeButton.heightAnchor constraintEqualToConstant:44]
+    ]];
+    [row addArrangedSubview:attachmentChip];
+
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.showsHorizontalScrollIndicator = NO;
+    scrollView.alwaysBounceHorizontal = NO;
+    [scrollView addSubview:row];
+    self.statusChipScrollView = scrollView;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
+        [row.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
+        [scrollView.heightAnchor constraintEqualToAnchor:row.heightAnchor]
+    ]];
+    scrollView.hidden = YES;
+    [self updateSageControlAppearance];
+    [self updateAttachmentChipAppearance];
+}
+
+- (void)configureStatusChipRowForForumName:(NSString *)forumName {
+    [self.forumStatusChip setTitle:forumName forState:UIControlStateNormal];
+    self.forumStatusChip.accessibilityLabel = forumName;
+    BOOL visible = self.postMode == postViewControllerModeNew || self.postMode == postViewControllerModeReply;
+    self.statusChipScrollView.hidden = !visible;
+    [self updateAttachmentChipAppearance];
+}
+
+- (void)updateAttachmentChipAppearance {
+    BOOL hasImage = self.postImageView.image != nil;
+    BOOL visible = hasImage
+        && !self.statusChipScrollView.hidden
+        && self.postMode != postViewControllerModeDisplayOnly
+        && self.postMode != postViewControllerModeReport;
+    self.attachmentChip.hidden = !visible;
+    self.attachmentThumbnailView.image = hasImage ? self.postImageView.image : nil;
+    self.attachmentChipLabel.text = hasImage ? @"图片 1" : nil;
+}
+
+- (void)ensureStatusChipRowVisible {
+    if (self.statusChipScrollView.hidden) {
+        return;
+    }
+    [self.view layoutIfNeeded];
+    CGRect statusRect = [self.statusChipRow convertRect:self.statusChipRow.bounds toView:self.contentScrollView];
+    CGFloat visibleHeight = CGRectGetHeight(self.contentScrollView.bounds);
+    CGFloat neededBottom = CGRectGetMaxY(statusRect) + 12;
+    if (neededBottom > visibleHeight) {
+        CGFloat targetOffset = neededBottom - visibleHeight;
+        CGFloat maxOffset = MAX(0, self.contentScrollView.contentSize.height - visibleHeight + self.contentScrollView.adjustedContentInset.bottom);
+        self.contentScrollView.contentOffset = CGPointMake(0, MIN(targetOffset, maxOffset));
+    }
 }
 
 - (void)configureLegacyEditMenuIfNeeded {
@@ -771,6 +955,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     // The report composer focuses on the reported target and report type; the
     // reusable name/email fields stay for new threads and replies.
     self.fieldsRow.hidden = postMode == postViewControllerModeReport;
+    [self configureStatusChipRowForForumName:forumName];
     if (postMode == postViewControllerModeNew) {
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = NO;
@@ -922,6 +1107,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         self.imageSubtitleLabel.text = @"仅支持 1 张图片";
         self.imageSubtitleLabel.hidden = NO;
     }
+    [self updateAttachmentChipAppearance];
 }
 
 - (void)updateCharacterCount {
@@ -1501,6 +1687,7 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
     [UIView animateWithDuration:duration animations:^{
         self.contentScrollView.contentOffset = CGPointZero;
         [self.view layoutIfNeeded];
+        [self ensureStatusChipRowVisible];
     }];
 }
 
