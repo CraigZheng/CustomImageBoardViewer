@@ -50,6 +50,9 @@
 @property (strong, nonatomic) CIVPageButton *pageButton;
 @property (strong, nonatomic) UILabel *hostSubtitleLabel;
 @property (strong, nonatomic) UIView *homeTableHeaderView;
+@property (strong, nonatomic) UIView *timelineFilterBanner;
+@property (strong, nonatomic) UILabel *timelineFilterLabel;
+@property (strong, nonatomic) NSLayoutConstraint *threadTableTopConstraint;
 @property (weak, nonatomic) UIView *postManagerViewContainer;
 @property (strong, nonatomic) czzForum *selectedForum;
 @property (strong, nonatomic) czzFavouriteManagerViewController *favouriteManagerViewController;
@@ -81,8 +84,9 @@ static CGFloat const kHomeContainerInset = 8;
   self.threadTableView = tableView;
 
   UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+  self.threadTableTopConstraint = [tableView.topAnchor constraintEqualToAnchor:safeArea.topAnchor];
   [NSLayoutConstraint activateConstraints:@[
-    [tableView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+    self.threadTableTopConstraint,
     [tableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
     [tableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
     [tableView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor]
@@ -90,6 +94,7 @@ static CGFloat const kHomeContainerInset = 8;
 
   [self buildNavigationItems];
   [self buildHomeHeaderView];
+  [self buildTimelineFilterBanner];
   [self buildFloatingContainers];
 }
 
@@ -191,6 +196,85 @@ static CGFloat const kHomeContainerInset = 8;
     [hostLabel.centerYAnchor constraintEqualToAnchor:header.centerYAnchor]
   ]];
   self.threadTableView.tableHeaderView = header;
+}
+
+
+- (NSString *)timelineFilterForumName:(NSInteger)forumID {
+    for (czzForum *forum in [czzForumManager sharedManager].forums) {
+        if (forum.forumID == forumID && forum.name.length) {
+            return forum.name;
+        }
+    }
+    return [NSString stringWithFormat:@"板块 %ld", (long)forumID];
+}
+
+- (void)buildTimelineFilterBanner {
+    UIView *banner = [[UIView alloc] init];
+    banner.translatesAutoresizingMaskIntoConstraints = NO;
+    banner.backgroundColor = [CIVPalette canvas];
+    banner.hidden = YES;
+    banner.accessibilityIdentifier = @"home_timeline_filter_banner";
+    [self.view addSubview:banner];
+    self.timelineFilterBanner = banner;
+
+    UILabel *label = [[UILabel alloc] init];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = [CIVTypography secondary];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = [CIVPalette ink];
+    label.numberOfLines = 2;
+    [banner addSubview:label];
+    self.timelineFilterLabel = label;
+
+    UIButton *clear = [UIButton buttonWithType:UIButtonTypeSystem];
+    clear.translatesAutoresizingMaskIntoConstraints = NO;
+    [clear setTitle:@"清除" forState:UIControlStateNormal];
+    clear.titleLabel.font = [CIVTypography secondaryEmphasis];
+    clear.accessibilityLabel = @"清除来源板块筛选";
+    clear.accessibilityIdentifier = @"home_timeline_filter_clear";
+    [clear addTarget:self action:@selector(clearTimelineFilterAction:) forControlEvents:UIControlEventTouchUpInside];
+    [banner addSubview:clear];
+
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [banner.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [banner.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [banner.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [banner.heightAnchor constraintEqualToConstant:44],
+        [label.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:16],
+        [label.centerYAnchor constraintEqualToAnchor:banner.centerYAnchor],
+        [label.trailingAnchor constraintLessThanOrEqualToAnchor:clear.leadingAnchor constant:-8],
+        [clear.trailingAnchor constraintEqualToAnchor:banner.trailingAnchor constant:-12],
+        [clear.centerYAnchor constraintEqualToAnchor:banner.centerYAnchor],
+        [clear.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [clear.widthAnchor constraintGreaterThanOrEqualToConstant:44]
+    ]];
+}
+
+- (void)updateTimelineFilterBanner {
+    if (!self.timelineFilterBanner) {
+        return;
+    }
+    NSInteger filterID = self.homeViewManager.timelineSourceForumFilterID;
+    BOOL show = self.homeViewManager.isShowingLatestResponse && filterID > 0;
+    self.timelineFilterBanner.hidden = !show;
+    if (show) {
+        NSString *name = [self timelineFilterForumName:filterID];
+        self.timelineFilterLabel.text = [NSString stringWithFormat:@"仅显示：%@", name];
+        self.timelineFilterLabel.accessibilityLabel = self.timelineFilterLabel.text;
+    }
+    self.threadTableTopConstraint.active = NO;
+    if (show) {
+        self.threadTableTopConstraint = [self.threadTableView.topAnchor constraintEqualToAnchor:self.timelineFilterBanner.bottomAnchor];
+    } else {
+        self.threadTableTopConstraint = [self.threadTableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor];
+    }
+    self.threadTableTopConstraint.active = YES;
+}
+
+- (void)clearTimelineFilterAction:(id)sender {
+    self.homeViewManager.timelineSourceForumFilterID = 0;
+    [self updateTableView];
 }
 
 - (void)buildFloatingContainers {
@@ -326,6 +410,7 @@ static CGFloat const kHomeContainerInset = 8;
     self.hostSubtitleLabel.text = [NSString stringWithFormat:@"X岛 · %@", host.length ? host : @"本机"];
     self.navigationItem.backBarButtonItem.title = @"主页";
     [self.homeTableViewManager reloadData];
+    [self updateTimelineFilterBanner];
     [self.view setNeedsLayout];
 }
 
