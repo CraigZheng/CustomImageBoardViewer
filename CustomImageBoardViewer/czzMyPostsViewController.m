@@ -44,7 +44,29 @@
 
 - (void)reload {
     self.posts = [czzMyPostsManager sharedManager].posts;
+    [self updateEmptyState];
+    self.navigationItem.rightBarButtonItem.enabled = self.posts.count > 0;
     [self.tableView reloadData];
+}
+
+- (void)updateEmptyState {
+    if (self.posts.count > 0) {
+        self.tableView.backgroundView = nil;
+        self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+        return;
+    }
+    CIVEmptyStateView *empty = [CIVEmptyStateView emptyStateWithSymbol:@"text.bubble"
+                                                                   title:@"还没有发言记录"
+                                                                 message:@"在本机发布的新串和回复会显示在这里。"
+                                                             actionTitle:nil
+                                                            actionSymbol:nil
+                                                                  target:nil
+                                                                  action:nil];
+    empty.translatesAutoresizingMaskIntoConstraints = YES;
+    empty.frame = self.tableView.bounds;
+    empty.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.tableView.backgroundView = empty;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
 }
 
 - (void)postsDidChange:(NSNotification *)note {
