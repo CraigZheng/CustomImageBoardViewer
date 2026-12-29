@@ -32,6 +32,30 @@
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
 
+/// Composer text view that exposes the spoiler action to the iOS 15
+/// UIMenuController menu. On iOS 16+ the edit menu is supplied by the
+/// UITextViewDelegate edit-menu callback.
+@interface CIVComposerSpoilerTextView : UITextView
+@property (nonatomic, copy, nullable) void (^spoilerActionHandler)(void);
+@end
+
+@implementation CIVComposerSpoilerTextView
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    if (action == @selector(insertSpoilerAction:)) {
+        return self.editable;
+    }
+    return [super canPerformAction:action withSender:sender];
+}
+
+- (void)insertSpoilerAction:(id)sender {
+    if (self.spoilerActionHandler) {
+        self.spoilerActionHandler();
+    }
+}
+
+@end
+
 @interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSMutableData *receivedResponse;
 @property (nonatomic, strong) czzEmojiCollectionViewController *emojiViewController;
@@ -83,6 +107,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (UIButton *)compactAccessoryButtonWithTitle:(NSString *)title
                               accessibilityLabel:(NSString *)accessibilityLabel
                                           action:(SEL)action;
+- (void)configureLegacyEditMenuIfNeeded;
+- (void)clearLegacyEditMenuIfNeeded;
+- (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
 - (IBAction)insertSpoilerAction:(id)sender;
 - (IBAction)insertDiceAction:(id)sender;
 - (IBAction)toggleSageAction:(id)sender;
@@ -283,7 +310,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.reportExplanationLabel = explanationLabel;
     [stack addArrangedSubview:explanationLabel];
 
-    UITextView *textView = [[UITextView alloc] init];
+    CIVComposerSpoilerTextView *textView = [[CIVComposerSpoilerTextView alloc] init];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     textView.backgroundColor = [CIVPalette surface];
     textView.font = [CIVTypography body];
@@ -294,6 +321,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
     textView.textContainer.lineFragmentPadding = 0;
     textView.delegate = self;
     self.postTextView = textView;
+    __weak typeof(self) weakSelf = self;
+    textView.spoilerActionHandler = ^{
+        [weakSelf insertSpoilerAction:nil];
+    };
 
     CIVCardView *writingSurface = [[CIVCardView alloc] initWithCornerRadius:12];
     writingSurface.backgroundColor = [CIVPalette surface];
@@ -485,6 +516,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 -(void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self clearLegacyEditMenuIfNeeded];
     [NSUserDefaults.standardUserDefaults setObject:self.nameTextField.text forKey:kPostNameKey];
     [NSUserDefaults.standardUserDefaults setObject:self.emailTextField.text forKey:kPostEmailKey];
 }
@@ -696,6 +728,29 @@ static NSString *kPostNameKey = @"kPostNameKey";
     button.accessibilityTraits = UIAccessibilityTraitButton;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     return button;
+}
+
+- (void)configureLegacyEditMenuIfNeeded {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    UIMenuItem *spoilerItem = [[UIMenuItem alloc] initWithTitle:@"剧透" action:@selector(insertSpoilerAction:)];
+    [UIMenuController sharedMenuController].menuItems = @[spoilerItem];
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
+}
+
+- (void)clearLegacyEditMenuIfNeeded {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [UIMenuController sharedMenuController].menuItems = @[];
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
 }
 
 - (void)setInteractionEnabled:(BOOL)enabled {
@@ -993,7 +1048,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     UITextRange *selection = self.postTextView.selectedTextRange;
     if (!selection) {
+        NSInteger startOffset = self.postTextView.text.length;
         self.postTextView.text = [(self.postTextView.text ?: @"") stringByAppendingString:text];
+        NSInteger cursor = startOffset + cursorOffset;
+        UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
+        if (position) {
+            self.postTextView.selectedTextRange = [self.postTextView textRangeFromPosition:position toPosition:position];
+        }
         [self updateCharacterCount];
         return;
     }
@@ -1014,6 +1075,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     NSString *wrapped = [NSString stringWithFormat:@"[h]%@[/h]", selectedText ?: @""];
     NSInteger cursorOffset = selectedText.length ? wrapped.length : 3;
     [self insertTextAtCurrentSelection:wrapped cursorOffset:cursorOffset];
+    [self.postTextView becomeFirstResponder];
 }
 
 - (IBAction)insertDiceAction:(id)sender {
@@ -1056,6 +1118,130 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
     [self updateCharacterCount];
 }
+
+- (void)textViewDidBeginEditing:(UITextView *)textView {
+    [self configureLegacyEditMenuIfNeeded];
+}
+
+- (void)textViewDidEndEditing:(UITextView *)textView {
+    [self clearLegacyEditMenuIfNeeded];
+}
+
+- (void)textViewDidChangeSelection:(UITextView *)textView {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
+}
+
+static BOOL CIVEditMenuElementMatches(UIMenuElement *element, NSArray<NSString *> *titles, NSString *identifierSuffix) {
+    if (![element isKindOfClass:[UIAction class]]) {
+        return NO;
+    }
+    UIAction *action = (UIAction *)element;
+    if (action.title.length > 0) {
+        for (NSString *title in titles) {
+            if ([action.title caseInsensitiveCompare:title] == NSOrderedSame) {
+                return YES;
+            }
+        }
+    }
+    if (identifierSuffix.length > 0 && action.identifier.length > 0) {
+        NSString *identifier = action.identifier.lowercaseString;
+        NSString *suffix = identifierSuffix.lowercaseString;
+        if ([identifier isEqualToString:suffix]
+            || [identifier hasSuffix:[@"." stringByAppendingString:suffix]]
+            || [identifier hasSuffix:[@"-" stringByAppendingString:suffix]]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL CIVEditMenuElementIsPaste(UIMenuElement *element) {
+    if ([element isKindOfClass:[UIAction class]] &&
+        [((UIAction *)element).identifier isEqualToString:UIActionPaste]) {
+        return YES;
+    }
+    return CIVEditMenuElementMatches(element, @[@"粘贴", @"粘貼", @"貼上", @"Paste"], @"paste");
+}
+
+static BOOL CIVEditMenuElementIsCopy(UIMenuElement *element) {
+    return CIVEditMenuElementMatches(element, @[@"复制", @"拷贝", @"複製", @"拷貝", @"Copy"], @"copy");
+}
+
+/// Inserts an element immediately after the first matching action, looking inside
+/// nested UIMenu groups as well. Returns nil when no action matches.
+static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArray<UIMenuElement *> *elements,
+                                                                          UIMenuElement *elementToInsert,
+                                                                          BOOL (^matches)(UIMenuElement *)) {
+    NSUInteger count = elements.count;
+    for (NSUInteger index = 0; index < count; index++) {
+        if (matches(elements[index])) {
+            NSMutableArray<UIMenuElement *> *updated = [elements mutableCopy];
+            [updated insertObject:elementToInsert atIndex:index + 1];
+            return updated;
+        }
+    }
+    for (NSUInteger index = 0; index < count; index++) {
+        UIMenuElement *element = elements[index];
+        if (![element isKindOfClass:[UIMenu class]]) {
+            continue;
+        }
+        UIMenu *menu = (UIMenu *)element;
+        NSArray<UIMenuElement *> *updatedChildren =
+            CIVEditMenuInsertingAfterMatchingElement(menu.children, elementToInsert, matches);
+        if (updatedChildren) {
+            NSMutableArray<UIMenuElement *> *updated = [elements mutableCopy];
+            updated[index] = [UIMenu menuWithTitle:menu.title
+                                             image:menu.image
+                                        identifier:menu.identifier
+                                           options:menu.options
+                                          children:updatedChildren];
+            return updated;
+        }
+    }
+    return nil;
+}
+
+- (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions {
+    if (!self.postTextView.editable || self.postMode == postViewControllerModeDisplayOnly) {
+        return nil;
+    }
+    __weak typeof(self) weakSelf = self;
+    UIAction *spoilerAction = [UIAction actionWithTitle:@"剧透"
+                                                  image:[CIVIcon imageWithSystemName:@"eye.slash" pointSize:15 weight:UIImageSymbolWeightMedium]
+                                             identifier:nil
+                                                handler:^(__kindof UIAction * _Nonnull action) {
+        [weakSelf insertSpoilerAction:action];
+    }];
+    NSArray<UIMenuElement *> *baseActions = suggestedActions ?: @[];
+    NSArray<UIMenuElement *> *children =
+        CIVEditMenuInsertingAfterMatchingElement(baseActions, spoilerAction, ^BOOL(UIMenuElement *element) {
+            return CIVEditMenuElementIsPaste(element);
+        });
+    if (!children) {
+        children = CIVEditMenuInsertingAfterMatchingElement(baseActions, spoilerAction, ^BOOL(UIMenuElement *element) {
+            return CIVEditMenuElementIsCopy(element);
+        });
+    }
+    if (!children) {
+        NSMutableArray<UIMenuElement *> *fallback = [baseActions mutableCopy];
+        [fallback insertObject:spoilerAction atIndex:0];
+        children = fallback;
+    }
+    return [UIMenu menuWithTitle:@"" children:children];
+}
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+- (UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0)) {
+    return [self spoilerEditMenuWithSuggestedActions:suggestedActions];
+}
+#pragma clang diagnostic pop
 
 -(void)resetContent{
     postTextView.text = @"";
@@ -1335,6 +1521,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [self.postTextView replaceRange:self.postTextView.selectedTextRange withText:emoji];
     [self dismissViewControllerAnimated:true completion:^{
         [postTextView becomeFirstResponder];
+    }];
+}
+
+- (void)diceSelected {
+    [self insertDiceAction:nil];
+    [self dismissViewControllerAnimated:YES completion:^{
+        [self.postTextView becomeFirstResponder];
     }];
 }
 

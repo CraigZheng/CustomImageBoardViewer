@@ -13,6 +13,7 @@
 #import "czzThread.h"
 #import "czzThreadViewManager.h"
 #import "czzPostViewController.h"
+#import "czzEmojiCollectionViewController.h"
 #import "czzSettingsViewController.h"
 #import "czzCookieManagerViewController.h"
 #import "czzCookieManager.h"
@@ -52,6 +53,27 @@
     [nav.view layoutIfNeeded];
     [controller.view setNeedsLayout];
     [controller.view layoutIfNeeded];
+    return controller;
+}
+
+- (czzPostViewController *)hostComposerWithMode:(postViewControllerMode)mode {
+    czzForum *forum = [czzForum new];
+    forum.name = @"综合版1";
+    forum.forumID = 4;
+    czzPostViewController *controller = [czzPostViewController new];
+    controller.postMode = mode;
+    controller.forum = forum;
+    if (mode == postViewControllerModeReply) {
+        czzThread *parent = [czzThread new];
+        parent.ID = 123456;
+        parent.fid = 4;
+        czzThread *replyTo = [czzThread new];
+        replyTo.ID = 123457;
+        replyTo.fid = 4;
+        controller.parentThread = parent;
+        controller.replyToThread = replyTo;
+    }
+    [self host:controller];
     return controller;
 }
 
@@ -339,6 +361,109 @@
     XCTAssertEqualObjects([controller valueForKey:@"pickedImageFormat"], @"jpeg");
     XCTAssertNotNil([controller valueForKey:@"pickedImageData"]);
     XCTAssertEqualObjects([controller.postSender valueForKeyPath:@"myPost.imageFormat"], @"jpeg");
+}
+
+#pragma mark - B+C composer redesign
+
+- (void)testSpoilerWrapsSelectionAndInsertsBetweenTagsAtCaret {
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeReply];
+    UITextView *textView = controller.postTextView;
+
+    textView.text = @"hello";
+    UITextPosition *selectionStart = [textView positionFromPosition:textView.beginningOfDocument offset:1];
+    UITextPosition *selectionEnd = [textView positionFromPosition:textView.beginningOfDocument offset:4];
+    textView.selectedTextRange = [textView textRangeFromPosition:selectionStart toPosition:selectionEnd];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertSpoilerAction:") withObject:nil];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(textView.text, @"h[h]ell[/h]o");
+
+    textView.text = @"ab";
+    UITextPosition *caret = [textView positionFromPosition:textView.beginningOfDocument offset:1];
+    textView.selectedTextRange = [textView textRangeFromPosition:caret toPosition:caret];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertSpoilerAction:") withObject:nil];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(textView.text, @"a[h][/h]b");
+    NSInteger cursor = [textView offsetFromPosition:textView.beginningOfDocument
+                                         toPosition:textView.selectedTextRange.start];
+    XCTAssertEqual(cursor, 4, @"the caret should sit between [h] and [/h]");
+
+    if (@available(iOS 16.0, *)) {
+        id<UITextViewDelegate> delegate = (id<UITextViewDelegate>)controller;
+        UIAction *cut = [UIAction actionWithTitle:@"剪切" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+        UIAction *copy = [UIAction actionWithTitle:@"复制" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+        UIAction *paste = [UIAction actionWithTitle:@"粘贴" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+        UIAction *translate = [UIAction actionWithTitle:@"简繁" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+        UIAction *autoFill = [UIAction actionWithTitle:@"自动填充" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+
+        UIMenu *menu = [delegate textView:textView
+                 editMenuForTextInRange:NSMakeRange(0, 2)
+                         suggestedActions:@[cut, copy, paste, translate, autoFill]];
+        XCTAssertNotNil(menu);
+        NSMutableArray<NSString *> *titles = [NSMutableArray new];
+        for (UIMenuElement *element in menu.children) {
+            if ([element isKindOfClass:[UIAction class]]) {
+                [titles addObject:((UIAction *)element).title];
+            }
+        }
+        XCTAssertEqualObjects(titles, (@[@"剪切", @"复制", @"粘贴", @"剧透", @"简繁", @"自动填充"]),
+                              @"剧透 must follow the paste action instead of being pushed into overflow");
+
+        UIAction *nestedPaste = [UIAction actionWithTitle:@"Paste" image:nil identifier:nil handler:^(__kindof UIAction * _Nonnull action) {}];
+        UIMenu *nestedGroup = [UIMenu menuWithTitle:@"更多" image:nil identifier:nil options:0 children:@[copy, nestedPaste, translate]];
+        UIMenu *nestedMenu = [delegate textView:textView
+                        editMenuForTextInRange:NSMakeRange(0, 2)
+                                suggestedActions:@[cut, nestedGroup]];
+        XCTAssertNotNil(nestedMenu);
+        XCTAssertEqual(nestedMenu.children.count, 2u);
+        XCTAssertTrue([nestedMenu.children[0] isKindOfClass:[UIAction class]]);
+        XCTAssertTrue([nestedMenu.children[1] isKindOfClass:[UIMenu class]]);
+        UIMenu *rebuiltGroup = (UIMenu *)nestedMenu.children[1];
+        XCTAssertEqualObjects(rebuiltGroup.title, @"更多");
+        NSMutableArray<NSString *> *nestedTitles = [NSMutableArray new];
+        for (UIMenuElement *element in rebuiltGroup.children) {
+            if ([element isKindOfClass:[UIAction class]]) {
+                [nestedTitles addObject:((UIAction *)element).title];
+            }
+        }
+        XCTAssertEqualObjects(nestedTitles, (@[@"复制", @"Paste", @"剧透", @"简繁"]),
+                              @"剧透 must be inserted into the nested group after paste");
+
+        UIMenu *menuWithoutPaste = [delegate textView:textView
+                              editMenuForTextInRange:NSMakeRange(0, 2)
+                                      suggestedActions:@[cut, copy, translate]];
+        NSMutableArray<NSString *> *fallbackTitles = [NSMutableArray new];
+        for (UIMenuElement *element in menuWithoutPaste.children) {
+            if ([element isKindOfClass:[UIAction class]]) {
+                [fallbackTitles addObject:((UIAction *)element).title];
+            }
+        }
+        XCTAssertEqualObjects(fallbackTitles, (@[@"剪切", @"复制", @"剧透", @"简繁"]),
+                              @"剧透 should stay near the leading standard actions when paste is absent");
+    }
+}
+
+- (void)testDiceInsertionAndPanelDelegatePath {
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeNew];
+    UITextView *textView = controller.postTextView;
+    textView.text = @"ab";
+    UITextPosition *caret = [textView positionFromPosition:textView.beginningOfDocument offset:1];
+    textView.selectedTextRange = [textView textRangeFromPosition:caret toPosition:caret];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertDiceAction:") withObject:nil];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(textView.text, @"a[0,9]b");
+
+    textView.text = @"x";
+    textView.selectedTextRange = [textView textRangeFromPosition:textView.endOfDocument
+                                                        toPosition:textView.endOfDocument];
+    id<czzEmojiCollectionViewControllerDelegate> delegate = (id<czzEmojiCollectionViewControllerDelegate>)controller;
+    [delegate diceSelected];
+    XCTAssertEqualObjects(textView.text, @"x[0,9]");
 }
 
 @end

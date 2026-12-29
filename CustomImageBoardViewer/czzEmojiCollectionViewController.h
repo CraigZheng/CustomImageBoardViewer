@@ -11,6 +11,7 @@
 @protocol czzEmojiCollectionViewControllerDelegate <NSObject>
 -(void)emojiSelected:(NSString*)emoji;
 -(void)emoticonSelected:(UIImage *)emoticon;
+-(void)diceSelected;
 @end
 
 @interface czzEmojiCollectionViewController : UIViewController
