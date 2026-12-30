@@ -7,11 +7,21 @@
 #import <XCTest/XCTest.h>
 #import "czzPostViewController.h"
 #import "czzImageDownloaderManager.h"
+#import "czzPostSenderManager.h"
 #import "czzNotificationBannerViewController.h"
 
 @interface CIVTestImageDelegate : NSObject <czzImageDownloaderManagerDelegate>
 @end
 @implementation CIVTestImageDelegate
+@end
+
+@interface CIVTestPostSenderDelegate : NSObject <czzPostSenderManagerDelegate>
+@end
+@implementation CIVTestPostSenderDelegate
+- (void)postSenderManager:(czzPostSenderManager *)manager startPostingForSender:(czzPostSender *)postSender {}
+- (void)postSenderManager:(czzPostSenderManager *)manager postingCompletedForSender:(czzPostSender *)postSender success:(BOOL)success message:(NSString *)message {}
+- (void)postSenderManager:(czzPostSenderManager *)manager severeWarningReceivedForPostSender:(czzPostSender*)postSender message:(NSString *)message {}
+- (void)postSenderManager:(czzPostSenderManager *)manager postSender:(czzPostSender *)postSender progressUpdated:(CGFloat)percentage {}
 @end
 
 @interface VerifyObserverLifecycle : XCTestCase
@@ -84,6 +94,35 @@
     XCTAssertNil(weakController);
     XCTAssertFalse(textTimer.isValid);
     XCTAssertFalse(downloadTimer.isValid);
+}
+
+
+- (void)testPostSenderManagerRemovesDelegatesAndHoldsThemWeakly {
+    czzPostSenderManager *manager = [czzPostSenderManager new];
+    CIVTestPostSenderDelegate *first = [CIVTestPostSenderDelegate new];
+    CIVTestPostSenderDelegate *second = [CIVTestPostSenderDelegate new];
+    [manager addDelegate:first];
+    [manager addDelegate:second];
+    XCTAssertTrue([manager hasDelegate:first]);
+    XCTAssertTrue([manager hasDelegate:second]);
+
+    [manager removeDelegate:first];
+    [manager removeDelegate:nil];
+    XCTAssertFalse([manager hasDelegate:first]);
+    XCTAssertTrue([manager hasDelegate:second]);
+    XCTAssertEqual([[manager valueForKey:@"delegates"] count], 1);
+
+    [manager removeDelegate:second];
+    __weak CIVTestPostSenderDelegate *weakDelegate = nil;
+    @autoreleasepool {
+        CIVTestPostSenderDelegate *temporary = [CIVTestPostSenderDelegate new];
+        weakDelegate = temporary;
+        [manager addDelegate:temporary];
+        XCTAssertTrue([manager hasDelegate:temporary]);
+    }
+    XCTAssertNil(weakDelegate);
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    XCTAssertEqual([[manager valueForKey:@"delegates"] count], 0);
 }
 
 @end
