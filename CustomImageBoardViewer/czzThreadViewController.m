@@ -30,6 +30,7 @@
 #import "czzReplyUtil.h"
 #import "czzAutoEndingRefreshControl.h"
 #import "czzThreadViewManager.h"
+#import "czzSubscriptionManager.h"
 #import "UIBarButtonItem+CIVLayout.h"
 
 #import "UIImage+animatedGIF.h"
@@ -57,6 +58,8 @@
 @property (strong, nonatomic) UIBarButtonItem *downloadBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *replyBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *shareBarButtonItem;
+@property (strong, nonatomic) CIVToolbarButton *subscribeControl;
+@property (strong, nonatomic) UIBarButtonItem *subscribeBarButtonItem;
 @property (assign, nonatomic) BOOL downloadBarButtonItemShown;
 @property (strong, nonatomic) CIVPageButton *pageNumberButton;
 @property (strong, nonatomic) UIStackView *navTitleStack;
@@ -129,6 +132,12 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
   upload.accessibilityLabel = @"分享";
   self.shareBarButtonItem = upload;
+
+  CIVToolbarButton *subscribeControl = [[CIVToolbarButton alloc] initWithTitle:@"订阅" systemImageName:@"bell" target:self action:@selector(subscribeAction:)];
+  UIBarButtonItem *subscribe = [[UIBarButtonItem alloc] initWithCustomView:subscribeControl];
+  subscribe.accessibilityLabel = @"订阅";
+  self.subscribeControl = subscribeControl;
+  self.subscribeBarButtonItem = subscribe;
 
   // The advance button doubles as the page counter, so there is one control for
   // both: it shows the current page and jumps when tapped.
@@ -259,6 +268,8 @@ static CGFloat const kThreadContainerTrailingInset = 8;
                                               flex(),
                                               self.starButton,
                                               flex(),
+                                              self.subscribeBarButtonItem,
+                                              flex(),
                                               self.shareBarButtonItem,
                                               flex(),
                                               nil];
@@ -309,6 +320,38 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     [self updateNavigationTitle];
 }
 
+- (void)updateThreadTableBottomInsets {
+    UITableView *tableView = self.threadTableView;
+    if (!tableView) {
+        return;
+    }
+    // The bottom safe area begins at the top of the toolbar. Add any overlap
+    // that automatic adjustment has not already covered, plus a small gap so
+    // the last row and the scroll indicator stay clear of the toolbar.
+    CGRect tableFrame = [tableView convertRect:tableView.bounds toView:self.view];
+    CGFloat safeBottom = CGRectGetMaxY(self.view.bounds) - self.view.safeAreaInsets.bottom;
+    CGFloat overlap = MAX(0, CGRectGetMaxY(tableFrame) - safeBottom);
+
+    UIEdgeInsets content = tableView.contentInset;
+    CGFloat automaticContent = tableView.adjustedContentInset.bottom - content.bottom;
+    CGFloat contentBottom = MAX(0, overlap - automaticContent) + 16.0;
+    if (fabs(content.bottom - contentBottom) > 0.5) {
+        content.bottom = contentBottom;
+        tableView.contentInset = content;
+    }
+
+    UIEdgeInsets indicator = tableView.verticalScrollIndicatorInsets;
+    if (fabs(indicator.bottom - contentBottom) > 0.5) {
+        indicator.bottom = contentBottom;
+        tableView.verticalScrollIndicatorInsets = indicator;
+    }
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self updateThreadTableBottomInsets];
+}
+
 - (void)updateImageManagerVisibility {
     self.onScreenImageManagerViewContainer.hidden = !settingCentre.shouldShowImageManagerButton;
 }
@@ -331,6 +374,9 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   [czzThreadViewManager migrateLegacyRecordedPageNumbersIfNeeded];
   if (settingCentre.userDefRecordPageNumber) {
     [self.threadViewManager restorePreviousState];
+  }
+  if (self.initialPage > 0) {
+    self.threadViewManager.pageNumber = MAX(1, self.initialPage);
   }
   // The manager for the table view.
   self.threadTableView.dataSource = self.threadTableViewManager;
@@ -364,6 +410,10 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     self.threadTableView.delegate = nil;
     [self.threadViewManager stopAllOperation];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (self.observation) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.observation];
+        self.observation = nil;
+    }
     // Remember the page the reader was on, but only when they asked us to. The
     // restore in commonInit is gated on the same setting, so the switch now
     // governs both reading and writing rather than silently recording forever.
@@ -380,9 +430,16 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   // Update bar buttons. The advance button shows the current page number.
   NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
   NSInteger totalPages = MAX(1, self.threadViewManager.totalPages);
-  [self.pageNumberButton setTitleText:totalPages > 1
-      ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
-      : [NSString stringWithFormat:@"%ld", (long)currentPage]];
+  BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
+  if (poMode) {
+    // Api/po keeps the total ReplyCount of the full thread, so showing
+    // "current / totalPages" would be misleading. Only the PO page is known.
+    [self.pageNumberButton setTitleText:[NSString stringWithFormat:@"PO 第 %ld 页", (long)currentPage]];
+  } else {
+    [self.pageNumberButton setTitleText:totalPages > 1
+        ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
+        : [NSString stringWithFormat:@"%ld", (long)currentPage]];
+  }
   
   // Star button image - on or off. civ_sanitizeBarButtonLayout replaces the bar
   // item's image with a custom view and nils the item's image, so the glyph has
@@ -403,7 +460,45 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   }
   [self.threadViewManager setOnlyShowUserID:userID];
   [self updateNavigationTitle];
+  [self updateSubscribeButton];
   [self.threadTableViewManager reloadData];
+}
+
+- (void)updateSubscribeButton {
+  czzThread *parentThread = self.threadViewManager.parentThread ?: self.thread;
+  BOOL subscribed = parentThread.ID > 0 && [[czzSubscriptionManager sharedManager] isSubscribedToThreadID:parentThread.ID];
+  [self.subscribeControl setTitleText:subscribed ? @"已订阅" : @"订阅"];
+  [self.subscribeControl setIcon:[CIVIcon imageWithSystemName:subscribed ? @"bell.fill" : @"bell" pointSize:18 weight:UIImageSymbolWeightMedium]];
+  self.subscribeBarButtonItem.accessibilityLabel = subscribed ? @"取消订阅" : @"订阅";
+  self.subscribeControl.accessibilityLabel = self.subscribeBarButtonItem.accessibilityLabel;
+}
+
+- (void)subscribeAction:(id)sender {
+  czzThread *parentThread = self.threadViewManager.parentThread ?: self.thread;
+  if (parentThread.ID <= 0) {
+    return;
+  }
+  czzSubscriptionManager *manager = [czzSubscriptionManager sharedManager];
+  __weak typeof(self) weakSelf = self;
+  if ([manager isSubscribedToThreadID:parentThread.ID]) {
+    [manager unsubscribeThreadID:parentThread.ID completion:^(BOOL success, NSString *message) {
+      if (success) {
+        [czzBannerNotificationUtil displayMessage:@"已取消订阅" position:BannerNotificationPositionTop];
+      } else {
+        [czzBannerNotificationUtil displayMessage:message ?: @"取消订阅失败" position:BannerNotificationPositionTop];
+      }
+      [weakSelf updateSubscribeButton];
+    }];
+  } else {
+    [manager subscribeToThread:parentThread completion:^(BOOL success, NSString *message) {
+      if (success) {
+        [czzBannerNotificationUtil displayMessage:@"已订阅本串" position:BannerNotificationPositionTop];
+      } else {
+        [czzBannerNotificationUtil displayMessage:message ?: @"订阅失败" position:BannerNotificationPositionTop];
+      }
+      [weakSelf updateSubscribeButton];
+    }];
+  }
 }
 
 - (void)updateNavigationTitle {
@@ -480,8 +575,14 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 
 #pragma mark - jump to and download controls
 -(void)PromptForJumpToPage{
-    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"跳页: %ld/%ld", (long) self.threadViewManager.threads.lastObject.pageNumber, (long) self.threadViewManager.totalPages]
-                                                                            message:nil
+    BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
+    NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
+    NSString *title = poMode
+        ? [NSString stringWithFormat:@"PO 跳页: 第 %ld 页", (long)currentPage]
+        : [NSString stringWithFormat:@"跳页: %ld/%ld", (long)currentPage, (long)self.threadViewManager.totalPages];
+    NSString *message = poMode ? @"只看 PO 模式按 PO 页序跳转，总页数未知。" : nil;
+    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title
+                                                                            message:message
                                                                      preferredStyle:UIAlertControllerStyleAlert];
     [alertController addTextFieldWithConfigurationHandler:^(UITextField *textInputField) {
         textInputField.keyboardType = UIKeyboardTypeNumberPad;
@@ -495,7 +596,9 @@ static CGFloat const kThreadContainerTrailingInset = 8;
         if (newPageNumber > 0){
             [weakSelf.threadViewManager jumpToPage:newPageNumber];
             [weakSelf updateTableView];
-            [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
+            [czzBannerNotificationUtil displayMessage:poMode
+                ? [NSString stringWithFormat:@"跳到 PO 第 %ld 页...", (long)newPageNumber]
+                : [NSString stringWithFormat:@"跳到第 %ld 页...", (long)newPageNumber]
                                              position:BannerNotificationPositionTop];
         } else {
             [czzBannerNotificationUtil displayMessage:@"页码无效..."
@@ -550,11 +653,29 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 -(void)homeViewManager:(czzHomeViewManager *)threadViewManager downloadSuccessful:(BOOL)wasSuccessful {
     if (!wasSuccessful) {
         [self showWarning];
+        NSString *message = threadViewManager.lastDownloadError.localizedDescription;
+        if (message.length && ![message isEqualToString:@"下载失败"]) {
+            [czzBannerNotificationUtil displayMessage:message position:BannerNotificationPositionTop];
+        }
     }
 }
 
 -(void)homeViewManager:(czzHomeViewManager *)threadViewManager threadContentProcessed:(BOOL)wasSuccessul newThreads:(NSArray *)newThreads allThreads:(NSArray *)allThreads {
     if (wasSuccessul) {
+        czzThreadViewManager *threadManager = (czzThreadViewManager *)threadViewManager;
+        czzThread *parentThread = threadManager.parentThread ?: self.threadViewManager.parentThread;
+        if (parentThread && !threadManager.shouldUseServerSidePOFilter) {
+            NSInteger perPage = MAX(1, settingCentre.response_per_page);
+            NSInteger totalReplies = MAX(0, parentThread.responseCount);
+            NSInteger totalPages = MAX(1, (NSInteger)ceil((double)totalReplies / (double)perPage));
+            NSInteger loadedPage = MAX(1, threadManager.pageNumber);
+            BOOL isLatestPage = loadedPage >= totalPages;
+            NSInteger seenThrough = isLatestPage ? totalReplies : MIN(totalReplies, loadedPage * perPage);
+            [[czzSubscriptionManager sharedManager] recordReadProgressForThread:parentThread
+                                                                      replyCount:totalReplies
+                                                                     seenThrough:seenThrough
+                                                                      markAllRead:isLatestPage];
+        }
         if (newThreads.count) {
             self.threadViewManager = (czzThreadViewManager*)threadViewManager;
         }
@@ -664,7 +785,17 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     }
 }
 
+- (void)applyPOOnlyModeEnabled:(BOOL)enabled {
+    self.threadViewManager.shouldUseServerSidePOFilter = enabled;
+    if (self.threadViewManager.parentThread.ID > 0) {
+        // PO pages have different contents from normal pages, so always
+        // restart from page 1 when toggling either way.
+        [self.threadViewManager jumpToPage:1];
+    }
+}
+
 - (IBAction)togglePOOnlyModeAction:(id)sender {
+    [self applyPOOnlyModeEnabled:self.poOnlySwitch.isOn];
     [self updateTableView];
 }
 

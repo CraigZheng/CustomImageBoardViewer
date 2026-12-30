@@ -14,6 +14,7 @@
 #import "czzThreadDownloader.h"
 #import "czzWeakReferenceDelegate.h"
 #import "czzSettingsCentre.h"
+#import "czzMyPostsManager.h"
 
 @interface czzPostSenderManager() <czzPostSenderDelegate>
 @property (nonatomic, strong) NSMutableOrderedSet *postSenders;
@@ -75,7 +76,19 @@
 }
 
 -(void)removeDelegate:(id<czzPostSenderManagerDelegate>)delegate {
-    [self.delegates removeObject:delegate];
+    if (!delegate) {
+        return;
+    }
+    // The set stores weak wrappers. Reading self.delegates also prunes wrappers
+    // whose delegate has already been released.
+    NSMutableOrderedSet<czzWeakReferenceDelegate *> *delegates = self.delegates;
+    NSMutableArray<czzWeakReferenceDelegate *> *removed = [NSMutableArray new];
+    for (czzWeakReferenceDelegate *wrapper in delegates) {
+        if (wrapper.delegate == delegate) {
+            [removed addObject:wrapper];
+        }
+    }
+    [delegates removeObjectsInArray:removed];
 }
 
 -(void)iterateDelegatesWithBlock:(void(^)(id<czzPostSenderManagerDelegate> delegate))block {
@@ -86,7 +99,15 @@
 }
 
 -(BOOL)hasDelegate:(id<czzPostSenderManagerDelegate>)delegate {
-    return [self.delegates containsObject:delegate];
+    if (!delegate) {
+        return NO;
+    }
+    for (czzWeakReferenceDelegate *wrapper in self.delegates) {
+        if (wrapper.delegate == delegate) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 #pragma mark - czzPostSenderDelegate
@@ -124,6 +145,9 @@
         } else {
             // Remove the last failed post sender.
             self.lastFailedPostSender = nil;
+            // Confirm the post through getLastPost and record it in the local
+            // "my posts" list using the same cookie that uploaded it.
+            [czzMyPostsManager confirmPostSender:postSender completion:nil];
             // Record the thread the user replied to.
             if (postSender.parentThread) {
                 [historyManager addToRespondedList:postSender.parentThread];

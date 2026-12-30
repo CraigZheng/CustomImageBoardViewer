@@ -18,6 +18,7 @@ static NSString * const emojiCellIdentifier = @"emoji_collection_cell_identifier
 static NSString * const emoticonCellIdentifier = @"emoticon_collection_view_cell";
 
 static NSInteger const emoticonSegmentedControlIndex = 2;
+static NSString * const diceTileTitle = @"骰子 [0,9]";
 
 @interface czzEmojiCollectionViewController () <UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching>
 @property (nonatomic, strong) CIVSheetHeaderView *sheetHeaderView;
@@ -129,22 +130,35 @@ static NSInteger const emoticonSegmentedControlIndex = 2;
 #pragma mark - Data source
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
-    return self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex
+    NSInteger dataCount = self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex
         ? self.emoPack.count
         : self.emojis.count;
+    return dataCount + 1;
 }
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row == 0) {
+        czzEmojiCollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:emojiCellIdentifier forIndexPath:indexPath];
+        cell.emojiLabel.text = diceTileTitle;
+        cell.accessibilityIdentifier = @"composer.dice.tile";
+        cell.accessibilityLabel = diceTileTitle;
+        cell.isAccessibilityElement = YES;
+        return cell;
+    }
+    NSInteger dataRow = indexPath.row - 1;
     if (self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex) {
         czzEmoticonCollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:emoticonCellIdentifier forIndexPath:indexPath];
-        if (indexPath.row < self.emoPack.count) {
-            [cell.iconView setImage:[UIImage imageNamed:self.emoPack[indexPath.row]]];
+        if (dataRow >= 0 && dataRow < (NSInteger)self.emoPack.count) {
+            [cell.iconView setImage:[UIImage imageNamed:self.emoPack[dataRow]]];
         }
         return cell;
     }
     czzEmojiCollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:emojiCellIdentifier forIndexPath:indexPath];
-    if (indexPath.row < self.emojis.count) {
-        cell.emojiLabel.text = self.emojis[indexPath.row];
+    cell.accessibilityIdentifier = nil;
+    cell.accessibilityLabel = nil;
+    cell.isAccessibilityElement = NO;
+    if (dataRow >= 0 && dataRow < (NSInteger)self.emojis.count) {
+        cell.emojiLabel.text = self.emojis[dataRow];
     }
     return cell;
 }
@@ -168,8 +182,9 @@ static NSInteger const emoticonSegmentedControlIndex = 2;
 - (void)collectionView:(UICollectionView *)collectionView prefetchItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths {
     if (self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex) {
         for (NSIndexPath *indexPath in indexPaths) {
-            if (indexPath.row < self.emoPack.count) {
-                [UIImage imageNamed:self.emoPack[indexPath.row]];
+            NSInteger dataRow = indexPath.row - 1;
+            if (dataRow >= 0 && dataRow < (NSInteger)self.emoPack.count) {
+                [UIImage imageNamed:self.emoPack[dataRow]];
             }
         }
     }
@@ -178,15 +193,22 @@ static NSInteger const emoticonSegmentedControlIndex = 2;
 #pragma mark - Delegate
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row == 0) {
+        if ([self.delegate respondsToSelector:@selector(diceSelected)]) {
+            [self.delegate diceSelected];
+        }
+        return;
+    }
+    NSInteger dataRow = indexPath.row - 1;
     if (self.emojiSelectorSegmentedControl.selectedSegmentIndex == emoticonSegmentedControlIndex) {
-        if (indexPath.row < self.emoPack.count) {
-            UIImage *image = [UIImage imageNamed:self.emoPack[indexPath.row]];
+        if (dataRow >= 0 && dataRow < (NSInteger)self.emoPack.count) {
+            UIImage *image = [UIImage imageNamed:self.emoPack[dataRow]];
             if (image) {
                 [self.delegate emoticonSelected:image];
             }
         }
-    } else if (indexPath.row < self.emojis.count) {
-        [self.delegate emojiSelected:self.emojis[indexPath.row]];
+    } else if (dataRow >= 0 && dataRow < (NSInteger)self.emojis.count) {
+        [self.delegate emojiSelected:self.emojis[dataRow]];
     }
 }
 

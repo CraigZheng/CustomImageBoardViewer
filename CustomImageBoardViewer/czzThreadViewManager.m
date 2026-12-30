@@ -37,6 +37,7 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 @property (nonatomic, assign) NSInteger previousPageNumber;
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
 @property (nonatomic, assign) ViewManagerLoadingMode loadingMode;
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread;
 @end
 
 @implementation czzThreadViewManager
@@ -290,11 +291,16 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 - (void)loadAll {
     DLog(@"");
     [self stopAllOperation];
-    self.massiveDownloader = [[czzMassiveThreadDownloader alloc] initWithForum:self.downloader.parentForum
-                                                                     andThread:self.downloader.parentThread];
+    self.massiveDownloader = [self massiveDownloaderForForum:self.downloader.parentForum
+                                                    thread:self.downloader.parentThread];
     self.massiveDownloader.delegate = self;
+    self.massiveDownloader.usePOEndpoint = self.shouldUseServerSidePOFilter;
     self.massiveDownloader.pageNumber = self.threads.lastObject.pageNumber + 1; // Start from the next page.
     [self.massiveDownloader start];
+}
+
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread {
+    return [[czzMassiveThreadDownloader alloc] initWithForum:forum andThread:thread];
 }
 
 - (void)stopAllOperation {
@@ -311,6 +317,20 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     [self.threads enumerateObjectsUsingBlock:^(ContentPage * _Nonnull page, NSUInteger idx, BOOL * _Nonnull stop) {
         page.showOnlyUserID = userID;
     }];
+}
+
+- (void)setShouldUseServerSidePOFilter:(BOOL)shouldUseServerSidePOFilter {
+    _shouldUseServerSidePOFilter = shouldUseServerSidePOFilter;
+    _downloader.usePOEndpoint = shouldUseServerSidePOFilter;
+    self.massiveDownloader.usePOEndpoint = shouldUseServerSidePOFilter;
+}
+
+- (NSInteger)maximumPageNumberForLoading {
+    if (self.shouldUseServerSidePOFilter) {
+        // Api/po pages are not bounded by the full-thread ReplyCount.
+        return NSIntegerMax;
+    }
+    return [super maximumPageNumberForLoading];
 }
 
 - (void)loadMoreThreads {
@@ -378,7 +398,13 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
             ? settingCentre.bt_isle_host
             : settingCentre.ac_isle_host;
     }
-    return [NSString stringWithFormat:@"%@|%ld", host ?: @"", (long)self.parentThread.ID];
+    NSString *identifier = [NSString stringWithFormat:@"%@|%ld", host ?: @"", (long)self.parentThread.ID];
+    // PO pages use a different endpoint and page contents, so keep the saved
+    // PO position separate and never overwrite the normal reading position.
+    if (self.shouldUseServerSidePOFilter) {
+        identifier = [identifier stringByAppendingString:@"|po"];
+    }
+    return identifier;
 }
 
 - (NSString *)baseURLString {
@@ -389,6 +415,7 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     if (!_downloader) {
         _downloader = [[czzThreadDownloader alloc] initWithForum:self.forum andThread:self.parentThread];
     }
+    _downloader.usePOEndpoint = self.shouldUseServerSidePOFilter;
     _downloader.parentForum = self.forum;
     _downloader.parentThread = self.parentThread;
     _downloader.delegate = self;

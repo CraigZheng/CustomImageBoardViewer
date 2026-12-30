@@ -4,12 +4,26 @@
 //
 
 #import <XCTest/XCTest.h>
+#import "czzMarkerManager.h"
 #import "czzHomeViewController.h"
 #import "czzThreadViewController.h"
 #import "czzSettingsViewController.h"
 #import "czzMoreInfoViewController.h"
 #import "czzThread.h"
 #import "czzForumsViewController.h"
+
+// A table that always returns a cell of an unexpected type, to check that the
+// Swift controllers fall back without crashing.
+@interface CIVUnexpectedCellTableView : UITableView
+@end
+@implementation CIVUnexpectedCellTableView
+- (__kindof UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier forIndexPath:(NSIndexPath *)indexPath {
+    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+}
+- (__kindof UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier {
+    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+}
+@end
 
 @interface VerifyUIConversion : XCTestCase
 @end
@@ -167,6 +181,138 @@
                       object:nil
                       userInfo:nil],
                      @"an empty payload must be ignored, not raise");
+}
+
+
+
+- (void)testCookieAndMarkerCellsFallBackWhenDequeuedCellHasWrongType {
+    CIVUnexpectedCellTableView *unexpected = [[CIVUnexpectedCellTableView alloc] initWithFrame:CGRectMake(0, 0, 393, 852) style:UITableViewStylePlain];
+
+    Class cookieClass = NSClassFromString(@"CustomImageBoardViewer.CookieDetailTableViewController");
+    UITableViewController *cookie = [(UITableViewController *)[cookieClass alloc] initWithStyle:UITableViewStylePlain];
+    [cookie loadViewIfNeeded];
+    for (NSInteger section = 0; section < 2; section++) {
+        NSInteger rows = [cookie tableView:cookie.tableView numberOfRowsInSection:section];
+        for (NSInteger row = 0; row < rows; row++) {
+            NSIndexPath *ip = [NSIndexPath indexPathForRow:row inSection:section];
+            UITableViewCell *normal = [cookie tableView:cookie.tableView cellForRowAtIndexPath:ip];
+            UITableViewCell *fallback = [cookie tableView:unexpected cellForRowAtIndexPath:ip];
+            XCTAssertNotNil(fallback);
+            XCTAssertEqual(fallback.class, normal.class);
+            XCTAssertTrue([NSStringFromClass(fallback.class) containsString:@"CIVCookie"]);
+        }
+    }
+
+    Class markerClass = NSClassFromString(@"CustomImageBoardViewer.AddMarkerViewController");
+    XCTAssertNotNil(markerClass);
+    UITableViewController *marker = [(UITableViewController *)[markerClass alloc] initWithStyle:UITableViewStylePlain];
+    [marker loadViewIfNeeded];
+    czzMarkerManager *manager = [czzMarkerManager sharedInstance];
+    NSMutableOrderedSet<NSString *> *pending = manager.pendingHighlightUIDs;
+    NSMutableOrderedSet<NSString *> *saved = [pending mutableCopy];
+    @try {
+        [pending insertObject:@"civ-test-fallback" atIndex:0];
+        NSIndexPath *ip = [NSIndexPath indexPathForRow:0 inSection:0];
+        UITableViewCell *normal = [marker tableView:marker.tableView cellForRowAtIndexPath:ip];
+        UITableViewCell *fallback = [marker tableView:unexpected cellForRowAtIndexPath:ip];
+        XCTAssertTrue([NSStringFromClass(fallback.class) containsString:@"MarkerRowCell"]);
+        XCTAssertEqual(fallback.class, normal.class);
+    } @finally {
+        [pending removeAllObjects];
+        [pending addObjectsFromArray:saved.array];
+    }
+}
+
+
+
+- (void)testBackupAndClearCachePresentVisibleCancelActions {
+    czzSettingsViewController *settings = [czzSettingsViewController new];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settings];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = nav;
+    [window makeKeyAndVisible];
+    for (NSString *selector in @[@"presentLocalBackupSheet", @"presentClearCacheSheet"]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [settings performSelector:NSSelectorFromString(selector)];
+#pragma clang diagnostic pop
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        UIViewController *presented = settings.presentedViewController;
+        XCTAssertTrue([presented isKindOfClass:[UIAlertController class]], @"%@", selector);
+        if ([presented isKindOfClass:[UIAlertController class]]) {
+            UIAlertController *alert = (UIAlertController *)presented;
+            UIAlertAction *cancel = alert.actions.lastObject;
+            XCTAssertEqualObjects(cancel.title, @"取消");
+            XCTAssertEqual(cancel.style, UIAlertActionStyleCancel);
+            XCTAssertTrue(cancel.enabled);
+            if (@available(iOS 26.0, *)) {
+                XCTAssertEqual(alert.preferredStyle, UIAlertControllerStyleAlert);
+            }
+            __block BOOL dismissed = NO;
+            [settings dismissViewControllerAnimated:NO completion:^{ dismissed = YES; }];
+            NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:3];
+            NSDate *retry = [NSDate dateWithTimeIntervalSinceNow:1];
+            BOOL retried = NO;
+            while (!dismissed && limit.timeIntervalSinceNow > 0) {
+                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+                if (!dismissed && !retried && retry.timeIntervalSinceNow <= 0) {
+                    retried = YES;
+                    if (settings.presentedViewController) {
+                        [settings.presentedViewController dismissViewControllerAnimated:NO completion:^{ dismissed = YES; }];
+                    } else {
+                        dismissed = YES;
+                    }
+                }
+            }
+            XCTAssertTrue(dismissed);
+        }
+    }
+    window.hidden = YES;
+}
+
+
+
+- (void)assertBottomInsetsForController:(UIViewController *)controller table:(UITableView *)table {
+    [controller.view setNeedsLayout];
+    [controller.view layoutIfNeeded];
+    [controller viewDidLayoutSubviews];
+    XCTAssertGreaterThanOrEqual(table.contentInset.bottom, 16.0);
+    XCTAssertEqualWithAccuracy(table.verticalScrollIndicatorInsets.bottom, table.contentInset.bottom, 0.5);
+
+    // A short list padded with a footer still needs to end above the toolbar.
+    table.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, table.bounds.size.width, 2000)];
+    [table layoutIfNeeded];
+    CGFloat bottom = table.contentSize.height - table.bounds.size.height + table.adjustedContentInset.bottom;
+    [table setContentOffset:CGPointMake(0, MAX(-table.adjustedContentInset.top, bottom)) animated:NO];
+    CGFloat contentEnd = CGRectGetMinY([table convertRect:table.bounds toView:controller.view])
+        + table.contentSize.height - table.contentOffset.y;
+    CGFloat safeBottom = CGRectGetMaxY(controller.view.bounds) - controller.view.safeAreaInsets.bottom;
+    XCTAssertLessThanOrEqual(contentEnd, safeBottom - 16.0 + 1.0);
+
+    UIEdgeInsets before = table.contentInset;
+    [controller viewDidLayoutSubviews];
+    XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(before, table.contentInset), @"repeated layout must not accumulate insets");
+}
+
+- (void)testHomeAndThreadListsKeepLastRowsAboveBottomToolbar {
+    czzHomeViewController *home = [czzHomeViewController new];
+    [self layout:home];
+    UINavigationController *homeNav = home.navigationController;
+    homeNav.toolbarHidden = NO;
+    [homeNav.view layoutIfNeeded];
+    home.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 20, 0);
+    [self assertBottomInsetsForController:home table:home.threadTableView];
+
+    czzThread *thread = [czzThread new];
+    thread.ID = 1;
+    thread.content = [[NSAttributedString alloc] initWithString:@"x"];
+    czzThreadViewController *threadVC = [czzThreadViewController new];
+    threadVC.thread = thread;
+    [self layout:threadVC];
+    threadVC.navigationController.toolbarHidden = NO;
+    [threadVC.navigationController.view layoutIfNeeded];
+    threadVC.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 20, 0);
+    [self assertBottomInsetsForController:threadVC table:threadVC.threadTableView];
 }
 
 @end

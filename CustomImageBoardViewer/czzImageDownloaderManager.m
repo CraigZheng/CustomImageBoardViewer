@@ -124,11 +124,31 @@
 }
 
 -(void)removeDelegate:(id<czzImageDownloaderManagerDelegate>)delegate {
-    [self.delegates removeObject:delegate];
+    if (!delegate) {
+        return;
+    }
+    // The set stores weak wrappers. Reading self.delegates also prunes wrappers
+    // whose delegate has already been released.
+    NSMutableOrderedSet<czzWeakReferenceDelegate *> *delegates = self.delegates;
+    NSMutableArray<czzWeakReferenceDelegate *> *removed = [NSMutableArray new];
+    for (czzWeakReferenceDelegate *wrapper in delegates) {
+        if (wrapper.delegate == delegate) {
+            [removed addObject:wrapper];
+        }
+    }
+    [delegates removeObjectsInArray:removed];
 }
 
 -(BOOL)hasDelegate:(id<czzImageDownloaderManagerDelegate>)delegate {
-    return [self.delegates containsObject:delegate];
+    if (!delegate) {
+        return NO;
+    }
+    for (czzWeakReferenceDelegate *wrapper in self.delegates) {
+        if (wrapper.delegate == delegate) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 #pragma mark - czzImageDownloaderDelegate

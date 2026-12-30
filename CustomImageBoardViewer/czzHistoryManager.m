@@ -7,6 +7,7 @@
 //
 
 #import "czzHistoryManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 
 #import "czzThreadDownloader.h"
 
@@ -159,19 +160,19 @@ static NSString * const respondedHistoryFile = @"responded_history_cache.dat";
         NSFileManager *fileManager = [NSFileManager defaultManager];
         NSMutableOrderedSet *tempSet;
         if ([fileManager fileExistsAtPath:self.historyCachePath]) {
-            tempSet = [NSKeyedUnarchiver unarchiveObjectWithFile:self.historyCachePath];
+            tempSet = CIVUnarchiveFile(self.historyCachePath);
             if (tempSet) {
                 browserHistory = tempSet;
             }
         }
         if ([fileManager fileExistsAtPath:self.postedCachePath]) {
-            tempSet = [NSKeyedUnarchiver unarchiveObjectWithFile:self.postedCachePath];
+            tempSet = CIVUnarchiveFile(self.postedCachePath);
             if (tempSet) {
                 self.postedThreads = tempSet;
             }
         }
         if ([fileManager fileExistsAtPath:self.respondedCachePath]) {
-            tempSet = [NSKeyedUnarchiver unarchiveObjectWithFile:self.respondedCachePath];
+            tempSet = CIVUnarchiveFile(self.respondedCachePath);
             if (tempSet) {
                 self.respondedThreads = tempSet;
             }
@@ -184,13 +185,13 @@ static NSString * const respondedHistoryFile = @"responded_history_cache.dat";
 }
 
 -(void)saveCurrentState {
-    if (![NSKeyedArchiver archiveRootObject:browserHistory toFile:self.historyCachePath]) {
+    if (!CIVArchiveFile(browserHistory, self.historyCachePath)) {
         DDLogDebug(@"unable to save browser history");
     }
-    if (![NSKeyedArchiver archiveRootObject:self.postedThreads toFile:self.postedCachePath]) {
+    if (!CIVArchiveFile(self.postedThreads, self.postedCachePath)) {
         DDLogDebug(@"unable to save browser history");
     }
-    if (![NSKeyedArchiver archiveRootObject:self.respondedThreads toFile:self.respondedCachePath]) {
+    if (!CIVArchiveFile(self.respondedThreads, self.respondedCachePath)) {
         DDLogDebug(@"unable to save browser history");
     }
 }

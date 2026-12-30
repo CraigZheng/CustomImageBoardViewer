@@ -13,6 +13,9 @@
 #import "czzForum.h"
 #import "czzForumManager.h"
 #import "czzHomeViewManager.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
+#import "czzTimelinePicker.h"
 #import "czzMoreInfoViewController.h"
 #import "NSString+HTML.h"
 #import "SlideNavigationController.h"
@@ -164,6 +167,10 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回"
+                                                                             style:UIBarButtonItemStylePlain
+                                                                            target:nil
+                                                                            action:nil];
     self.updateInterval = 10 * 60;
     self.favoriteForumIDs = [NSMutableSet new];
     for (NSNumber *forumID in [[NSUserDefaults standardUserDefaults] arrayForKey:kFavoriteForumIDsKey]) {
@@ -176,6 +183,19 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleSettingsChangedNotification)
                                                  name:settingsChangedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:kSelectedTimelineDidChangeNotification
+                                               object:nil];
+    // The drawer reveals its existing view without necessarily calling viewWillAppear.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:SlideNavigationControllerDidReveal
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleSelectedTimelineChangedNotification:)
+                                                 name:kHomeViewManagerContentDidChangeNotification
                                                object:nil];
     __weak typeof(self) weakSelf = self;
     self.customForumObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kCustomForumDidChangeNotification
@@ -368,8 +388,10 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
             }
             [matched addObject:forum];
         }
-        if (!favoritesOnly && query.length == 0 && [group isEqual:self.forumManager.forumGroups.firstObject] && settingCentre.timeline_url.length) {
-            [matched insertObject:[NSNull null] atIndex:0];
+        if (!favoritesOnly && query.length == 0 && [group isEqual:self.forumManager.forumGroups.firstObject]) {
+            if (settingCentre.timeline_url.length) {
+                [matched insertObject:[NSNull null] atIndex:0];
+            }
         }
         if (matched.count) {
             [titles addObject:group.area ?: @"板块"];
@@ -413,7 +435,8 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
     id item = self.sectionForums[indexPath.section][indexPath.row];
     if (item == [NSNull null]) {
         BOOL selected = [czzHomeViewManager sharedManager].isShowingLatestResponse;
-        [cell configureWithTitle:@"时间线" symbol:@"clock" selected:selected favourite:NO];
+        NSString *name = [czzTimelineManager displayTitleForTimeline:[czzTimelineManager sharedManager].selectedTimeline];
+        [cell configureWithTitle:[NSString stringWithFormat:@"时间线 · %@", name] symbol:@"clock" selected:selected favourite:NO];
         return cell;
     }
     czzForum *forum = (czzForum *)item;
@@ -431,9 +454,11 @@ static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     id item = self.sectionForums[indexPath.section][indexPath.row];
     if (item == [NSNull null]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
-                                                            object:self
-                                                          userInfo:@{kPickedTimeline: @YES}];
+        [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
+            [[czzHomeViewManager sharedManager] activateTimelineForSelection:NO];
+            [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
+        }];
+        return;
     } else if ([item isKindOfClass:[czzForum class]]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
                                                             object:self
@@ -513,6 +538,13 @@ contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath
 }
 
 - (void)handleSettingsChangedNotification {
+    [self rebuildFilteredData];
+}
+
+- (void)handleSelectedTimelineChangedNotification:(NSNotification *)notification {
+    if (!self.isViewLoaded) {
+        return;
+    }
     [self rebuildFilteredData];
 }
 

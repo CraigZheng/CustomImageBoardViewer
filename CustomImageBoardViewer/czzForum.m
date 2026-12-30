@@ -22,6 +22,10 @@
                 self.lock = [[self readFromJsonDictionary:jsonDict withName:@"lock"] boolValue];
                 self.cooldown = [[self readFromJsonDictionary:jsonDict withName:@"interval"] integerValue];
                 self.forumID = [[self readFromJsonDictionary:jsonDict withName:@"id"] integerValue];
+                self.threadCount = [[self readFromJsonDictionary:jsonDict withName:@"thread_count"] integerValue];
+                self.permissionLevel = [[self readFromJsonDictionary:jsonDict withName:@"permission_level"] integerValue];
+                self.safeMode = [[self readFromJsonDictionary:jsonDict withName:@"safe_mode"] boolValue];
+                self.autoDelete = [[self readFromJsonDictionary:jsonDict withName:@"auto_delete"] integerValue];
                 self.createdAt = [NSDate dateWithTimeIntervalSince1970:[[self readFromJsonDictionary:jsonDict withName:@"createdAt"] doubleValue] / 1000];
                 self.updatedAt = [NSDate dateWithTimeIntervalSince1970:[[self readFromJsonDictionary:jsonDict withName:@"updatedAt"] doubleValue] / 1000];
             }

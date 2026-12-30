@@ -67,6 +67,8 @@ typedef NS_ENUM(NSInteger, threadViewCellType) {
 @property (nonatomic, strong) NSString *nickname;
 
 - (void)renderContent;
+/// Reveals the spoiler range containing the given character index and re-renders.
+- (BOOL)revealSpoilerAtCharacterIndex:(NSUInteger)characterIndex;
 /// Opens a chosen link, either as a quoted thread or through the system.
 - (void)openLink:(NSString *)buttonTitle;
 /// Builds the link picker for the current cell content (for testing).

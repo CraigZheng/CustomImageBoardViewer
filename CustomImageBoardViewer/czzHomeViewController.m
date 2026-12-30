@@ -34,6 +34,8 @@
 #import "czzMiniThreadViewController.h"
 #import "czzBannerNotificationUtil.h"
 #import "czzAutoEndingRefreshControl.h"
+#import "czzTimelineManager.h"
+#import "czzTimeline.h"
 
 #import <CoreText/CoreText.h>
 
@@ -48,6 +50,15 @@
 @property (strong, nonatomic) CIVPageButton *pageButton;
 @property (strong, nonatomic) UILabel *hostSubtitleLabel;
 @property (strong, nonatomic) UIView *homeTableHeaderView;
+@property (strong, nonatomic) UIView *timelineChromeView;
+@property (strong, nonatomic) UIView *timelineNoticeBanner;
+@property (strong, nonatomic) UILabel *timelineNoticeLabel;
+@property (strong, nonatomic) UIScrollView *timelineChipScrollView;
+@property (strong, nonatomic) UIStackView *timelineChipStack;
+@property (strong, nonatomic) NSLayoutConstraint *threadTableTopConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *timelineNoticeHeightConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *timelineChipHeightConstraint;
+@property (assign, nonatomic) BOOL timelineNoticeFetchStarted;
 @property (weak, nonatomic) UIView *postManagerViewContainer;
 @property (strong, nonatomic) czzForum *selectedForum;
 @property (strong, nonatomic) czzFavouriteManagerViewController *favouriteManagerViewController;
@@ -79,8 +90,9 @@ static CGFloat const kHomeContainerInset = 8;
   self.threadTableView = tableView;
 
   UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
+  self.threadTableTopConstraint = [tableView.topAnchor constraintEqualToAnchor:safeArea.topAnchor];
   [NSLayoutConstraint activateConstraints:@[
-    [tableView.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+    self.threadTableTopConstraint,
     [tableView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor],
     [tableView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor],
     [tableView.bottomAnchor constraintEqualToAnchor:safeArea.bottomAnchor]
@@ -88,6 +100,7 @@ static CGFloat const kHomeContainerInset = 8;
 
   [self buildNavigationItems];
   [self buildHomeHeaderView];
+  [self buildTimelineChrome];
   [self buildFloatingContainers];
 }
 
@@ -191,6 +204,311 @@ static CGFloat const kHomeContainerInset = 8;
   self.threadTableView.tableHeaderView = header;
 }
 
+
+- (NSString *)timelineFilterForumName:(NSInteger)forumID {
+    for (czzForum *forum in [czzForumManager sharedManager].forums) {
+        if (forum.forumID == forumID && forum.name.length) {
+            return forum.name;
+        }
+    }
+    return [NSString stringWithFormat:@"板块 %ld", (long)forumID];
+}
+
+- (NSDictionary<NSNumber *, NSString *> *)timelineSourceForumNames {
+    NSMutableDictionary<NSNumber *, NSString *> *forumNames = [NSMutableDictionary new];
+    for (czzForum *forum in [czzForumManager sharedManager].forums) {
+        if (forum.name.length) {
+            forumNames[@(forum.forumID)] = forum.name;
+        }
+    }
+    NSMutableDictionary<NSNumber *, NSString *> *sources = [NSMutableDictionary new];
+    for (NSNumber *key in self.homeViewManager.timelineLoadedSourceForumIDs) {
+        if (key.integerValue <= 0) {
+            continue;
+        }
+        sources[key] = forumNames[key] ?: [NSString stringWithFormat:@"板块 %ld", (long)key.integerValue];
+    }
+    NSInteger selectedFID = self.homeViewManager.timelineSourceForumFilterID;
+    if (selectedFID > 0 && !sources[@(selectedFID)]) {
+        sources[@(selectedFID)] = forumNames[@(selectedFID)] ?: [NSString stringWithFormat:@"板块 %ld", (long)selectedFID];
+    }
+    return sources.copy;
+}
+
+- (NSArray<NSNumber *> *)sortedTimelineSourceForumIDs {
+    NSDictionary<NSNumber *, NSString *> *sources = [self timelineSourceForumNames];
+    return [sources.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+        return [sources[a] compare:sources[b]];
+    }];
+}
+
+- (NSString *)currentTimelineNotice {
+    czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
+    return [timeline.notice stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+}
+
+- (BOOL)timelineNoticeIsDismissed:(NSString *)notice {
+    if (!notice.length) {
+        return YES;
+    }
+    NSArray *dismissed = [[NSUserDefaults standardUserDefaults] arrayForKey:@"czzDismissedTimelineNotices"];
+    return [dismissed containsObject:notice];
+}
+
+- (void)buildTimelineChrome {
+    UIView *chrome = [[UIView alloc] init];
+    chrome.translatesAutoresizingMaskIntoConstraints = NO;
+    chrome.backgroundColor = [CIVPalette canvas];
+    chrome.hidden = YES;
+    chrome.accessibilityIdentifier = @"home_timeline_chrome";
+    [self.view addSubview:chrome];
+    self.timelineChromeView = chrome;
+
+    UIView *notice = [[UIView alloc] init];
+    notice.translatesAutoresizingMaskIntoConstraints = NO;
+    notice.backgroundColor = [CIVPalette amberSoft];
+    notice.layer.cornerRadius = 12;
+    notice.layer.cornerCurve = kCACornerCurveContinuous;
+    notice.clipsToBounds = YES;
+    notice.accessibilityIdentifier = @"home_timeline_notice_banner";
+    [chrome addSubview:notice];
+    self.timelineNoticeBanner = notice;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[CIVIcon imageWithSystemName:@"megaphone" pointSize:14 weight:UIImageSymbolWeightSemibold]];
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    icon.tintColor = [CIVPalette amber];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    [notice addSubview:icon];
+
+    UILabel *noticeLabel = [[UILabel alloc] init];
+    noticeLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    noticeLabel.font = [CIVTypography secondary];
+    noticeLabel.adjustsFontForContentSizeCategory = YES;
+    noticeLabel.textColor = [CIVPalette ink];
+    noticeLabel.numberOfLines = 1;
+    noticeLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [notice addSubview:noticeLabel];
+    self.timelineNoticeLabel = noticeLabel;
+
+    UIButton *dismiss = [UIButton buttonWithType:UIButtonTypeSystem];
+    dismiss.translatesAutoresizingMaskIntoConstraints = NO;
+    [dismiss setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:13 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    dismiss.tintColor = [CIVPalette secondaryInk];
+    dismiss.accessibilityLabel = @"关闭公告";
+    dismiss.accessibilityIdentifier = @"home_timeline_notice_dismiss";
+    [dismiss addTarget:self action:@selector(dismissTimelineNoticeAction:) forControlEvents:UIControlEventTouchUpInside];
+    [notice addSubview:dismiss];
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(timelineNoticeTapped:)];
+    tap.cancelsTouchesInView = NO;
+    [notice addGestureRecognizer:tap];
+
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.showsHorizontalScrollIndicator = NO;
+    scroll.alwaysBounceHorizontal = YES;
+    scroll.accessibilityIdentifier = @"home_timeline_chip_scroll";
+    [chrome addSubview:scroll];
+    self.timelineChipScrollView = scroll;
+
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    stack.axis = UILayoutConstraintAxisHorizontal;
+    stack.alignment = UIStackViewAlignmentCenter;
+    stack.spacing = 8;
+    [scroll addSubview:stack];
+    self.timelineChipStack = stack;
+
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    self.timelineNoticeHeightConstraint = [notice.heightAnchor constraintEqualToConstant:0];
+    self.timelineChipHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:44];
+    [NSLayoutConstraint activateConstraints:@[
+        [chrome.topAnchor constraintEqualToAnchor:safeArea.topAnchor],
+        [chrome.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [chrome.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+
+        [notice.topAnchor constraintEqualToAnchor:chrome.topAnchor constant:6],
+        [notice.leadingAnchor constraintEqualToAnchor:chrome.leadingAnchor constant:16],
+        [notice.trailingAnchor constraintEqualToAnchor:chrome.trailingAnchor constant:-16],
+        self.timelineNoticeHeightConstraint,
+
+        [icon.leadingAnchor constraintEqualToAnchor:notice.leadingAnchor constant:12],
+        [icon.centerYAnchor constraintEqualToAnchor:notice.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:16],
+        [icon.heightAnchor constraintEqualToConstant:16],
+
+        [noticeLabel.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8],
+        [noticeLabel.centerYAnchor constraintEqualToAnchor:notice.centerYAnchor],
+        [noticeLabel.trailingAnchor constraintLessThanOrEqualToAnchor:dismiss.leadingAnchor constant:-4],
+
+        [dismiss.trailingAnchor constraintEqualToAnchor:notice.trailingAnchor constant:-2],
+        [dismiss.centerYAnchor constraintEqualToAnchor:notice.centerYAnchor],
+        [dismiss.widthAnchor constraintEqualToConstant:44],
+        [dismiss.heightAnchor constraintEqualToConstant:44],
+
+        [scroll.topAnchor constraintEqualToAnchor:notice.bottomAnchor constant:4],
+        [scroll.leadingAnchor constraintEqualToAnchor:chrome.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:chrome.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:chrome.bottomAnchor constant:-4],
+        self.timelineChipHeightConstraint,
+
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.heightAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.heightAnchor]
+    ]];
+}
+
+- (UIButton *)timelineChipWithTitle:(NSString *)title forumID:(NSInteger)forumID selected:(BOOL)selected {
+    UIButton *chip = [UIButton buttonWithType:UIButtonTypeSystem];
+    chip.translatesAutoresizingMaskIntoConstraints = NO;
+    [chip setTitle:title forState:UIControlStateNormal];
+    chip.titleLabel.font = selected ? [CIVTypography secondaryEmphasis] : [CIVTypography secondary];
+    chip.titleLabel.adjustsFontForContentSizeCategory = YES;
+    chip.contentEdgeInsets = UIEdgeInsetsMake(6, 14, 6, 14);
+    chip.layer.cornerRadius = 16;
+    chip.layer.cornerCurve = kCACornerCurveContinuous;
+    chip.tag = forumID;
+    chip.accessibilityIdentifier = [NSString stringWithFormat:@"home_timeline_chip_%ld", (long)forumID];
+    if (selected) {
+        chip.backgroundColor = [CIVPalette accent];
+        [chip setTitleColor:[CIVPalette accentOn] forState:UIControlStateNormal];
+        chip.accessibilityTraits = UIAccessibilityTraitButton | UIAccessibilityTraitSelected;
+        chip.accessibilityLabel = [NSString stringWithFormat:@"%@，已选中", title];
+    } else {
+        chip.backgroundColor = [CIVPalette chip];
+        [chip setTitleColor:[CIVPalette ink] forState:UIControlStateNormal];
+        chip.accessibilityTraits = UIAccessibilityTraitButton;
+        chip.accessibilityLabel = title;
+    }
+    [chip addTarget:self action:@selector(timelineChipTapped:) forControlEvents:UIControlEventTouchUpInside];
+    [chip.heightAnchor constraintGreaterThanOrEqualToConstant:32].active = YES;
+    return chip;
+}
+
+- (void)rebuildTimelineChips {
+    for (UIView *view in self.timelineChipStack.arrangedSubviews) {
+        [self.timelineChipStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    NSInteger selectedFID = self.homeViewManager.timelineSourceForumFilterID;
+    [self.timelineChipStack addArrangedSubview:[self timelineChipWithTitle:@"全部" forumID:0 selected:selectedFID == 0]];
+    NSDictionary<NSNumber *, NSString *> *names = [self timelineSourceForumNames];
+    for (NSNumber *fid in [self sortedTimelineSourceForumIDs]) {
+        [self.timelineChipStack addArrangedSubview:[self timelineChipWithTitle:names[fid]
+                                                                     forumID:fid.integerValue
+                                                                    selected:selectedFID == fid.integerValue]];
+    }
+}
+
+
+- (void)timelineSelectionChanged:(NSNotification *)notification {
+    (void)notification;
+    if (self.isViewLoaded) {
+        [self updateTableView];
+    }
+}
+
+- (void)updateTimelineChrome {
+    if (!self.timelineChromeView) {
+        return;
+    }
+    BOOL timelineMode = self.homeViewManager.isShowingLatestResponse;
+    self.timelineChromeView.hidden = !timelineMode;
+
+    NSString *notice = [self currentTimelineNotice];
+    BOOL showNotice = timelineMode && notice.length > 0 && ![self timelineNoticeIsDismissed:notice];
+    self.timelineNoticeBanner.hidden = !showNotice;
+    self.timelineNoticeHeightConstraint.constant = showNotice ? 44 : 0;
+    if (showNotice) {
+        self.timelineNoticeLabel.text = [NSString stringWithFormat:@"公告  %@", notice];
+        self.timelineNoticeLabel.accessibilityLabel = [NSString stringWithFormat:@"公告，%@", notice];
+    }
+
+    if (timelineMode) {
+        [self rebuildTimelineChips];
+        [self fetchTimelineNoticeIfNeeded];
+    }
+
+    self.threadTableTopConstraint.active = NO;
+    if (timelineMode) {
+        self.threadTableTopConstraint = [self.threadTableView.topAnchor constraintEqualToAnchor:self.timelineChromeView.bottomAnchor];
+    } else {
+        self.threadTableTopConstraint = [self.threadTableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor];
+    }
+    self.threadTableTopConstraint.active = YES;
+}
+
+- (void)fetchTimelineNoticeIfNeeded {
+    if (self.timelineNoticeFetchStarted) {
+        return;
+    }
+    if (NSClassFromString(@"XCTestCase") != nil) {
+        return;
+    }
+    czzTimelineManager *manager = [czzTimelineManager sharedManager];
+    if ([manager hasFreshCachedTimelines]) {
+        return;
+    }
+    self.timelineNoticeFetchStarted = YES;
+    __weak typeof(self) weakSelf = self;
+    [manager fetchTimelineListWithCompletion:^(NSArray<czzTimeline *> *timelines, NSError *error) {
+        (void)timelines;
+        (void)error;
+        [weakSelf updateTimelineChrome];
+    }];
+}
+
+- (void)timelineChipTapped:(UIButton *)sender {
+    self.homeViewManager.timelineSourceForumFilterID = sender.tag;
+    [self updateTableView];
+}
+
+- (void)dismissTimelineNoticeAction:(id)sender {
+    NSString *notice = [self currentTimelineNotice];
+    if (!notice.length) {
+        return;
+    }
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSMutableArray *dismissed = [[defaults arrayForKey:@"czzDismissedTimelineNotices"] mutableCopy] ?: [NSMutableArray new];
+    if (![dismissed containsObject:notice]) {
+        [dismissed addObject:notice];
+        [defaults setObject:dismissed forKey:@"czzDismissedTimelineNotices"];
+    }
+    [self updateTimelineChrome];
+}
+
+- (void)timelineNoticeTapped:(UITapGestureRecognizer *)gesture {
+    UIView *hit = [gesture.view hitTest:[gesture locationInView:gesture.view] withEvent:nil];
+    if ([hit isKindOfClass:[UIControl class]]) {
+        return;
+    }
+    NSString *notice = [self currentTimelineNotice];
+    if (!notice.length) {
+        return;
+    }
+    CGFloat available = CGRectGetWidth(self.timelineNoticeLabel.bounds);
+    CGSize full = [self.timelineNoticeLabel.text boundingRectWithSize:CGSizeMake(CGFLOAT_MAX, 40)
+                                                             options:NSStringDrawingUsesLineFragmentOrigin
+                                                          attributes:@{NSFontAttributeName: self.timelineNoticeLabel.font}
+                                                             context:nil].size;
+    if (available > 0 && full.width <= available + 1) {
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"公告"
+                                                                   message:notice
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)clearTimelineFilterAction:(id)sender {
+    (void)sender;
+    self.homeViewManager.timelineSourceForumFilterID = 0;
+    [self updateTableView];
+}
+
 - (void)buildFloatingContainers {
   UIView *imageContainer = [[UIView alloc] init];
   imageContainer.translatesAutoresizingMaskIntoConstraints = NO;
@@ -248,6 +566,10 @@ static CGFloat const kHomeContainerInset = 8;
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(forumPicked:)
                                                  name:kForumPickedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(timelineSelectionChanged:)
+                                                 name:kSelectedTimelineDidChangeNotification
                                                object:nil];
     
     [self.threadTableView addSubview:self.refreshControl];
@@ -311,20 +633,53 @@ static CGFloat const kHomeContainerInset = 8;
  This method would update the contents related to the table view
  */
 -(void)updateTableView {
-    NSString *title = self.homeViewManager.isShowingLatestResponse
-        ? @"时间线"
-        : (self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"A岛");
+    NSString *title;
+    if (self.homeViewManager.isShowingLatestResponse) {
+        czzTimeline *timeline = [czzTimelineManager sharedManager].selectedTimeline;
+        title = timeline.displayName.length ? timeline.displayName : @"时间线";
+    } else {
+        title = self.homeViewManager.forum.name.length ? self.homeViewManager.forum.name : @"A岛";
+    }
     self.navigationItem.title = title;
     [self.pageButton setTitleText:[NSString stringWithFormat:@"第 %ld 页", (long)self.homeViewManager.pageNumber]];
     NSString *host = [[NSURL URLWithString:czzSettingsCentre.sharedInstance.activeHost] host];
     self.hostSubtitleLabel.text = [NSString stringWithFormat:@"X岛 · %@", host.length ? host : @"本机"];
     self.navigationItem.backBarButtonItem.title = @"主页";
     [self.homeTableViewManager reloadData];
+    [self updateTimelineChrome];
     [self.view setNeedsLayout];
+}
+
+- (void)updateThreadTableBottomInsets {
+    UITableView *tableView = self.threadTableView;
+    if (!tableView) {
+        return;
+    }
+    // The bottom safe area begins at the top of the toolbar. Add any overlap
+    // that automatic adjustment has not already covered, plus a small gap so
+    // the last row and the scroll indicator stay clear of the toolbar.
+    CGRect tableFrame = [tableView convertRect:tableView.bounds toView:self.view];
+    CGFloat safeBottom = CGRectGetMaxY(self.view.bounds) - self.view.safeAreaInsets.bottom;
+    CGFloat overlap = MAX(0, CGRectGetMaxY(tableFrame) - safeBottom);
+
+    UIEdgeInsets content = tableView.contentInset;
+    CGFloat automaticContent = tableView.adjustedContentInset.bottom - content.bottom;
+    CGFloat contentBottom = MAX(0, overlap - automaticContent) + 16.0;
+    if (fabs(content.bottom - contentBottom) > 0.5) {
+        content.bottom = contentBottom;
+        tableView.contentInset = content;
+    }
+
+    UIEdgeInsets indicator = tableView.verticalScrollIndicatorInsets;
+    if (fabs(indicator.bottom - contentBottom) > 0.5) {
+        indicator.bottom = contentBottom;
+        tableView.verticalScrollIndicatorInsets = indicator;
+    }
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self updateThreadTableBottomInsets];
     if (self.homeTableHeaderView) {
         CGFloat width = CGRectGetWidth(self.threadTableView.bounds);
         CGRect frame = self.homeTableHeaderView.frame;
@@ -401,7 +756,7 @@ static CGFloat const kHomeContainerInset = 8;
 
 -(IBAction)moreInfoAction:(id)sender {
     czzMoreInfoViewController *moreInfoViewController = [czzMoreInfoViewController new];
-    moreInfoViewController.forum = self.homeViewManager.forum;
+    moreInfoViewController.forum = self.homeViewManager.isShowingLatestResponse ? nil : self.homeViewManager.forum;
     UINavigationController *navigationController = [[CustomAppearanceNavigationController alloc] initWithRootViewController:moreInfoViewController];
     navigationController.restorationIdentifier = NSStringFromClass([UINavigationController class]);
     [NavigationManager.delegate presentViewController:navigationController
@@ -443,7 +798,7 @@ static CGFloat const kHomeContainerInset = 8;
 }
 
 - (void)homeViewManagerWantsToReload:(czzHomeViewManager *)manager {
-    if (manager.threads.count) {
+    if (self.isViewLoaded) {
         [self updateTableView];
     }
 }
@@ -452,6 +807,10 @@ static CGFloat const kHomeContainerInset = 8;
     self.threadTableView.lastCellType = czzThreadViewCommandStatusCellViewTypeLoadMore;
     if (!wasSuccessful) {
         [self showWarning];
+        NSString *message = homeViewManager.lastDownloadError.localizedDescription;
+        if (message.length && ![message isEqualToString:@"下载失败"]) {
+            [czzBannerNotificationUtil displayMessage:message position:BannerNotificationPositionTop];
+        }
     }
 }
 
@@ -494,6 +853,7 @@ static CGFloat const kHomeContainerInset = 8;
   NSDictionary *userInfo = notification.userInfo;
   czzForum *forum = [userInfo objectForKey:kPickedForum];
   if (forum){
+    self.homeViewManager.timelineSourceForumFilterID = 0;
     self.selectedForum = forum;
     self.homeViewManager.isShowingLatestResponse = NO;
     [self.homeViewManager refresh];
@@ -506,6 +866,7 @@ static CGFloat const kHomeContainerInset = 8;
       }
     }
   } else if ([userInfo objectForKey:kPickedTimeline]) {
+    self.homeViewManager.timelineSourceForumFilterID = 0;
     self.homeViewManager.isShowingLatestResponse = YES;
     [self.homeViewManager refresh];
   } else {

@@ -7,6 +7,7 @@
 //
 
 #import "czzFavouriteManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 #import "czzAppDelegate.h"
 
 
@@ -107,7 +108,7 @@
 }
 
 -(void)saveCurrentState {
-    if (![NSKeyedArchiver archiveRootObject:favouriteThreads toFile:self.favouriteFilePath]) {
+    if (!CIVArchiveFile(favouriteThreads, self.favouriteFilePath)) {
         DDLogDebug(@"can not save favourite threads to %@", self.favouriteFilePath);
     }
 }
@@ -115,7 +116,7 @@
 -(void)restorePreviousState {
     @try {
         if ([[NSFileManager defaultManager] fileExistsAtPath:self.favouriteFilePath]) {
-            NSSet *tempSet = [NSKeyedUnarchiver unarchiveObjectWithFile:self.favouriteFilePath];
+            NSSet *tempSet = CIVUnarchiveFile(self.favouriteFilePath);
             if (tempSet) {
                 NSArray *sortedArray = [self sortTheGivenArray:[tempSet allObjects]];
                 favouriteThreads = [[NSMutableOrderedSet alloc] initWithArray:sortedArray];

@@ -7,6 +7,7 @@
 //
 
 #import "czzMarkerManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 
 #import "CustomImageBoardViewer-Swift.h"
 
@@ -44,11 +45,11 @@ NSString * const MarkerManagerDidUpdateNotification = @"MarkerManagerDidUpdateNo
 
 - (BOOL)save {
     BOOL success = YES;
-    if (![NSKeyedArchiver archiveRootObject:self.blockedUIDs toFile:self.markerBlockedFilePath]) {
+    if (!CIVArchiveFile(self.blockedUIDs, self.markerBlockedFilePath)) {
         DLog(@"Failed to save blockedUIDs.");
         success = NO;
     }
-    if (![NSKeyedArchiver archiveRootObject:self.highlightedUIDs toFile:self.markerHighlightFilePath]) {
+    if (!CIVArchiveFile(self.highlightedUIDs, self.markerHighlightFilePath)) {
         DLog(@"Failed to save highlightedUIDs.");
         success = NO;
     }
@@ -63,13 +64,13 @@ NSString * const MarkerManagerDidUpdateNotification = @"MarkerManagerDidUpdateNo
     id restoredObject;
     @try {
         // Restore blockedUIDs set.
-        if ((restoredObject = [NSKeyedUnarchiver unarchiveObjectWithFile:self.markerBlockedFilePath])
+        if ((restoredObject = CIVUnarchiveFile(self.markerBlockedFilePath))
             && [restoredObject isKindOfClass:[NSOrderedSet class]]) {
             // Absort the content from restoredObject set.
             self.blockedUIDs = [[NSMutableOrderedSet alloc] initWithOrderedSet:restoredObject];
         }
         restoredObject = nil;
-        if ((restoredObject = [NSKeyedUnarchiver unarchiveObjectWithFile:self.markerHighlightFilePath])
+        if ((restoredObject = CIVUnarchiveFile(self.markerHighlightFilePath))
             && [restoredObject isKindOfClass:[NSOrderedSet class]]) {
             self.highlightedUIDs = [[NSMutableOrderedSet alloc] initWithOrderedSet:restoredObject];
         }

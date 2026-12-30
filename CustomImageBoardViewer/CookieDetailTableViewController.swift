@@ -400,8 +400,12 @@ private final class CIVCookieActionCell: UITableViewCell {
     }
 
     private func cell<T: UITableViewCell>(_ type: T.Type) -> T {
-        tableView.register(type, forCellReuseIdentifier: String(describing: type))
-        return tableView.dequeueReusableCell(withIdentifier: String(describing: type)) as! T
+        let identifier = String(describing: type)
+        tableView.register(type, forCellReuseIdentifier: identifier)
+        if let cell = tableView.dequeueReusableCell(withIdentifier: identifier) as? T {
+            return cell
+        }
+        return type.init(style: .default, reuseIdentifier: identifier)
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {

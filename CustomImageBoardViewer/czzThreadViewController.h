@@ -22,6 +22,9 @@
 @property (strong, nonatomic) UIBarButtonItem *jumpBarButtonItem;
 @property (assign, nonatomic) BOOL shouldRestoreContentOffset;
 @property (strong, nonatomic) czzThread *thread;
+// Optional initial page (e.g. resume at the first unread page from
+// subscriptions). Zero keeps the normal default/restored page behavior.
+@property (assign, nonatomic) NSInteger initialPage;
 
 
 - (IBAction)replyAction:(id)sender;

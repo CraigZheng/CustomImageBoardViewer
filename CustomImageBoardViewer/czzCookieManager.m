@@ -7,6 +7,7 @@
 //
 
 #import "czzCookieManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 #import "czzSettingsCentre.h"
 #import "czzAppDelegate.h"
 #import "czzACTokenUtil.h"
@@ -161,9 +162,61 @@
 }
 
 -(BOOL)addValueAsCookie:(NSString *)cookieValue {
-    NSHTTPCookie *newCookie = [czzACTokenUtil createCookieWithValue:cookieValue forURL:[NSURL URLWithString:[settingCentre activeHost]]];
+    return [self addValueAsCookie:cookieValue name:nil];
+}
+
++ (NSString *)normalizedUserhashValueFromInput:(NSString *)input {
+    if (![input isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString *value = [input stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!value.length) {
+        return nil;
+    }
+    // Accept either the bare userhash value or a copied cookie header such as
+    // "userhash=AbC123; path=/".
+    NSRange userhashRange = [value rangeOfString:@"userhash=" options:NSCaseInsensitiveSearch];
+    if (userhashRange.location != NSNotFound) {
+        value = [value substringFromIndex:NSMaxRange(userhashRange)];
+        NSRange end = [value rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@";\r\n"]];
+        if (end.location != NSNotFound) {
+            value = [value substringToIndex:end.location];
+        }
+    }
+    value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (value.length >= 2 &&
+        (( [value hasPrefix:@"\""] && [value hasSuffix:@"\""]) ||
+         ( [value hasPrefix:@"'"] && [value hasSuffix:@"'"]))) {
+        value = [value substringWithRange:NSMakeRange(1, value.length - 2)];
+    }
+    value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!value.length || value.length > 512) {
+        return nil;
+    }
+    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    if ([value rangeOfCharacterFromSet:whitespace].location != NSNotFound) {
+        return nil;
+    }
+    return value;
+}
+
+-(BOOL)addValueAsCookie:(NSString *)cookieValue name:(NSString *)name {
+    NSString *normalizedValue = [czzCookieManager normalizedUserhashValueFromInput:cookieValue];
+    if (!normalizedValue.length) {
+        return NO;
+    }
+    NSString *host = settingCentre.activeHost.length ? settingCentre.activeHost : settingCentre.ac_isle_host;
+    NSURL *url = [NSURL URLWithString:host];
+    if (!url.host.length) {
+        return NO;
+    }
+    NSString *trimmedName = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSHTTPCookie *newCookie = [czzACTokenUtil createCookieWithValue:normalizedValue
+                                                           comment:trimmedName.length ? trimmedName : nil
+                                                             forURL:url];
     if (newCookie) {
         [self archiveCookie:newCookie];
+        [self setACCookie:newCookie ForURL:url];
         return YES;
     }
     return NO;
@@ -180,16 +233,16 @@
 }
 
 -(void)saveCurrentState {
-    [NSKeyedArchiver archiveRootObject:self.archivedCookies toFile:self.archiveFilePath];
+    CIVArchiveFile(self.archivedCookies, self.archiveFilePath);
     if (self.currentInUseCookie) {
-        [NSKeyedArchiver archiveRootObject:self.currentInUseCookie toFile:self.inUseFilePath];
+        CIVArchiveFile(self.currentInUseCookie, self.inUseFilePath);
     }
 }
 
 -(void)restoreArchivedCookies {
     // Restore the archived cookies.
     if ([[NSFileManager defaultManager] fileExistsAtPath:self.archiveFilePath]) {
-        id archivedCookies = [NSKeyedUnarchiver unarchiveObjectWithFile:self.archiveFilePath];
+        id archivedCookies = CIVUnarchiveFile(self.archiveFilePath);
         // Check is a non-empty array.
         if ([archivedCookies isKindOfClass:[NSMutableArray class]] &&
             [(NSMutableArray *)archivedCookies count]){
@@ -200,7 +253,7 @@
     // Restore the in use cookie - if the NSCookieStorage does not have an AC cookie.
     if ([[NSFileManager defaultManager] fileExistsAtPath:self.inUseFilePath] &&
         !self.currentInUseCookie) {
-        NSHTTPCookie *inUseCookie = [NSKeyedUnarchiver unarchiveObjectWithFile:self.inUseFilePath];
+        NSHTTPCookie *inUseCookie = CIVUnarchiveFile(self.inUseFilePath);
         if ([inUseCookie isKindOfClass:[NSHTTPCookie class]]) {
             [self setACCookie:inUseCookie
                        ForURL:[NSURL URLWithString:inUseCookie.domain]];

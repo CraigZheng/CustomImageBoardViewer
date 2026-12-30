@@ -42,7 +42,7 @@
 -(void)sendPost{
     switch (self.postMode) {
         case postSenderModeNew:
-            targetURL = [NSURL URLWithString:[[settingCentre create_new_post_url] stringByReplacingOccurrencesOfString:kForum withString:[forum.name stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]]];
+            targetURL = [NSURL URLWithString:[[settingCentre create_new_post_url] stringByReplacingOccurrencesOfString:kForum withString:[forum.name stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]]];
             break;
         case postSenderModeReply:
             targetURL = [NSURL URLWithString:[[settingCentre reply_post_url] stringByReplacingOccurrencesOfString:kParentID withString:[NSString stringWithFormat:@"%ld", (long)parentThread.ID]]];
@@ -214,6 +214,12 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
 -(NSMutableURLRequest*)createMutableURLRequestWithURL:(NSURL*)url{
     NSMutableURLRequest *request = [[NSMutableURLRequest alloc] initWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:20];
     [request setHTTPMethod:@"POST"];
+    // Current server proxies reject posting without these headers.
+    [request setValue:@"zh-CN,zh;q=0.9" forHTTPHeaderField:@"Accept-Language"];
+    if (url.scheme.length && url.host.length) {
+        [request setValue:[NSString stringWithFormat:@"%@://%@/Forum", url.scheme, url.host]
+       forHTTPHeaderField:@"Referer"];
+    }
     if (imgData) {
         [request setTimeoutInterval:120];
         NSString *boundary = @"-0-x-K-h-T-m-L-b-O-u-N-d-A-r-Y-";
@@ -229,15 +235,6 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
 -(NSString*)encodeNSString:(NSString*)unencodedString{
     //do nothing
     return unencodedString;
-    /*
-    NSString * encodedString = (NSString *)CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(
-                                                                                   NULL,
-                                                                                   (CFStringRef)unencodedString,
-                                                                                   NULL,
-                                                                                   (CFStringRef)@"!*'();:@&=+$,/?%#[]",
-                                                                                   kCFStringEncodingUTF8 ));
-    return encodedString;
-     */
 }
 
 #pragma mark - Getter.

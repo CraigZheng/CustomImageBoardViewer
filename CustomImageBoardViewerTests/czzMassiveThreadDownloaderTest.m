@@ -10,6 +10,95 @@
 
 #import "czzMassiveThreadDownloader.h"
 #import "czzThread.h"
+#import "czzThreadViewManager.h"
+#import "czzForum.h"
+#import "czzAPIClient.h"
+#import "czzSettingsCentre.h"
+
+@interface CZMassiveURLProtocol : NSURLProtocol
++ (void)setDelay:(NSTimeInterval)delay;
++ (void)reset;
+@end
+
+@interface CZMassiveURLProtocol ()
+@property (atomic, assign) BOOL stopped;
+@end
+
+static NSTimeInterval sMassiveDelay = 0;
+
+@implementation CZMassiveURLProtocol
++ (BOOL)canInitWithRequest:(NSURLRequest *)request { return request.URL.scheme.length > 0; }
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
++ (void)setDelay:(NSTimeInterval)delay { sMassiveDelay = delay; }
++ (void)reset { sMassiveDelay = 0; }
+- (void)startLoading {
+    NSURLRequest *request = self.request;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sMassiveDelay * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (self.stopped) {
+            return;
+        }
+        NSData *data = [@"{\"id\":52752005,\"ReplyCount\":100,\"Replies\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
+        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
+                                                                  statusCode:200
+                                                                 HTTPVersion:@"HTTP/1.1"
+                                                                headerFields:nil];
+        [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+        [self.client URLProtocol:self didLoadData:data];
+        [self.client URLProtocolDidFinishLoading:self];
+    });
+}
+- (void)stopLoading {
+    self.stopped = YES;
+}
+@end
+
+@interface czzMassiveThreadDownloader (CZTesting)
+- (void)subThreadProcessedForThread:(czzJSONProcessor *)processor :(czzThread *)parentThread :(NSArray *)newThread :(BOOL)success;
+@end
+
+@interface czzThreadViewManager (CZTesting)
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread;
+@end
+
+@interface CZTestMassiveThreadDownloader : czzMassiveThreadDownloader
+@property (nonatomic, assign) NSInteger startCount;
+@end
+
+@implementation CZTestMassiveThreadDownloader
+- (void)start {
+    self.startCount += 1;
+}
+@end
+
+@interface CZMassiveTestDelegate : NSObject <czzMassiveThreadDownloaderDelegate>
+@property (nonatomic, assign) BOOL completed;
+@property (nonatomic, assign) BOOL success;
+@property (nonatomic, strong) NSArray *threads;
+@end
+
+@implementation CZMassiveTestDelegate
+- (void)threadDownloaderStateChanged:(czzThreadDownloader *)downloader {
+}
+- (void)threadDownloaderCompleted:(czzThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads error:(NSError *)error {
+}
+- (void)massiveDownloader:(czzMassiveThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads errors:(NSArray *)errors {
+    self.completed = YES;
+    self.success = success;
+    self.threads = threads;
+}
+@end
+
+@interface CZTestingThreadViewManager : czzThreadViewManager
+@property (nonatomic, strong) CZTestMassiveThreadDownloader *createdDownloader;
+@end
+
+@implementation CZTestingThreadViewManager
+- (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread {
+    self.createdDownloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:forum andThread:thread];
+    return self.createdDownloader;
+}
+@end
 
 @interface czzMassiveThreadDownloaderTest : XCTestCase <czzMassiveThreadDownloaderDelegate>
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
@@ -58,6 +147,100 @@
 
 - (void)massiveDownloaderUpdated:(czzMassiveThreadDownloader *)downloader {
     XCTAssert(downloader == self.massiveDownloader);
+}
+
+- (NSArray<czzThread *> *)repliesWithCount:(NSInteger)count {
+    NSMutableArray<czzThread *> *replies = [NSMutableArray new];
+    for (NSInteger index = 0; index < count; index++) {
+        czzThread *thread = [czzThread new];
+        thread.ID = 700000 + index;
+        thread.content = [[NSAttributedString alloc] initWithString:@"reply"];
+        [replies addObject:thread];
+    }
+    return replies;
+}
+
+- (void)testPOPaginationStopsOnShortOrEmptyPage {
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 10000;
+    for (NSNumber *replyCount in @[@18, @0]) {
+        CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+        downloader.usePOEndpoint = YES;
+        downloader.pageNumber = 1;
+        CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+        downloader.delegate = delegate;
+        [downloader subThreadProcessedForThread:nil
+                                                :parent
+                                                :[self repliesWithCount:replyCount.integerValue]
+                                                :YES];
+        XCTAssertEqual(downloader.startCount, 0, @"a short/empty PO page is the last page");
+        XCTAssertTrue(delegate.completed);
+        XCTAssertTrue(delegate.success);
+        XCTAssertFalse(downloader.isDownloading);
+    }
+}
+
+- (void)testPOPaginationContinuesOnFullPage {
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 10000;
+    CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.usePOEndpoint = YES;
+    downloader.pageNumber = 1;
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+    [downloader subThreadProcessedForThread:nil
+                                            :parent
+                                            :[self repliesWithCount:19]
+                                            :YES];
+    XCTAssertEqual(downloader.startCount, 1);
+    XCTAssertEqual(downloader.pageNumber, 2);
+    XCTAssertFalse(delegate.completed);
+}
+
+- (void)testThreadViewManagerLoadAllCopiesPOEndpointFlag {
+    czzThread *thread = [czzThread new];
+    thread.ID = 52752005;
+    thread.responseCount = 100;
+    CZTestingThreadViewManager *manager = [[CZTestingThreadViewManager alloc] initWithParentThread:thread andForum:nil];
+    manager.shouldUseServerSidePOFilter = YES;
+    [manager loadAll];
+    XCTAssertNotNil(manager.createdDownloader);
+    XCTAssertTrue(manager.createdDownloader.usePOEndpoint);
+    XCTAssertEqual(manager.createdDownloader.pageNumber, 1);
+}
+
+- (void)testBackupFailoverDoesNotEmitPrematureTerminalFailure {
+    [CZMassiveURLProtocol reset];
+    [CZMassiveURLProtocol setDelay:0.5];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZMassiveURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    [[czzAPIClient sharedClient] setCachedBackupHosts:@[@"https://api.nmb.best"]];
+
+    czzThread *parent = [czzThread new];
+    parent.ID = 52752005;
+    parent.responseCount = 100;
+    czzMassiveThreadDownloader *downloader = [[czzMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.usePOEndpoint = YES;
+    downloader.pageNumber = 1;
+    [downloader setValue:session forKey:@"session"];
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+
+    NSURL *primaryURL = [NSURL URLWithString:@"https://www.nmbxd1.com/Api/po?id=52752005&page=1"];
+    [downloader downloadOf:primaryURL successed:NO result:nil];
+    XCTAssertTrue(downloader.isBackupRetryInProgress,
+                  @"failure must start the backup retry instead of terminating");
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    XCTAssertFalse(delegate.completed,
+                   @"terminal failure must not be emitted while the backup retry is in flight");
+    XCTAssertTrue(downloader.isDownloading,
+                  @"progress should remain active during backup retry");
+    [downloader stop];
+    [session invalidateAndCancel];
+    [CZMassiveURLProtocol reset];
 }
 
 @end

@@ -14,6 +14,8 @@
 
 #import <Foundation/Foundation.h>
 
+extern NSString * const kHomeViewManagerContentDidChangeNotification;
+
 @class czzHomeViewManager, ContentPage;
 @protocol czzHomeViewManagerDelegate <NSObject>
 @optional
@@ -47,12 +49,42 @@
 @property (nonatomic, strong) ContentPage *latestResponses;
 @property (nonatomic, strong) czzThreadDownloader *downloader;
 @property (nonatomic, assign) BOOL isShowingLatestResponse;
+// 0 = all source forums. Applies only while showing a timeline; filters the
+// already-loaded timeline threads locally by their fid.
+@property (nonatomic, assign) NSInteger timelineSourceForumFilterID;
+@property (nonatomic, strong, readonly) NSError *lastDownloadError;
+// YES while a timeline page request is in flight.
+@property (nonatomic, readonly) BOOL isLoadingTimeline;
+// Last error from loading a timeline page, cleared when a new request starts
+// or succeeds.
+@property (nonatomic, strong, readonly) NSError *timelineLoadError;
+// Distinct source forum ids seen across every timeline page loaded for the
+// current selection. Reset on refresh and when the selected timeline changes.
+@property (nonatomic, copy, readonly) NSArray<NSNumber *> *timelineLoadedSourceForumIDs;
 
 - (void)refresh;
 - (void)reloadData;
 - (void)loadPreviousPage;
 - (void)loadMoreThreads;
 - (void)loadMoreThreads:(NSInteger)pageNumber;
+// Upper bound applied to page requests. Thread view overrides this in PO mode
+// because the PO page count is not derived from the total ReplyCount.
+- (NSInteger)maximumPageNumberForLoading;
+// Switches Home to the selected timeline without clearing the source-forum filter.
+- (void)showTimelinePreservingSourceForumFilter;
+// Switches Home to the selected timeline for a picker selection. A changed
+// selection forces a reload; re-picking the current timeline only switches
+// when Home was showing a forum, avoiding duplicate downloads.
+- (void)activateTimelineForSelection:(BOOL)forceReload;
+// Syncs timeline context/filter with czzTimelineManager's current selection.
+// Returns YES when the selection changed and stale timeline data was discarded.
+- (BOOL)syncTimelineSelectionIfNeeded;
+// Loads page 1 of the selected timeline when nothing has been loaded for it
+// yet. Returns YES if a request was started.
+- (BOOL)loadTimelineFirstPageIfNeeded;
+// Retries the most recent failed timeline page (or page 1 when none is known).
+- (BOOL)retryTimelineLoad;
+- (BOOL)hasLoadedTimelineDataForTimelineID:(NSInteger)timelineID;
 - (void)loadLatestResponse;
 - (void)removeAll;
 

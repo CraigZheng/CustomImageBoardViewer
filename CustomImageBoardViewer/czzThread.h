@@ -11,6 +11,9 @@
 #import "czzForum.h"
 #import "czzWKThread.h"
 
+// Marks ranges produced from the server's [h]...[/h] spoiler markup.
+extern NSString * const kCZThreadSpoilerAttributeName;
+
 @interface czzThread : NSObject
 @property (assign, nonatomic) NSInteger responseCount;
 @property (assign, nonatomic) NSInteger ID;
@@ -26,6 +29,14 @@
 @property (assign, nonatomic) BOOL lock;
 @property (assign, nonatomic) BOOL sage;
 @property (assign, nonatomic) BOOL admin;
+// Server-side moderation flag (Hide) and post status (e.g. "n" in ref replies).
+@property (assign, nonatomic) BOOL hidden;
+@property (strong, nonatomic) NSString *status;
+// The "Tips" pseudo-reply injected on page one is not a real reply and must
+// not be counted or paged as one.
+@property (assign, nonatomic) BOOL isTips;
+// Client-side unread hint used by the subscription list (not part of the API).
+@property (assign, nonatomic) NSInteger unreadCount;
 @property (strong, nonatomic) NSDate *postDateTime;
 @property (strong, nonatomic) NSDate *updateDateTime;
 @property (assign, nonatomic) NSInteger parentID;
@@ -39,6 +50,13 @@
 - (instancetype)initWithJSONDictionary:(NSDictionary*)data;
 - (instancetype)initWithThreadID:(NSInteger)threadID;
 - (instancetype)initWithParentID:(NSInteger)parentID;
+// Non-blocking equivalent of initWithThreadID: for UI paths that must not
+// freeze the main thread. Completion is always delivered on the main queue.
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion;
++ (NSURLSessionDataTask *)fetchThreadWithID:(NSInteger)threadID
+                                    session:(NSURLSession *)session
+                                 completion:(void (^)(czzThread *thread, NSError *error))completion;
 
 -(czzWKThread *)watchKitThread;
 

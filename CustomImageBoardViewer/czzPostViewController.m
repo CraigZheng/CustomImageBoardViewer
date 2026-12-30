@@ -14,7 +14,6 @@
 #import "Toast+UIView.h"
 #import "ValueFormatter.h"
 #import "czzAppDelegate.h"
-#import "czzBlacklistSender.h"
 #import "czzEmojiCollectionViewController.h"
 #import "czzForumManager.h"
 #import "czzForumsViewController.h"
@@ -25,13 +24,99 @@
 #import "czzHistoryManager.h"
 #import "czzBannerNotificationUtil.h"
 #import "czzPostSenderManager.h"
+#import "czzImageUploadPreparer.h"
 #import "UIBarButtonItem+CIVLayout.h"
 #import "CustomImageBoardViewer-Swift.h"
 #import <AssetsLibrary/AssetsLibrary.h>
 
-static CGFloat compressScale = 0.9;
 static NSString *kPostEmailKey = @"kPostEmailKey";
 static NSString *kPostNameKey = @"kPostNameKey";
+
+#pragma mark - Composer helpers
+
+/// Pill-shaped button used for the composer status chips.
+@interface CIVComposerPillButton : UIButton
+@property (nonatomic, assign) BOOL filledAccent;
+- (instancetype)initWithTitle:(NSString *)title;
+- (void)applyFilledAccentState:(BOOL)filled;
+@end
+
+@implementation CIVComposerPillButton
+
+- (instancetype)initWithTitle:(NSString *)title {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        [self setTitle:title forState:UIControlStateNormal];
+        self.titleLabel.font = [CIVTypography smallButton];
+        self.titleLabel.adjustsFontForContentSizeCategory = YES;
+        self.titleLabel.numberOfLines = 1;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        self.contentEdgeInsets = UIEdgeInsetsMake(8, 14, 8, 14);
+#pragma clang diagnostic pop
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.borderWidth = 1;
+        self.accessibilityTraits = UIAccessibilityTraitButton;
+        [self.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+        [self applyFilledAccentState:NO];
+    }
+    return self;
+}
+
+- (void)applyFilledAccentState:(BOOL)filled {
+    self.filledAccent = filled;
+    if (filled) {
+        self.backgroundColor = [CIVPalette accent];
+        [self setTitleColor:[CIVPalette accentOn] forState:UIControlStateNormal];
+        self.layer.borderColor = [CIVPalette accent].CGColor;
+    } else {
+        self.backgroundColor = [CIVPalette surface];
+        [self setTitleColor:[CIVPalette secondaryInk] forState:UIControlStateNormal];
+        self.layer.borderColor = [CIVPalette lineStrong].CGColor;
+    }
+    [self setNeedsLayout];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (@available(iOS 13.0, *)) {
+        if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+            [self applyFilledAccentState:self.filledAccent];
+        }
+    }
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2.0;
+}
+
+@end
+
+/// Composer text view that exposes the spoiler action to the iOS 15
+/// UIMenuController menu. On iOS 16+ the edit menu is supplied by the
+/// UITextViewDelegate edit-menu callback.
+@interface CIVComposerSpoilerTextView : UITextView
+@property (nonatomic, copy, nullable) void (^spoilerActionHandler)(void);
+@end
+
+@implementation CIVComposerSpoilerTextView
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    if (action == @selector(insertSpoilerAction:)) {
+        return self.editable;
+    }
+    return [super canPerformAction:action withSender:sender];
+}
+
+- (void)insertSpoilerAction:(id)sender {
+    if (self.spoilerActionHandler) {
+        self.spoilerActionHandler();
+    }
+}
+
+@end
 
 @interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSMutableData *receivedResponse;
@@ -63,18 +148,43 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (strong, nonatomic) UILabel *imageSubtitleLabel;
 @property (strong, nonatomic) UILabel *composerHintLabel;
 @property (strong, nonatomic) UILabel *characterCountLabel;
+@property (strong, nonatomic) UIScrollView *statusChipScrollView;
+@property (strong, nonatomic) UIStackView *statusChipRow;
+@property (strong, nonatomic) CIVComposerPillButton *forumStatusChip;
+@property (strong, nonatomic) UIView *attachmentChip;
+@property (strong, nonatomic) UIImageView *attachmentThumbnailView;
+@property (strong, nonatomic) UILabel *attachmentChipLabel;
+@property (strong, nonatomic) UIButton *attachmentRemoveButton;
 @property (strong, nonatomic) UILabel *postTitleLabel;
 @property (strong, nonatomic) UILabel *postSubtitleLabel;
 @property (strong, nonatomic) NSLayoutConstraint *contentBottomConstraint;
 @property (strong, nonatomic) NSLayoutConstraint *postTextViewMinHeightConstraint;
 @property (assign, nonatomic) BOOL keyboardVisible;
+@property (assign, nonatomic) BOOL statusChipRowAdjustmentScheduled;
 
 @property (nonatomic, strong) NSData *pickedImageData;
 @property (nonatomic, strong) UIBarButtonItem *keyboardBarButtonItem;
 @property (nonatomic, strong) NSString *pickedImageFormat;
+@property (nonatomic, strong) UIButton *sageControl;
+@property (nonatomic, assign) BOOL sageEnabled;
 @property (weak, nonatomic) UITextField *nameTextField;
 @property (weak, nonatomic) UITextField *emailTextField;
 @property (strong, nonatomic) NSObject *observation;
+
+- (void)updateSageControlAppearance;
+- (void)preparePostSenderForSubmission;
+- (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset;
+- (void)installStatusChipRow;
+- (void)configureStatusChipRowForForumName:(NSString *)forumName;
+- (void)updateAttachmentChipAppearance;
+- (void)ensureStatusChipRowVisible;
+- (void)scheduleStatusChipRowVisibilityAdjustment;
+- (void)configureLegacyEditMenuIfNeeded;
+- (void)clearLegacyEditMenuIfNeeded;
+- (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
+- (IBAction)insertSpoilerAction:(id)sender;
+- (IBAction)insertDiceAction:(id)sender;
+- (IBAction)toggleSageAction:(id)sender;
 
 @end
 
@@ -272,7 +382,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.reportExplanationLabel = explanationLabel;
     [stack addArrangedSubview:explanationLabel];
 
-    UITextView *textView = [[UITextView alloc] init];
+    CIVComposerSpoilerTextView *textView = [[CIVComposerSpoilerTextView alloc] init];
     textView.translatesAutoresizingMaskIntoConstraints = NO;
     textView.backgroundColor = [CIVPalette surface];
     textView.font = [CIVTypography body];
@@ -283,6 +393,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
     textView.textContainer.lineFragmentPadding = 0;
     textView.delegate = self;
     self.postTextView = textView;
+    __weak typeof(self) weakSelf = self;
+    textView.spoilerActionHandler = ^{
+        [weakSelf insertSpoilerAction:nil];
+    };
 
     CIVCardView *writingSurface = [[CIVCardView alloc] initWithCornerRadius:12];
     writingSurface.backgroundColor = [CIVPalette surface];
@@ -297,7 +411,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
     ]];
     [stack addArrangedSubview:writingSurface];
 
-    // Single-image slot: add action when empty, preview + remove when picked.
+    // Single-image slot: add action when empty. New-thread and reply composers
+    // show the picked image in the status chip row; the legacy preview remains
+    // for display-only and report composers, which have no status chip row.
     UIStackView *imageSlot = [[UIStackView alloc] init];
     imageSlot.axis = UILayoutConstraintAxisHorizontal;
     imageSlot.alignment = UIStackViewAlignmentCenter;
@@ -350,6 +466,12 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [imageSlot addArrangedSubview:imageTextStack];
 
     CIVButton *addImageButton = [CIVButton secondaryButtonWithTitle:@"添加图片" systemImageName:@"photo.badge.plus"];
+    addImageButton.titleLabel.numberOfLines = 1;
+    addImageButton.titleLabel.lineBreakMode = NSLineBreakByClipping;
+    addImageButton.titleLabel.adjustsFontSizeToFitWidth = YES;
+    addImageButton.titleLabel.minimumScaleFactor = 0.8;
+    [addImageButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [addImageButton setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [addImageButton addTarget:self action:@selector(pickImageAction:) forControlEvents:UIControlEventTouchUpInside];
     self.addImageButton = addImageButton;
     [imageTextStack addArrangedSubview:addImageButton];
@@ -381,7 +503,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
     hintLabel.textColor = [CIVPalette tertiaryInk];
     hintLabel.numberOfLines = 0;
     self.composerHintLabel = hintLabel;
-    [stack addArrangedSubview:hintLabel];
+    [hintLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+    UILabel *countLabel = [[UILabel alloc] init];
+    countLabel.font = [CIVTypography caption];
+    countLabel.adjustsFontForContentSizeCategory = YES;
+    countLabel.textColor = [CIVPalette tertiaryInk];
+    countLabel.textAlignment = NSTextAlignmentRight;
+    countLabel.text = @"0 / 500";
+    [countLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [countLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    self.characterCountLabel = countLabel;
+
+    UIStackView *hintRow = [[UIStackView alloc] initWithArrangedSubviews:@[hintLabel, countLabel]];
+    hintRow.axis = UILayoutConstraintAxisHorizontal;
+    hintRow.alignment = UIStackViewAlignmentTop;
+    hintRow.spacing = 8;
+    [stack addArrangedSubview:hintRow];
+
+    [self installStatusChipRow];
+    [stack addArrangedSubview:self.statusChipScrollView];
 
     UILayoutGuide *safeArea = rootView.safeAreaLayoutGuide;
     self.contentBottomConstraint = [stack.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor constant:-24];
@@ -433,6 +574,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
                                              selector:@selector(keyboardWillHide:)
                                                  name:UIKeyboardWillHideNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(keyboardDidShow:)
+                                                 name:UIKeyboardDidShowNotification
+                                               object:nil];
     if ([NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey].length > 0) {
         self.nameTextField.text = [NSUserDefaults.standardUserDefaults stringForKey:kPostNameKey];
     }
@@ -458,6 +603,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 -(void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self clearLegacyEditMenuIfNeeded];
     [NSUserDefaults.standardUserDefaults setObject:self.nameTextField.text forKey:kPostNameKey];
     [NSUserDefaults.standardUserDefaults setObject:self.emailTextField.text forKey:kPostEmailKey];
 }
@@ -502,9 +648,11 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = YES;
+        self.statusChipScrollView.hidden = YES;
         self.reportTypeContainer.hidden = YES;
         self.reportExplanationLabel.hidden = YES;
         self.composerHintLabel.text = nil;
+        [self updateAttachmentChipAppearance];
         [self updateImageSlotAppearance];
         self.postButton.enabled = NO;
         self.didLayout = YES;
@@ -607,14 +755,6 @@ static NSString *kPostNameKey = @"kPostNameKey";
     CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
     CIVToolbarButton *keyboardControl = [[CIVToolbarButton alloc] initWithTitle:@"收起" systemImageName:@"keyboard.chevron.compact.down" target:self action:@selector(keyboardAction:)];
 
-    UILabel *countLabel = [[UILabel alloc] init];
-    countLabel.font = [CIVTypography caption];
-    countLabel.adjustsFontForContentSizeCategory = YES;
-    countLabel.textColor = [CIVPalette tertiaryInk];
-    countLabel.textAlignment = NSTextAlignmentRight;
-    countLabel.text = @"0 / 500";
-    self.characterCountLabel = countLabel;
-
     UIBarButtonItem *keyboardItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
     self.keyboardBarButtonItem = keyboardItem;
     toolbar.items = @[
@@ -625,11 +765,211 @@ static NSString *kPostNameKey = @"kPostNameKey";
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:draftControl],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:countLabel],
-        flex(),
-        keyboardItem
+        keyboardItem,
+        flex()
     ];
     self.postTextView.inputAccessoryView = toolbar;
+}
+
+- (void)updateSageControlAppearance {
+    if (!self.sageControl) {
+        return;
+    }
+    [self.sageControl setTitle:self.sageEnabled ? @"SAGE 已开启" : @"SAGE" forState:UIControlStateNormal];
+    if ([self.sageControl isKindOfClass:[CIVComposerPillButton class]]) {
+        [(CIVComposerPillButton *)self.sageControl applyFilledAccentState:self.sageEnabled];
+    } else {
+        [self.sageControl setTitleColor:self.sageEnabled ? [CIVPalette accentOn] : [CIVPalette secondaryInk] forState:UIControlStateNormal];
+        self.sageControl.backgroundColor = self.sageEnabled ? [CIVPalette accent] : [CIVPalette surface];
+    }
+    self.sageControl.selected = self.sageEnabled;
+    NSString *placeholder = self.sageEnabled ? @"SAGE" : @"电邮（选填）";
+    self.emailTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder
+                                                                                attributes:@{
+        NSForegroundColorAttributeName: [CIVPalette tertiaryInk],
+        NSFontAttributeName: [CIVTypography body]
+    }];
+    self.emailTextField.accessibilityHint = self.sageEnabled ? @"提交时邮箱发送 sage" : nil;
+    self.sageControl.accessibilityLabel = self.sageEnabled
+        ? @"SAGE 已开启，提交时邮箱发送 sage"
+        : @"SAGE 未开启";
+}
+
+- (void)installStatusChipRow {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 8;
+    self.statusChipRow = row;
+
+    CIVComposerPillButton *forumChip = [[CIVComposerPillButton alloc] initWithTitle:@""];
+    forumChip.userInteractionEnabled = NO;
+    forumChip.accessibilityTraits = UIAccessibilityTraitStaticText;
+    forumChip.accessibilityIdentifier = @"composer.status.forum";
+    self.forumStatusChip = forumChip;
+    [row addArrangedSubview:forumChip];
+
+    CIVComposerPillButton *sageChip = [[CIVComposerPillButton alloc] initWithTitle:@"SAGE"];
+    sageChip.accessibilityIdentifier = @"composer.status.sage";
+    [sageChip addTarget:self action:@selector(toggleSageAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.sageControl = sageChip;
+    [row addArrangedSubview:sageChip];
+
+    CIVCardView *attachmentChip = [[CIVCardView alloc] initWithCornerRadius:22];
+    attachmentChip.backgroundColor = [CIVPalette surface2];
+    attachmentChip.hidden = YES;
+    attachmentChip.accessibilityIdentifier = @"composer.status.attachment";
+    self.attachmentChip = attachmentChip;
+
+    UIImageView *thumbnail = [[UIImageView alloc] init];
+    thumbnail.translatesAutoresizingMaskIntoConstraints = NO;
+    thumbnail.contentMode = UIViewContentModeScaleAspectFill;
+    thumbnail.clipsToBounds = YES;
+    thumbnail.layer.cornerRadius = 6;
+    thumbnail.layer.cornerCurve = kCACornerCurveContinuous;
+    thumbnail.backgroundColor = [CIVPalette surface2];
+    self.attachmentThumbnailView = thumbnail;
+    [attachmentChip addSubview:thumbnail];
+
+    UILabel *label = [[UILabel alloc] init];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = [CIVTypography smallButton];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = [CIVPalette ink];
+    label.numberOfLines = 1;
+    label.text = @"图片 1";
+    [label setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    self.attachmentChipLabel = label;
+    [attachmentChip addSubview:label];
+
+    UIButton *removeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    removeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [removeButton setImage:[CIVIcon imageWithSystemName:@"xmark" pointSize:12 weight:UIImageSymbolWeightSemibold] forState:UIControlStateNormal];
+    removeButton.tintColor = [CIVPalette secondaryInk];
+    removeButton.accessibilityLabel = @"移除图片";
+    removeButton.accessibilityIdentifier = @"composer.status.attachment.remove";
+    [removeButton addTarget:self action:@selector(removeImageAction:) forControlEvents:UIControlEventTouchUpInside];
+    self.attachmentRemoveButton = removeButton;
+    [attachmentChip addSubview:removeButton];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [attachmentChip.heightAnchor constraintGreaterThanOrEqualToConstant:44],
+        [thumbnail.leadingAnchor constraintEqualToAnchor:attachmentChip.leadingAnchor constant:6],
+        [thumbnail.centerYAnchor constraintEqualToAnchor:attachmentChip.centerYAnchor],
+        [thumbnail.widthAnchor constraintEqualToConstant:32],
+        [thumbnail.heightAnchor constraintEqualToConstant:32],
+        [label.leadingAnchor constraintEqualToAnchor:thumbnail.trailingAnchor constant:6],
+        [label.centerYAnchor constraintEqualToAnchor:attachmentChip.centerYAnchor],
+        [label.trailingAnchor constraintEqualToAnchor:removeButton.leadingAnchor constant:-2],
+        [removeButton.trailingAnchor constraintEqualToAnchor:attachmentChip.trailingAnchor constant:-2],
+        [removeButton.topAnchor constraintEqualToAnchor:attachmentChip.topAnchor],
+        [removeButton.bottomAnchor constraintEqualToAnchor:attachmentChip.bottomAnchor],
+        [removeButton.widthAnchor constraintEqualToConstant:44],
+        [removeButton.heightAnchor constraintEqualToConstant:44]
+    ]];
+    [row addArrangedSubview:attachmentChip];
+
+    UIScrollView *scrollView = [[UIScrollView alloc] init];
+    scrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    scrollView.showsHorizontalScrollIndicator = NO;
+    scrollView.alwaysBounceHorizontal = NO;
+    [scrollView addSubview:row];
+    self.statusChipScrollView = scrollView;
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.bottomAnchor],
+        [row.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.trailingAnchor],
+        [scrollView.heightAnchor constraintEqualToAnchor:row.heightAnchor]
+    ]];
+    scrollView.hidden = YES;
+    [self updateSageControlAppearance];
+    [self updateAttachmentChipAppearance];
+}
+
+- (void)configureStatusChipRowForForumName:(NSString *)forumName {
+    [self.forumStatusChip setTitle:forumName forState:UIControlStateNormal];
+    self.forumStatusChip.accessibilityLabel = forumName;
+    BOOL visible = self.postMode == postViewControllerModeNew || self.postMode == postViewControllerModeReply;
+    self.statusChipScrollView.hidden = !visible;
+    [self updateAttachmentChipAppearance];
+}
+
+- (void)updateAttachmentChipAppearance {
+    BOOL hasImage = self.postImageView.image != nil;
+    BOOL visible = hasImage
+        && !self.statusChipScrollView.hidden
+        && self.postMode != postViewControllerModeDisplayOnly
+        && self.postMode != postViewControllerModeReport;
+    self.attachmentChip.hidden = !visible;
+    self.attachmentThumbnailView.image = hasImage ? self.postImageView.image : nil;
+    self.attachmentChipLabel.text = hasImage ? @"图片 1" : nil;
+}
+
+- (void)ensureStatusChipRowVisible {
+    if (self.statusChipScrollView.hidden) {
+        return;
+    }
+    // Only run in response to keyboard/image transitions; never during typing
+    // or ordinary layout, so a manual scroll position is preserved.
+    [self.view layoutIfNeeded];
+    UIScrollView *scrollView = self.contentScrollView;
+    CGRect statusRect = [self.statusChipRow convertRect:self.statusChipRow.bounds toView:scrollView];
+    CGFloat visibleHeight = CGRectGetHeight(scrollView.bounds);
+    CGFloat topInset = scrollView.adjustedContentInset.top;
+    CGFloat minimumOffset = -topInset;
+    CGFloat neededBottom = CGRectGetMaxY(statusRect) + 12;
+    CGFloat targetOffset = neededBottom <= visibleHeight - topInset
+        ? minimumOffset
+        : neededBottom - visibleHeight;
+    CGFloat maxOffset = MAX(minimumOffset, scrollView.contentSize.height - visibleHeight + scrollView.adjustedContentInset.bottom);
+    targetOffset = MIN(MAX(targetOffset, minimumOffset), maxOffset);
+    if (fabs(scrollView.contentOffset.y - targetOffset) > 0.5) {
+        scrollView.contentOffset = CGPointMake(0, targetOffset);
+    }
+}
+
+- (void)scheduleStatusChipRowVisibilityAdjustment {
+    if (!self.keyboardVisible || self.statusChipRowAdjustmentScheduled) {
+        return;
+    }
+    self.statusChipRowAdjustmentScheduled = YES;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        czzPostViewController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        strongSelf.statusChipRowAdjustmentScheduled = NO;
+        if (!strongSelf.keyboardVisible) {
+            return;
+        }
+        [strongSelf ensureStatusChipRowVisible];
+    });
+}
+
+- (void)configureLegacyEditMenuIfNeeded {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    UIMenuItem *spoilerItem = [[UIMenuItem alloc] initWithTitle:@"剧透" action:@selector(insertSpoilerAction:)];
+    [UIMenuController sharedMenuController].menuItems = @[spoilerItem];
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
+}
+
+- (void)clearLegacyEditMenuIfNeeded {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [UIMenuController sharedMenuController].menuItems = @[];
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
 }
 
 - (void)setInteractionEnabled:(BOOL)enabled {
@@ -650,6 +990,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     // The report composer focuses on the reported target and report type; the
     // reusable name/email fields stay for new threads and replies.
     self.fieldsRow.hidden = postMode == postViewControllerModeReport;
+    [self configureStatusChipRowForForumName:forumName];
     if (postMode == postViewControllerModeNew) {
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = NO;
@@ -782,16 +1123,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)updateImageSlotAppearance {
     BOOL hasImage = self.postImageView.image != nil;
     BOOL displayOnly = self.postMode == postViewControllerModeDisplayOnly;
+    BOOL usesStatusChipRow = self.postMode == postViewControllerModeNew || self.postMode == postViewControllerModeReply;
     BOOL hideEmptySlotForKeyboard = self.keyboardVisible && !hasImage &&
         (self.postMode == postViewControllerModeReply || self.postMode == postViewControllerModeReport);
-    self.imageSlotContainer.hidden = (displayOnly && !hasImage) || hideEmptySlotForKeyboard;
-    self.previewWrapper.hidden = !hasImage;
-    self.removeImageButton.hidden = !hasImage || displayOnly;
+    // New-thread and reply composers represent attached images with the status
+    // chip row, so the legacy preview block must stay hidden and reserve no
+    // layout space there. Display-only and report composers have no status chip
+    // row, so they keep showing attached images in this slot.
+    BOOL hideSlotForStatusChip = hasImage && usesStatusChipRow;
+    self.imageSlotContainer.hidden = (displayOnly && !hasImage) || hideEmptySlotForKeyboard || hideSlotForStatusChip;
+    self.previewWrapper.hidden = !hasImage || usesStatusChipRow;
+    self.removeImageButton.hidden = !hasImage || displayOnly || usesStatusChipRow;
     self.addImageButton.hidden = hasImage || displayOnly;
-    self.imageTitleLabel.hidden = !hasImage;
+    self.imageTitleLabel.hidden = !hasImage || usesStatusChipRow;
     if (displayOnly) {
         self.imageTitleLabel.text = hasImage ? @"附件图片" : nil;
         self.imageSubtitleLabel.hidden = YES;
+    } else if (usesStatusChipRow) {
+        self.imageTitleLabel.text = nil;
+        self.imageSubtitleLabel.text = hasImage ? nil : @"仅支持 1 张图片";
+        self.imageSubtitleLabel.hidden = hasImage;
     } else if (hasImage) {
         self.imageTitleLabel.text = @"已添加 1 张图片";
         self.imageSubtitleLabel.text = @"仅支持 1 张；点按工具栏图片按钮可更换，点 × 可移除。";
@@ -801,6 +1152,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         self.imageSubtitleLabel.text = @"仅支持 1 张图片";
         self.imageSubtitleLabel.hidden = NO;
     }
+    [self updateAttachmentChipAppearance];
 }
 
 - (void)updateCharacterCount {
@@ -866,9 +1218,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)postAction:(id)sender {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
-    postSender.content = postTextView.text;
-    postSender.name = self.nameTextField.text.length > 0 ? self.nameTextField.text : nil;
-    postSender.email = self.emailTextField.text.length > 0 ? self.emailTextField.text : nil;
+    [self preparePostSenderForSubmission];
     if (postSender.content.length != 0 || postSender.imgData != nil) {
         // Let post sender manager handles the post sender in the background.
         [PostSenderManager firePostSender:postSender];
@@ -878,15 +1228,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
             [czzBannerNotificationUtil displayMessage:@"正在发送..."
                                              position:BannerNotificationPositionTop];
         }];
-        //if blacklist entity is not nil, then also send a copy to my server
-        if (self.blacklistEntity){
-            if ([self.blacklistEntity isReady]){
-                self.blacklistEntity.reason = postTextView.text;
-                czzBlacklistSender *blacklistSender = [czzBlacklistSender new];
-                blacklistSender.blacklistEntity = self.blacklistEntity;
-                [blacklistSender sendBlacklistUpdate];
-            }
-        }
+        // Reports are posted only as a normal thread in 值班室; the legacy
+        // blacklist reporting server path has been retired.
         
         // Google Analytic integration.
         NSString *label = @"Post Text";
@@ -896,6 +1239,19 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
     } else {
         [czzBannerNotificationUtil displayMessage:@"请检查内容" position:BannerNotificationPositionTop];
+    }
+}
+
+- (void)preparePostSenderForSubmission {
+    if (!postSender) {
+        return;
+    }
+    postSender.content = postTextView.text;
+    postSender.name = self.nameTextField.text.length > 0 ? self.nameTextField.text : nil;
+    if (self.sageEnabled) {
+        postSender.email = @"sage";
+    } else {
+        postSender.email = self.emailTextField.text.length > 0 ? self.emailTextField.text : nil;
     }
 }
 
@@ -915,6 +1271,51 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.emojiViewController.delegate = self;
     [CIVSheet configure:self.emojiViewController];
     [self presentViewController:self.emojiViewController animated:true completion:nil];
+}
+
+- (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset {
+    if (!text.length) {
+        return;
+    }
+    UITextRange *selection = self.postTextView.selectedTextRange;
+    if (!selection) {
+        NSInteger startOffset = self.postTextView.text.length;
+        self.postTextView.text = [(self.postTextView.text ?: @"") stringByAppendingString:text];
+        NSInteger cursor = startOffset + cursorOffset;
+        UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
+        if (position) {
+            self.postTextView.selectedTextRange = [self.postTextView textRangeFromPosition:position toPosition:position];
+        }
+        [self updateCharacterCount];
+        return;
+    }
+    NSInteger startOffset = [self.postTextView offsetFromPosition:self.postTextView.beginningOfDocument
+                                                      toPosition:selection.start];
+    [self.postTextView replaceRange:selection withText:text];
+    NSInteger cursor = startOffset + cursorOffset;
+    UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
+    if (position) {
+        self.postTextView.selectedTextRange = [self.postTextView textRangeFromPosition:position toPosition:position];
+    }
+    [self updateCharacterCount];
+}
+
+- (IBAction)insertSpoilerAction:(id)sender {
+    UITextRange *selection = self.postTextView.selectedTextRange;
+    NSString *selectedText = selection ? [self.postTextView textInRange:selection] : @"";
+    NSString *wrapped = [NSString stringWithFormat:@"[h]%@[/h]", selectedText ?: @""];
+    NSInteger cursorOffset = selectedText.length ? wrapped.length : 3;
+    [self insertTextAtCurrentSelection:wrapped cursorOffset:cursorOffset];
+    [self.postTextView becomeFirstResponder];
+}
+
+- (IBAction)insertDiceAction:(id)sender {
+    [self insertTextAtCurrentSelection:@"[0,9]" cursorOffset:5];
+}
+
+- (IBAction)toggleSageAction:(id)sender {
+    self.sageEnabled = !self.sageEnabled;
+    [self updateSageControlAppearance];
 }
 
 - (IBAction)cancelAction:(id)sender {
@@ -948,6 +1349,130 @@ static NSString *kPostNameKey = @"kPostNameKey";
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
     [self updateCharacterCount];
 }
+
+- (void)textViewDidBeginEditing:(UITextView *)textView {
+    [self configureLegacyEditMenuIfNeeded];
+}
+
+- (void)textViewDidEndEditing:(UITextView *)textView {
+    [self clearLegacyEditMenuIfNeeded];
+}
+
+- (void)textViewDidChangeSelection:(UITextView *)textView {
+    if (@available(iOS 16.0, *)) {
+        return;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [[UIMenuController sharedMenuController] update];
+#pragma clang diagnostic pop
+}
+
+static BOOL CIVEditMenuElementMatches(UIMenuElement *element, NSArray<NSString *> *titles, NSString *identifierSuffix) {
+    if (![element isKindOfClass:[UIAction class]]) {
+        return NO;
+    }
+    UIAction *action = (UIAction *)element;
+    if (action.title.length > 0) {
+        for (NSString *title in titles) {
+            if ([action.title caseInsensitiveCompare:title] == NSOrderedSame) {
+                return YES;
+            }
+        }
+    }
+    if (identifierSuffix.length > 0 && action.identifier.length > 0) {
+        NSString *identifier = action.identifier.lowercaseString;
+        NSString *suffix = identifierSuffix.lowercaseString;
+        if ([identifier isEqualToString:suffix]
+            || [identifier hasSuffix:[@"." stringByAppendingString:suffix]]
+            || [identifier hasSuffix:[@"-" stringByAppendingString:suffix]]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL CIVEditMenuElementIsPaste(UIMenuElement *element) {
+    if ([element isKindOfClass:[UIAction class]] &&
+        [((UIAction *)element).identifier isEqualToString:UIActionPaste]) {
+        return YES;
+    }
+    return CIVEditMenuElementMatches(element, @[@"粘贴", @"粘貼", @"貼上", @"Paste"], @"paste");
+}
+
+static BOOL CIVEditMenuElementIsCopy(UIMenuElement *element) {
+    return CIVEditMenuElementMatches(element, @[@"复制", @"拷贝", @"複製", @"拷貝", @"Copy"], @"copy");
+}
+
+/// Inserts an element immediately after the first matching action, looking inside
+/// nested UIMenu groups as well. Returns nil when no action matches.
+static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArray<UIMenuElement *> *elements,
+                                                                          UIMenuElement *elementToInsert,
+                                                                          BOOL (^matches)(UIMenuElement *)) {
+    NSUInteger count = elements.count;
+    for (NSUInteger index = 0; index < count; index++) {
+        if (matches(elements[index])) {
+            NSMutableArray<UIMenuElement *> *updated = [elements mutableCopy];
+            [updated insertObject:elementToInsert atIndex:index + 1];
+            return updated;
+        }
+    }
+    for (NSUInteger index = 0; index < count; index++) {
+        UIMenuElement *element = elements[index];
+        if (![element isKindOfClass:[UIMenu class]]) {
+            continue;
+        }
+        UIMenu *menu = (UIMenu *)element;
+        NSArray<UIMenuElement *> *updatedChildren =
+            CIVEditMenuInsertingAfterMatchingElement(menu.children, elementToInsert, matches);
+        if (updatedChildren) {
+            NSMutableArray<UIMenuElement *> *updated = [elements mutableCopy];
+            updated[index] = [UIMenu menuWithTitle:menu.title
+                                             image:menu.image
+                                        identifier:menu.identifier
+                                           options:menu.options
+                                          children:updatedChildren];
+            return updated;
+        }
+    }
+    return nil;
+}
+
+- (UIMenu *)spoilerEditMenuWithSuggestedActions:(NSArray<UIMenuElement *> *)suggestedActions {
+    if (!self.postTextView.editable || self.postMode == postViewControllerModeDisplayOnly) {
+        return nil;
+    }
+    __weak typeof(self) weakSelf = self;
+    UIAction *spoilerAction = [UIAction actionWithTitle:@"剧透"
+                                                  image:[CIVIcon imageWithSystemName:@"eye.slash" pointSize:15 weight:UIImageSymbolWeightMedium]
+                                             identifier:nil
+                                                handler:^(__kindof UIAction * _Nonnull action) {
+        [weakSelf insertSpoilerAction:action];
+    }];
+    NSArray<UIMenuElement *> *baseActions = suggestedActions ?: @[];
+    NSArray<UIMenuElement *> *children =
+        CIVEditMenuInsertingAfterMatchingElement(baseActions, spoilerAction, ^BOOL(UIMenuElement *element) {
+            return CIVEditMenuElementIsPaste(element);
+        });
+    if (!children) {
+        children = CIVEditMenuInsertingAfterMatchingElement(baseActions, spoilerAction, ^BOOL(UIMenuElement *element) {
+            return CIVEditMenuElementIsCopy(element);
+        });
+    }
+    if (!children) {
+        NSMutableArray<UIMenuElement *> *fallback = [baseActions mutableCopy];
+        [fallback insertObject:spoilerAction atIndex:0];
+        children = fallback;
+    }
+    return [UIMenu menuWithTitle:@"" children:children];
+}
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+- (UIMenu *)textView:(UITextView *)textView editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0)) {
+    return [self spoilerEditMenuWithSuggestedActions:suggestedActions];
+}
+#pragma clang diagnostic pop
 
 -(void)resetContent{
     postTextView.text = @"";
@@ -1022,6 +1547,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     self.postImageView.image = pickedImageData.length ? [UIImage imageWithData:pickedImageData] : nil;
     [self updateImageSlotAppearance];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 - (void)removeImageAction:(id)sender {
@@ -1032,6 +1558,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     self.postImageView.image = nil;
     [self updateImageSlotAppearance];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 #pragma mark - Getters
@@ -1049,72 +1576,107 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info{
     UIImage *pickedImage = [info valueForKey:UIImagePickerControllerOriginalImage];
     NSURL *originalURL = [info valueForKey:UIImagePickerControllerReferenceURL];
+    NSURL *imageURL = [info valueForKey:UIImagePickerControllerImageURL];
+
+    // Prefer the original file bytes so PNG/JPEG/GIF pass through untouched and
+    // the true format can be sniffed before applying the 2048 KB upload limit.
+    NSData *originalData = nil;
+    if (imageURL.isFileURL) {
+        originalData = [NSData dataWithContentsOfURL:imageURL];
+    }
 
     // Gif image, need to load from ALAssets representation.
-    if ([originalURL.pathExtension.lowercaseString isEqualToString:@"gif"]) {
+    if (!originalData && [originalURL.pathExtension.lowercaseString isEqualToString:@"gif"]) {
         [[ALAssetsLibrary new] assetForURL:originalURL resultBlock:^(ALAsset *asset) {
             ALAssetRepresentation *rep = [asset defaultRepresentation];
             Byte *buffer = (Byte*)malloc(rep.size);
             NSUInteger buffered = [rep getBytes:buffer fromOffset:0.0 length:rep.size error:nil];
             NSData *assetData = [NSData dataWithBytesNoCopy:buffer length:buffered freeWhenDone:YES];
-            self.pickedImageData = assetData;
-            self.pickedImageFormat = @"gif";
-            [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@", originalURL.lastPathComponent]
-                                   duration:1.5
-                                   position:@"top"
-                                      title:nil
-                                      image:pickedImage];
+            [self finishPickingImageData:assetData picker:picker];
         } failureBlock:^(NSError *error) {
             DDLogDebug(@"%@", error);
         }];
     } else {
-        // JPG or PNG image, upload straight away.
-        NSData *imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        NSString *titleWithSize = [ValueFormatter convertByte:imageData.length];
-        //resize the image if the picked image is too big
-        CGFloat scale = pickedImage.size.width * pickedImage.size.height / settingCentre.upload_image_pixel_limit;
-        if (scale > 1){
-            CGFloat scaleFactor = sqrt(scale);
-            NSInteger newLongEdge = MAX(pickedImage.size.width, pickedImage.size.height) / scaleFactor;
-            pickedImage = [self imageWithImage:pickedImage scaleLongEdgeTo:newLongEdge];
-            NSString *newSizeString = [ValueFormatter convertByte:UIImageJPEGRepresentation(pickedImage, compressScale).length];
-            [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", titleWithSize, newSizeString]
-                                   duration:1.5
-                                   position:@"top"
-                                      title:@"由于图片尺寸太大，已进行压缩"
-                                      image:pickedImage];
-            imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        } else {
-            [[AppDelegate window] makeToast:titleWithSize duration:1.5 position:@"top" image:pickedImage];
+        if (!originalData.length && pickedImage) {
+            originalData = UIImageJPEGRepresentation(pickedImage, 1.0);
         }
-        imageData = UIImageJPEGRepresentation(pickedImage, compressScale);
-        // No need to specify the format
-        self.pickedImageData = imageData;
-        // Confirm watermark after the picker is gone. UIAlertController cannot
-        // present over another presented controller the way UIAlertView could.
-        __weak typeof(self) weakSelf = self;
+        [self finishPickingImageData:originalData picker:picker];
+    }
+}
+
+- (void)finishPickingImageData:(NSData *)originalData picker:(UIImagePickerController *)picker {
+    if (!originalData.length) {
         [picker dismissViewControllerAnimated:YES completion:^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-            UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
-                                                                                    message:@"是否包含水印？"
-                                                                             preferredStyle:UIAlertControllerStyleAlert];
-            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-                [weakSelf.postTextView becomeFirstResponder];
-            }]];
-            [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                weakSelf.postSender.watermark = YES;
-                [weakSelf.postTextView becomeFirstResponder];
-            }]];
-            [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+            [self.postTextView becomeFirstResponder];
         }];
         return;
     }
-    [picker dismissViewControllerAnimated:YES completion:^{
-        [postTextView becomeFirstResponder];
-    }];
+    __weak typeof(self) weakSelf = self;
+    __weak UIImagePickerController *weakPicker = picker;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *prepError = nil;
+        czzPreparedImage *prepared = [czzImageUploadPreparer prepareImageData:originalData
+                                                                     maxBytes:kCzzMaxUploadImageBytes
+                                                                        error:&prepError];
+        UIImage *previewImage = prepared.data.length ? [UIImage imageWithData:prepared.data] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            czzPostViewController *strongSelf = weakSelf;
+            UIImagePickerController *strongPicker = weakPicker;
+            if (!strongSelf) {
+                return;
+            }
+            if (!prepared) {
+                [czzBannerNotificationUtil displayMessage:prepError.localizedDescription ?: @"无法读取这张图片，请换一张尝试"
+                                                 position:BannerNotificationPositionTop];
+                if (strongPicker) {
+                    [strongPicker dismissViewControllerAnimated:YES completion:^{
+                        [strongSelf.postTextView becomeFirstResponder];
+                    }];
+                }
+                return;
+            }
+            strongSelf.pickedImageFormat = prepared.format;
+            strongSelf.pickedImageData = prepared.data;
+            NSString *originalSize = [ValueFormatter convertByte:originalData.length];
+            NSString *finalSize = [ValueFormatter convertByte:prepared.data.length];
+            if (prepared.resized) {
+                [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                                       duration:1.5
+                                       position:@"top"
+                                          title:@"图片超过 2 MB，已压缩"
+                                          image:previewImage];
+            } else if (prepared.converted) {
+                [[AppDelegate window] makeToast:[NSString stringWithFormat:@"%@ -> %@", originalSize, finalSize]
+                                       duration:1.5
+                                       position:@"top"
+                                          title:[NSString stringWithFormat:@"已转换为 %@", prepared.format.uppercaseString]
+                                          image:previewImage];
+            } else {
+                [[AppDelegate window] makeToast:finalSize
+                                       duration:1.5
+                                       position:@"top"
+                                          image:previewImage];
+            }
+            // Confirm watermark after the picker is gone. UIAlertController cannot
+            // present over another presented controller the way UIAlertView could.
+            if (!strongPicker) {
+                return;
+            }
+            [strongPicker dismissViewControllerAnimated:YES completion:^{
+                UIAlertController *watermarkAlert = [UIAlertController alertControllerWithTitle:nil
+                                                                                        message:@"是否包含水印？"
+                                                                                 preferredStyle:UIAlertControllerStyleAlert];
+                [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"否" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+                    [weakSelf.postTextView becomeFirstResponder];
+                }]];
+                [watermarkAlert addAction:[UIAlertAction actionWithTitle:@"是" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    weakSelf.postSender.watermark = YES;
+                    [weakSelf.postTextView becomeFirstResponder];
+                }]];
+                [strongSelf presentViewController:watermarkAlert animated:YES completion:nil];
+            }];
+        });
+    });
 }
 
 -(void)imagePickerControllerDidCancel:(UIImagePickerController *)picker{
@@ -1170,9 +1732,21 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.postTextViewMinHeightConstraint.constant = 140;
     [self updateImageSlotAppearance];
     [UIView animateWithDuration:duration animations:^{
-        self.contentScrollView.contentOffset = CGPointZero;
         [self.view layoutIfNeeded];
+        [self ensureStatusChipRowVisible];
+    } completion:^(BOOL finished) {
+        [self scheduleStatusChipRowVisibilityAdjustment];
     }];
+}
+
+-(void)keyboardDidShow:(NSNotification*)notification{
+    if (!self.keyboardVisible) {
+        return;
+    }
+    // UIKit can auto-scroll the ancestor scroll view when the text view becomes
+    // first responder, and keyboardLayoutGuide may settle after willShow.
+    [self ensureStatusChipRowVisible];
+    [self scheduleStatusChipRowVisibilityAdjustment];
 }
 
 -(void)keyboardWillHide:(NSNotification*)notification{
@@ -1195,7 +1769,17 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }];
 }
 
+- (void)diceSelected {
+    [self insertDiceAction:nil];
+    [self dismissViewControllerAnimated:YES completion:^{
+        [self.postTextView becomeFirstResponder];
+    }];
+}
+
 - (void)emoticonSelected:(UIImage *)emoticon {
+    // Emoticons are encoded as JPEG, so discard any previous sticker/image
+    // format metadata before assigning the new bytes.
+    self.pickedImageFormat = @"jpeg";
     self.pickedImageData = UIImageJPEGRepresentation(emoticon, 1);
     [self dismissViewControllerAnimated:true completion:^ {
         [postTextView becomeFirstResponder];

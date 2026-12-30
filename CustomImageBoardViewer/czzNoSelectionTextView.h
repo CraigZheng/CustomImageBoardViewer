@@ -10,4 +10,8 @@
 
 @interface czzNoSelectionTextView : UITextView
 
+// Returns the character index under a point, or NSNotFound when the point is
+// not on a rendered glyph.
+- (NSInteger)characterIndexAtPoint:(CGPoint)point;
+
 @end

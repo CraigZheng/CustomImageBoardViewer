@@ -12,6 +12,8 @@
 #import "czzAppDelegate.h"
 #import "czzBannerNotificationUtil.h"
 #import "UIApplication+Util.h"
+#import "czzMyPostsManager.h"
+#import "czzAccountLoginViewController.h"
 #import "CustomImageBoardViewer-Swift.h"
 
 static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
@@ -94,14 +96,26 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 }
 
 - (void)configureWithCookie:(NSHTTPCookie *)cookie inUse:(BOOL)inUse archived:(BOOL)archived {
-    self.nameLabel.text = cookie.name.length ? cookie.name : @"cookie";
+    NSString *displayName = cookie.comment;
+    if (!displayName.length) {
+        for (NSHTTPCookie *archivedCookie in [czzCookieManager sharedInstance].archivedCookies) {
+            if ([archivedCookie.value isEqualToString:cookie.value] && archivedCookie.comment.length) {
+                displayName = archivedCookie.comment;
+                break;
+            }
+        }
+    }
+    if (!displayName.length) {
+        displayName = cookie.name.length ? cookie.name : @"cookie";
+    }
+    self.nameLabel.text = displayName;
     self.statusBadge.hidden = !(inUse && !archived);
     self.valueLabel.text = cookie.value;
     NSDateFormatter *formatter = [NSDateFormatter new];
     formatter.dateFormat = @"dd/MMM/yyyy";
     NSString *expiry = cookie.expiresDate ? [formatter stringFromDate:cookie.expiresDate] : @"会话饼干";
     self.domainLabel.text = [NSString stringWithFormat:@"%@ · 有效至 %@", cookie.domain ?: @"www.nmbxd1.com", expiry];
-    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@", self.nameLabel.text, archived ? @"保鲜区" : @"当前使用", self.valueLabel.text];
+    self.accessibilityLabel = [NSString stringWithFormat:@"%@，%@，%@", displayName, archived ? @"保鲜区" : @"当前使用", self.valueLabel.text];
 }
 
 - (void)copyTapped {
@@ -122,6 +136,7 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 @property (strong, nonatomic) NSLayoutConstraint *archiveRowHeightConstraint;
 @property (strong, nonatomic) UILabel *archiveCountLabel;
 @property (strong, nonatomic) UILabel *countLabel;
+- (void)presentPasteCookieAlert;
 @end
 
 @implementation czzCookieManagerViewController
@@ -283,6 +298,9 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
     CIVButton *scanButton = [CIVButton primaryButtonWithTitle:@"扫描 / 导入饼干" systemImageName:@"qrcode.viewfinder"];
     [scanButton addTarget:self action:@selector(addCookieAction:) forControlEvents:UIControlEventTouchUpInside];
     [footer addSubview:scanButton];
+    CIVButton *verifyButton = [CIVButton secondaryButtonWithTitle:@"验证当前饼干" systemImageName:@"checkmark.shield"];
+    [verifyButton addTarget:self action:@selector(verifyCookieAction:) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:verifyButton];
     UILabel *footnote = [[UILabel alloc] init];
     footnote.translatesAutoresizingMaskIntoConstraints = NO;
     footnote.font = [CIVTypography caption];
@@ -295,7 +313,10 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
         [scanButton.topAnchor constraintEqualToAnchor:archiveRow.bottomAnchor constant:8],
         [scanButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
         [scanButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
-        [footnote.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
+        [verifyButton.topAnchor constraintEqualToAnchor:scanButton.bottomAnchor constant:8],
+        [verifyButton.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
+        [verifyButton.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
+        [footnote.topAnchor constraintEqualToAnchor:verifyButton.bottomAnchor constant:8],
         [footnote.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor constant:16],
         [footnote.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor constant:-16],
         [footnote.bottomAnchor constraintLessThanOrEqualToAnchor:footer.bottomAnchor constant:-4]
@@ -466,8 +487,72 @@ static NSString * const kCookieInfoCellIdentifier = @"CIVCookieInfoCell";
 }
 
 - (IBAction)addCookieAction:(id)sender {
-    QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
-    [self.navigationController pushViewController:scanner animated:YES];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"添加或管理饼干"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:@"扫描 / 导入饼干二维码" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        QRCodeScannerViewController *scanner = [[QRCodeScannerViewController alloc] init];
+        [weakSelf.navigationController pushViewController:scanner animated:YES];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"粘贴新饼干" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf presentPasteCookieAlert];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"账号登录 / 管理账号饼干" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf.navigationController pushViewController:[czzAccountLoginViewController new] animated:YES];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                                                CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentPasteCookieAlert {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"粘贴新饼干"
+                                                                   message:@"输入 userhash 数值（支持直接粘贴完整 userhash=... 文本），可另填一个本机名称。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.placeholder = @"userhash（必填）";
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
+        textField.placeholder = @"名称（选填）";
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *rawValue = alert.textFields.firstObject.text;
+        NSString *name = alert.textFields.lastObject.text;
+        if (![czzCookieManager normalizedUserhashValueFromInput:rawValue].length) {
+            [czzBannerNotificationUtil displayMessage:@"请输入有效的饼干数值" position:BannerNotificationPositionTop];
+            return;
+        }
+        if ([[czzCookieManager sharedInstance] addValueAsCookie:rawValue name:name]) {
+            [czzBannerNotificationUtil displayMessage:@"饼干已保存并启用" position:BannerNotificationPositionTop];
+            weakSelf.cookieManagerSegmentControl.selectedSegmentIndex = 0;
+            [weakSelf refreshData];
+        } else {
+            [czzBannerNotificationUtil displayMessage:@"饼干保存失败" position:BannerNotificationPositionTop];
+        }
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)verifyCookieAction:(id)sender {
+    if (![cookieManager currentInUseCookie]) {
+        [czzBannerNotificationUtil displayMessage:@"还没有可验证的饼干" position:BannerNotificationPositionTop];
+        return;
+    }
+    [czzBannerNotificationUtil displayMessage:@"正在验证饼干…" position:BannerNotificationPositionTop];
+    [czzMyPostsManager validateCurrentCookieWithCompletion:^(BOOL valid, BOOL hasPost, NSDictionary *lastPost, NSString *message) {
+        [czzBannerNotificationUtil displayMessage:message ?: (valid ? @"饼干有效" : @"饼干无效")
+                                         position:BannerNotificationPositionTop];
+    }];
 }
 
 - (void)refreshData {

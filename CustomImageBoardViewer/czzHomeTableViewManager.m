@@ -40,6 +40,7 @@
 @property (nonatomic, readonly) BOOL bigImageMode;
 @property (nonatomic, strong) czzMenuEnabledTableViewCell *sizingCell;
 @property (nonatomic, strong) NSTimer *bulkUpdateTimer;
+@property (nonatomic, strong) id forumPickedObserver;
 @property (nonatomic, strong) NSMutableDictionary *contentEstimatedHeights;
 
 - (BOOL)tableViewIsDraggedOverTheBottomWithPadding:(CGFloat)padding;
@@ -71,7 +72,7 @@
         self.imageViewerUtil = [czzImageViewerUtil new];
         [[czzImageDownloaderManager sharedManager] addDelegate:self];
         __weak czzHomeTableViewManager *weakSelf = self;
-        [[NSNotificationCenter defaultCenter] addObserverForName:kForumPickedNotification
+        self.forumPickedObserver = [[NSNotificationCenter defaultCenter] addObserverForName:kForumPickedNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
@@ -82,6 +83,13 @@
          ];
     }
     return self;
+}
+
+- (void)dealloc {
+    [self.bulkUpdateTimer invalidate];
+    if (self.forumPickedObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.forumPickedObserver];
+    }
 }
 
 - (void)reloadData {
@@ -421,7 +429,7 @@ estimatedHeightForRowAtIndexPath:indexPath];
                 [self.homeViewManager showContentWithThread:thread];
             } else {
                 [MessagePopup showMessagePopupWithTitle:nil
-                                                message:[NSString stringWithFormat:@"找不到引用串：%ld", (long)thread.ID]
+                                                message:[NSString stringWithFormat:@"找不到引用串：%ld", (long)text.integerValue]
                                                  layout:MessagePopupLayoutMessageView
                                                   theme:MessagePopupThemeError
                                                position:MessagePopupPresentationStyleTop
@@ -589,8 +597,41 @@ estimatedHeightForRowAtIndexPath:indexPath];
 
 #pragma mark - Empty View Management
 
+- (NSInteger)displayedHomeThreadCount {
+    NSInteger count = 0;
+    for (ContentPage *page in self.homeViewManager.threads) {
+        count += page.displayableThreadCount;
+    }
+    return count;
+}
+
 - (void)updateEmptyBackgroundView {
     if (!self.homeTableView) return;
+
+    BOOL filteredTimelineEmpty = self.homeViewManager.isShowingLatestResponse &&
+        self.homeViewManager.timelineSourceForumFilterID > 0 &&
+        [self displayedHomeThreadCount] == 0;
+    if (filteredTimelineEmpty) {
+        UIView *container = [[UIView alloc] initWithFrame:self.homeTableView.bounds];
+        container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        CIVEmptyStateView *emptyView = [CIVEmptyStateView emptyStateWithSymbol:@"line.3.horizontal.decrease.circle"
+                                                                         title:@"当前页没有该板块的串"
+                                                                       message:@"可以切换到全部，或继续加载下一页。"
+                                                                   actionTitle:@"全部"
+                                                                  actionSymbol:nil
+                                                                        target:nil
+                                                                        action:@selector(clearTimelineFilterAction:)];
+        emptyView.translatesAutoresizingMaskIntoConstraints = NO;
+        [container addSubview:emptyView];
+        [NSLayoutConstraint activateConstraints:@[
+            [emptyView.topAnchor constraintEqualToAnchor:container.topAnchor],
+            [emptyView.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+            [emptyView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+            [emptyView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor]
+        ]];
+        self.homeTableView.backgroundView = container;
+        return;
+    }
     
     if (self.homeViewManager.forum == nil) {
         if (!self.homeTableView.backgroundView) {

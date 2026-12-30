@@ -18,6 +18,8 @@
 @property (nonatomic, assign) BOOL isAnimating;
 @property (nonatomic, strong) NSMutableArray *stripViews;
 @property (nonatomic, assign) BOOL isReady;
+@property (nonatomic, strong) id backgroundObserver;
+@property (nonatomic, strong) id activeObserver;
 @end
 
 @implementation GSIndeterminateProgressView
@@ -38,23 +40,24 @@
         self.colours = @[[CIVPalette accent]];
         self.stripViews = [NSMutableArray new];
         
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
+        __weak typeof(self) weakSelf = self;
+        self.backgroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
                                                           // No longer ready.
-                                                          self.isReady = NO;
-                                                          if (self.isAnimating) {
-                                                              [self resetViews];
+                                                          weakSelf.isReady = NO;
+                                                          if (weakSelf.isAnimating) {
+                                                              [weakSelf resetViews];
                                                           }
                                                       }];
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+        self.activeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
-                                                          self.isReady = YES;
-                                                          if (self.window && self.isAnimating) {
-                                                              [self animateProgressChunkWithDelay:0];
+                                                          weakSelf.isReady = YES;
+                                                          if (weakSelf.window && weakSelf.isAnimating) {
+                                                              [weakSelf animateProgressChunkWithDelay:0];
                                                           }
                                                       }];
     }
@@ -64,6 +67,12 @@
 - (void)dealloc {
     // Remove notification observers.
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (self.backgroundObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.backgroundObserver];
+    }
+    if (self.activeObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self.activeObserver];
+    }
 }
 
 - (void)viewDidDisapper {

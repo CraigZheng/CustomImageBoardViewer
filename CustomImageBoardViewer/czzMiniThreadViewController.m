@@ -22,6 +22,7 @@
 @interface czzMiniThreadViewController ()
 @property (strong, nonatomic) UILabel *titleLabel;
 @property (strong, nonatomic) UILabel *subtitleLabel;
+@property (strong, nonatomic) CIVBadgeLabel *statusBadge;
 @property (strong, nonatomic) UIImageView *previewImageView;
 @property (strong, nonatomic) UILabel *excerptLabel;
 @property (strong, nonatomic) UILabel *metaLabel;
@@ -70,9 +71,14 @@
     subtitleLabel.numberOfLines = 1;
     self.subtitleLabel = subtitleLabel;
 
-    UIStackView *titleStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel]];
+    CIVBadgeLabel *statusBadge = [CIVBadgeLabel amberBadgeWithText:@""];
+    statusBadge.hidden = YES;
+    self.statusBadge = statusBadge;
+
+    UIStackView *titleStack = [[UIStackView alloc] initWithArrangedSubviews:@[titleLabel, subtitleLabel, statusBadge]];
     titleStack.axis = UILayoutConstraintAxisVertical;
     titleStack.spacing = 2;
+    titleStack.alignment = UIStackViewAlignmentLeading;
 
     UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeSystem];
     closeButton.translatesAutoresizingMaskIntoConstraints = false;
@@ -175,6 +181,13 @@
         }
     }
     self.subtitleLabel.text = [NSString stringWithFormat:@"%@ · %ld 条回复", forumName, (long)self.myThread.responseCount];
+    NSString *status = [self.myThread.status stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    BOOL showsStatus = status.length > 0 && ![status.lowercaseString isEqualToString:@"n"];
+    self.statusBadge.hidden = !showsStatus;
+    if (showsStatus) {
+        [self.statusBadge setText:[NSString stringWithFormat:@"状态：%@", status]];
+        self.statusBadge.accessibilityLabel = [NSString stringWithFormat:@"引用内容状态：%@", status];
+    }
     self.excerptLabel.text = self.myThread.content.string.length ? self.myThread.content.string : @"（无正文）";
     NSDate *date = self.myThread.postDateTime;
     self.metaLabel.text = date ? [NSString stringWithFormat:@"%@ · %@",

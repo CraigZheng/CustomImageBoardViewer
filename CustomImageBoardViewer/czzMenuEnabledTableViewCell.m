@@ -34,8 +34,13 @@ NSInteger kCellImageViewHeight = 120;
 @property (strong, nonatomic) NSString *thumbnailFolder;
 @property (strong, nonatomic) NSString *imageFolder;
 @property (strong, nonatomic) NSDateFormatter *dateFormatter;
+@property (strong, nonatomic) NSMutableIndexSet *revealedSpoilerIndexes;
 @property (readonly, nonatomic) NSAttributedString *threadContent;
 @property (strong, nonatomic) NSMutableParagraphStyle *increasedLineSpacingParagraphStyle;
+- (void)handleContentTap:(UITapGestureRecognizer *)recognizer;
+- (NSArray<NSDictionary *> *)spoilerDescriptorsForAttributedString:(NSAttributedString *)attributed;
+- (void)applySpoilerStylingToAttributedString:(NSMutableAttributedString *)attributed
+                                   descriptors:(NSArray<NSDictionary *> *)descriptors;
 @end
 
 @implementation czzMenuEnabledTableViewCell
@@ -194,9 +199,20 @@ static CGFloat const kImageMinimumWidth = 36;
     };
     self.increasedLineSpacingParagraphStyle = [NSMutableParagraphStyle new];
     self.increasedLineSpacingParagraphStyle.lineSpacing = 4;
+    if (!self.revealedSpoilerIndexes) {
+        self.revealedSpoilerIndexes = [NSMutableIndexSet indexSet];
+        UITapGestureRecognizer *spoilerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleContentTap:)];
+        spoilerTap.cancelsTouchesInView = NO;
+        [self.contentLabel addGestureRecognizer:spoilerTap];
+    }
     // Add tap getsture recognizer to the image.
     // Add self to be a delegate of czzImageDownloaderManager.
     [[czzImageDownloaderManager sharedManager] addDelegate:self];
+}
+
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    [self.revealedSpoilerIndexes removeAllIndexes];
 }
 
 -(BOOL)canPerformAction:(SEL)action withSender:(id)sender{
@@ -361,6 +377,7 @@ static CGFloat const kImageMinimumWidth = 36;
         }];
     } else {
         NSMutableAttributedString *contentAttrString = [self.threadContent mutableCopy];
+        NSArray<NSDictionary *> *spoilers = [self spoilerDescriptorsForAttributedString:contentAttrString];
         UIFont *baseFont = settingCentre.contentFont;
         [contentAttrString addAttributes:@{
             NSFontAttributeName: baseFont,
@@ -396,6 +413,7 @@ static CGFloat const kImageMinimumWidth = 36;
                                            range:rangeValue.rangeValue];
             }
         }
+        [self applySpoilerStylingToAttributedString:contentAttrString descriptors:spoilers];
         self.contentLabel.attributedText = contentAttrString;
     }
     // Images.
@@ -422,6 +440,114 @@ static CGFloat const kImageMinimumWidth = 36;
     self.cellHeaderView.nickname = self.nickname;
     self.cellHeaderView.parentUID = self.parentThread.UID;
     self.cellFooterView.thread = self.cellHeaderView.thread = self.thread;
+}
+
+- (NSArray<NSDictionary *> *)spoilerDescriptorsForAttributedString:(NSAttributedString *)attributed {
+    if (attributed.length == 0) {
+        return @[];
+    }
+    NSRange fullRange = NSMakeRange(0, attributed.length);
+    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    [attributed enumerateAttribute:kCZThreadSpoilerAttributeName
+                           inRange:fullRange
+                           options:0
+                        usingBlock:^(id value, NSRange range, BOOL *stop) {
+        if (value && range.length) {
+            [indexes addIndexesInRange:range];
+        }
+    }];
+    // Archived attributed strings created before the marker attribute existed
+    // still identify spoilers by equal foreground/background colours.
+    [attributed enumerateAttributesInRange:fullRange options:0 usingBlock:^(NSDictionary<NSAttributedStringKey, id> *attrs, NSRange range, BOOL *stop) {
+        id foreground = attrs[NSForegroundColorAttributeName];
+        id background = attrs[NSBackgroundColorAttributeName];
+        if ([foreground isKindOfClass:[UIColor class]] &&
+            [background isKindOfClass:[UIColor class]] &&
+            [foreground isEqual:background] &&
+            CGColorGetAlpha(((UIColor *)foreground).CGColor) > 0.01) {
+            [indexes addIndexesInRange:range];
+        }
+    }];
+    NSMutableArray<NSDictionary *> *descriptors = [NSMutableArray new];
+    [indexes enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
+        if (!range.length) {
+            return;
+        }
+        id foreground = [attributed attribute:NSForegroundColorAttributeName atIndex:range.location effectiveRange:NULL];
+        id background = [attributed attribute:NSBackgroundColorAttributeName atIndex:range.location effectiveRange:NULL];
+        UIColor *concealed = [foreground isKindOfClass:[UIColor class]] ? foreground
+            : ([background isKindOfClass:[UIColor class]] ? background : [UIColor colorWithWhite:0.12 alpha:1.0]);
+        [descriptors addObject:@{
+            @"range": [NSValue valueWithRange:range],
+            @"color": concealed
+        }];
+    }];
+    return descriptors;
+}
+
+- (void)applySpoilerStylingToAttributedString:(NSMutableAttributedString *)attributed
+                                   descriptors:(NSArray<NSDictionary *> *)descriptors {
+    if (!attributed.length) {
+        return;
+    }
+    for (NSDictionary *descriptor in descriptors) {
+        NSRange range = [descriptor[@"range"] rangeValue];
+        if (range.location == NSNotFound || NSMaxRange(range) > attributed.length) {
+            continue;
+        }
+        UIColor *concealed = descriptor[@"color"] ?: [UIColor colorWithWhite:0.12 alpha:1.0];
+        [attributed addAttribute:kCZThreadSpoilerAttributeName value:@YES range:range];
+        if ([self.revealedSpoilerIndexes intersectsIndexesInRange:range]) {
+            [attributed removeAttribute:NSBackgroundColorAttributeName range:range];
+        } else {
+            // Hidden spoilers must not expose link styling or underlines.
+            [attributed removeAttribute:NSLinkAttributeName range:range];
+            [attributed removeAttribute:NSUnderlineStyleAttributeName range:range];
+            [attributed addAttributes:@{
+                NSForegroundColorAttributeName: concealed,
+                NSBackgroundColorAttributeName: concealed
+            } range:range];
+        }
+    }
+}
+
+- (BOOL)revealSpoilerAtCharacterIndex:(NSUInteger)characterIndex {
+    NSAttributedString *attributed = self.contentLabel.attributedText ?: self.threadContent;
+    if (characterIndex >= attributed.length) {
+        return NO;
+    }
+    NSRange effectiveRange = NSMakeRange(0, 0);
+    id marker = [attributed attribute:kCZThreadSpoilerAttributeName
+                               atIndex:characterIndex
+                        effectiveRange:&effectiveRange];
+    if (!marker) {
+        id foreground = [attributed attribute:NSForegroundColorAttributeName atIndex:characterIndex effectiveRange:&effectiveRange];
+        id background = [attributed attribute:NSBackgroundColorAttributeName atIndex:characterIndex effectiveRange:NULL];
+        if (!([foreground isKindOfClass:[UIColor class]] &&
+              [background isKindOfClass:[UIColor class]] &&
+              [foreground isEqual:background])) {
+            return NO;
+        }
+    }
+    if (!effectiveRange.length) {
+        return NO;
+    }
+    [self.revealedSpoilerIndexes addIndexesInRange:effectiveRange];
+    [self renderContent];
+    return YES;
+}
+
+- (void)handleContentTap:(UITapGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateEnded) {
+        return;
+    }
+    CGPoint point = [recognizer locationInView:self.contentLabel];
+    czzNoSelectionTextView *textView = (czzNoSelectionTextView *)self.contentLabel;
+    NSInteger index = [textView characterIndexAtPoint:point];
+    if (index == NSNotFound) {
+        return;
+    }
+    [self revealSpoilerAtCharacterIndex:(NSUInteger)index];
 }
 
 #pragma mark - UI actions
@@ -467,6 +593,7 @@ static CGFloat const kImageMinimumWidth = 36;
 -(void)setThread:(czzThread *)thread{
     if (_thread != thread) {
         _thread = thread;
+        [self.revealedSpoilerIndexes removeAllIndexes];
         if (thread.content) {
             NSDataDetector *linkDetector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
             self.links = [NSMutableArray new];

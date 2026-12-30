@@ -19,6 +19,8 @@
 -(NSArray*)currentACCookies;
 -(NSHTTPCookie*)currentInUseCookie;
 -(BOOL)addValueAsCookie:(NSString*)cookieValue;
+-(BOOL)addValueAsCookie:(NSString*)cookieValue name:(NSString*)name;
++(NSString*)normalizedUserhashValueFromInput:(NSString*)input;
 -(void)archiveCookie:(NSHTTPCookie*)cookie;
 -(void)deleteArchiveCookie:(NSHTTPCookie*)cookie;
 -(void)setACCookie:(NSHTTPCookie*)cookie ForURL:(NSURL*)url;
