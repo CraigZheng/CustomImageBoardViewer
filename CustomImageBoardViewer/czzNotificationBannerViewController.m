@@ -120,7 +120,16 @@
     self.view.layer.shadowRadius = 2;
     constantHeight = 44; //the height for this view, should not be changed at all time
     textUpdateInterval = 5;
-    updateTextTimer = [NSTimer scheduledTimerWithTimeInterval:textUpdateInterval target:self selector:@selector(updateText) userInfo:nil repeats:YES];
+    [updateTextTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    updateTextTimer = [NSTimer scheduledTimerWithTimeInterval:textUpdateInterval repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf) {
+            [strongSelf updateText];
+        } else {
+            [timer invalidate];
+        }
+    }];
     [self checkCachedNotifications];
     //check notification download for the first time
     [self downloadNotification];
@@ -129,7 +138,24 @@
 
     //call every 2 minute, determine if should check for last update time and call for download
     NSTimeInterval notificationDownloaderCheckInterval = 2 * 60;
-    downloadNotificationTimer = [NSTimer scheduledTimerWithTimeInterval:notificationDownloaderCheckInterval target:self selector:@selector(downloadNotification) userInfo:nil repeats:YES];
+    [downloadNotificationTimer invalidate];
+    downloadNotificationTimer = [NSTimer scheduledTimerWithTimeInterval:notificationDownloaderCheckInterval repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf) {
+            [strongSelf downloadNotification];
+        } else {
+            [timer invalidate];
+        }
+    }];
+}
+
+- (void)dealloc {
+    // The controller is also used as a background notification manager, so the
+    // timers run until the controller itself is released.
+    [updateTextTimer invalidate];
+    [downloadNotificationTimer invalidate];
+    notificationDownloader.delegate = nil;
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 #pragma mark - restore cached notification
