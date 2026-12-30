@@ -816,6 +816,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.sageControl = sageChip;
     [row addArrangedSubview:sageChip];
 
+    CIVComposerPillButton *diceChip = [[CIVComposerPillButton alloc] initWithTitle:@"骰子"];
+    diceChip.accessibilityIdentifier = @"composer.status.dice";
+    diceChip.accessibilityLabel = @"插入骰子 [0,9]";
+    [diceChip addTarget:self action:@selector(insertDiceAction:) forControlEvents:UIControlEventTouchUpInside];
+    [diceChip.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [row addArrangedSubview:diceChip];
+
     CIVCardView *attachmentChip = [[CIVCardView alloc] initWithCornerRadius:22];
     attachmentChip.backgroundColor = [CIVPalette surface2];
     attachmentChip.hidden = YES;

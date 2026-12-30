@@ -527,6 +527,83 @@
     XCTAssertEqualObjects(textView.text, @"x[0,9]");
 }
 
+- (void)testDiceChipIsVisibleAndTappableBesideSageInAllComposerStates {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    NSArray<NSNumber *> *modes = @[@(postViewControllerModeNew), @(postViewControllerModeReply)];
+    for (NSNumber *modeNumber in modes) {
+        czzPostViewController *controller = [self hostComposerWithMode:modeNumber.integerValue];
+        // Give the composer enough height to show every chip without scrolling.
+        [self pinComposerScrollView:[controller valueForKey:@"contentScrollView"] toHeight:730];
+        UIStackView *row = [controller valueForKey:@"statusChipRow"];
+        UIScrollView *chipScroll = [controller valueForKey:@"statusChipScrollView"];
+        UIButton *sage = [controller valueForKey:@"sageControl"];
+        UIButton *dice = nil;
+        for (UIView *view in row.arrangedSubviews) {
+            if ([view.accessibilityIdentifier isEqualToString:@"composer.status.dice"]) {
+                dice = (UIButton *)view;
+            }
+        }
+        XCTAssertNotNil(dice, @"a dice chip must appear beside SAGE");
+        if (!dice) {
+            continue;
+        }
+
+        for (NSNumber *imageNumber in @[@NO, @YES, @NO]) {
+            [controller setValue:(imageNumber.boolValue ? png : nil) forKey:@"pickedImageData"];
+            for (NSNumber *keyboardNumber in @[@NO, @YES]) {
+                if (keyboardNumber.boolValue) {
+                    [self simulateKeyboardWillShowForController:controller];
+                    [self simulateKeyboardDidShowForController:controller];
+                } else {
+                    NSNotification *notification = [NSNotification notificationWithName:UIKeyboardWillHideNotification
+                                                                                 object:nil
+                                                                               userInfo:@{UIKeyboardAnimationDurationUserInfoKey: @0.0}];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                    [controller performSelector:NSSelectorFromString(@"keyboardWillHide:") withObject:notification];
+#pragma clang diagnostic pop
+                }
+                [self.hostWindow layoutIfNeeded];
+                [self settleComposer:controller];
+
+                NSString *context = [NSString stringWithFormat:@"mode=%@ image=%@ keyboard=%@", modeNumber, imageNumber, keyboardNumber];
+                XCTAssertFalse(chipScroll.hidden, @"%@", context);
+                XCTAssertFalse(dice.hidden, @"%@", context);
+                XCTAssertEqualWithAccuracy(dice.alpha, 1.0, 0.001, @"%@", context);
+                XCTAssertTrue(dice.enabled, @"%@", context);
+                XCTAssertEqual([row.arrangedSubviews indexOfObject:dice], [row.arrangedSubviews indexOfObject:sage] + 1, @"%@", context);
+                XCTAssertGreaterThanOrEqual(CGRectGetWidth(dice.bounds), 44.0, @"%@", context);
+                XCTAssertGreaterThanOrEqual(CGRectGetHeight(dice.bounds), 44.0, @"%@", context);
+
+                CGRect inChips = [dice convertRect:dice.bounds toView:chipScroll];
+                XCTAssertTrue(CGRectContainsRect(CGRectInset(chipScroll.bounds, -0.5, -0.5), inChips), @"%@: dice %@ outside %@", context, NSStringFromCGRect(inChips), NSStringFromCGRect(chipScroll.bounds));
+
+                UIScrollView *content = [controller valueForKey:@"contentScrollView"];
+                [content scrollRectToVisible:[dice convertRect:dice.bounds toView:content] animated:NO];
+                // Finish layout and scrolling animations so the hit test checks
+                // the settled interface rather than a scrolling transition.
+                [content.layer removeAllAnimations];
+                [controller.view layoutIfNeeded];
+                CGPoint center = [dice convertPoint:CGPointMake(CGRectGetMidX(dice.bounds), CGRectGetMidY(dice.bounds)) toView:self.hostWindow];
+                UIView *hit = [self.hostWindow hitTest:center withEvent:nil];
+                XCTAssertTrue(hit == dice || [hit isDescendantOfView:dice], @"%@: settled dice control at %@ was hit through %@", context, NSStringFromCGPoint(center), hit);
+
+                controller.postTextView.text = @"ab";
+                UITextPosition *caret = [controller.postTextView positionFromPosition:controller.postTextView.beginningOfDocument offset:1];
+                controller.postTextView.selectedTextRange = [controller.postTextView textRangeFromPosition:caret toPosition:caret];
+                [dice sendActionsForControlEvents:UIControlEventTouchUpInside];
+                XCTAssertEqualObjects(controller.postTextView.text, @"a[0,9]b", @"%@", context);
+
+                BOOL wasSelected = sage.selected;
+                [sage sendActionsForControlEvents:UIControlEventTouchUpInside];
+                XCTAssertEqual(sage.selected, !wasSelected, @"%@", context);
+                [sage sendActionsForControlEvents:UIControlEventTouchUpInside];
+                XCTAssertEqual(sage.selected, wasSelected, @"%@", context);
+            }
+        }
+    }
+}
+
 - (void)testSageChipTogglesAndSyncsWithEmailField {
     czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeReply];
     UIButton *sageChip = [controller valueForKey:@"sageControl"];
