@@ -320,6 +320,38 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     [self updateNavigationTitle];
 }
 
+- (void)updateThreadTableBottomInsets {
+    UITableView *tableView = self.threadTableView;
+    if (!tableView) {
+        return;
+    }
+    // The bottom safe area begins at the top of the toolbar. Add any overlap
+    // that automatic adjustment has not already covered, plus a small gap so
+    // the last row and the scroll indicator stay clear of the toolbar.
+    CGRect tableFrame = [tableView convertRect:tableView.bounds toView:self.view];
+    CGFloat safeBottom = CGRectGetMaxY(self.view.bounds) - self.view.safeAreaInsets.bottom;
+    CGFloat overlap = MAX(0, CGRectGetMaxY(tableFrame) - safeBottom);
+
+    UIEdgeInsets content = tableView.contentInset;
+    CGFloat automaticContent = tableView.adjustedContentInset.bottom - content.bottom;
+    CGFloat contentBottom = MAX(0, overlap - automaticContent) + 16.0;
+    if (fabs(content.bottom - contentBottom) > 0.5) {
+        content.bottom = contentBottom;
+        tableView.contentInset = content;
+    }
+
+    UIEdgeInsets indicator = tableView.verticalScrollIndicatorInsets;
+    if (fabs(indicator.bottom - contentBottom) > 0.5) {
+        indicator.bottom = contentBottom;
+        tableView.verticalScrollIndicatorInsets = indicator;
+    }
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self updateThreadTableBottomInsets];
+}
+
 - (void)updateImageManagerVisibility {
     self.onScreenImageManagerViewContainer.hidden = !settingCentre.shouldShowImageManagerButton;
 }

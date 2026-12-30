@@ -270,4 +270,49 @@
     window.hidden = YES;
 }
 
+
+
+- (void)assertBottomInsetsForController:(UIViewController *)controller table:(UITableView *)table {
+    [controller.view setNeedsLayout];
+    [controller.view layoutIfNeeded];
+    [controller viewDidLayoutSubviews];
+    XCTAssertGreaterThanOrEqual(table.contentInset.bottom, 16.0);
+    XCTAssertEqualWithAccuracy(table.verticalScrollIndicatorInsets.bottom, table.contentInset.bottom, 0.5);
+
+    // A short list padded with a footer still needs to end above the toolbar.
+    table.tableFooterView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, table.bounds.size.width, 2000)];
+    [table layoutIfNeeded];
+    CGFloat bottom = table.contentSize.height - table.bounds.size.height + table.adjustedContentInset.bottom;
+    [table setContentOffset:CGPointMake(0, MAX(-table.adjustedContentInset.top, bottom)) animated:NO];
+    CGFloat contentEnd = CGRectGetMinY([table convertRect:table.bounds toView:controller.view])
+        + table.contentSize.height - table.contentOffset.y;
+    CGFloat safeBottom = CGRectGetMaxY(controller.view.bounds) - controller.view.safeAreaInsets.bottom;
+    XCTAssertLessThanOrEqual(contentEnd, safeBottom - 16.0 + 1.0);
+
+    UIEdgeInsets before = table.contentInset;
+    [controller viewDidLayoutSubviews];
+    XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(before, table.contentInset), @"repeated layout must not accumulate insets");
+}
+
+- (void)testHomeAndThreadListsKeepLastRowsAboveBottomToolbar {
+    czzHomeViewController *home = [czzHomeViewController new];
+    [self layout:home];
+    UINavigationController *homeNav = home.navigationController;
+    homeNav.toolbarHidden = NO;
+    [homeNav.view layoutIfNeeded];
+    home.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 20, 0);
+    [self assertBottomInsetsForController:home table:home.threadTableView];
+
+    czzThread *thread = [czzThread new];
+    thread.ID = 1;
+    thread.content = [[NSAttributedString alloc] initWithString:@"x"];
+    czzThreadViewController *threadVC = [czzThreadViewController new];
+    threadVC.thread = thread;
+    [self layout:threadVC];
+    threadVC.navigationController.toolbarHidden = NO;
+    [threadVC.navigationController.view layoutIfNeeded];
+    threadVC.additionalSafeAreaInsets = UIEdgeInsetsMake(0, 0, 20, 0);
+    [self assertBottomInsetsForController:threadVC table:threadVC.threadTableView];
+}
+
 @end
