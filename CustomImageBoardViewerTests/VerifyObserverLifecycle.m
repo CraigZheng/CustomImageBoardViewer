@@ -6,6 +6,12 @@
 
 #import <XCTest/XCTest.h>
 #import "czzPostViewController.h"
+#import "czzImageDownloaderManager.h"
+
+@interface CIVTestImageDelegate : NSObject <czzImageDownloaderManagerDelegate>
+@end
+@implementation CIVTestImageDelegate
+@end
 
 @interface VerifyObserverLifecycle : XCTestCase
 @end
@@ -29,6 +35,34 @@
     // Give the run loop a moment to release the view controller.
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
     XCTAssertNil(weakController, @"post controller should be deallocated once its observers are removed");
+}
+
+
+- (void)testImageDownloaderManagerRemovesDelegatesAndHoldsThemWeakly {
+    czzImageDownloaderManager *manager = [czzImageDownloaderManager new];
+    CIVTestImageDelegate *first = [CIVTestImageDelegate new];
+    CIVTestImageDelegate *second = [CIVTestImageDelegate new];
+    [manager addDelegate:first];
+    [manager addDelegate:second];
+    XCTAssertTrue([manager hasDelegate:first]);
+    XCTAssertTrue([manager hasDelegate:second]);
+
+    [manager removeDelegate:first];
+    [manager removeDelegate:nil];
+    XCTAssertFalse([manager hasDelegate:first]);
+    XCTAssertTrue([manager hasDelegate:second]);
+    XCTAssertEqual([[manager valueForKey:@"delegates"] count], 1);
+
+    [manager removeDelegate:second];
+    __weak CIVTestImageDelegate *weakDelegate = nil;
+    @autoreleasepool {
+        CIVTestImageDelegate *temporary = [CIVTestImageDelegate new];
+        weakDelegate = temporary;
+        [manager addDelegate:temporary];
+        XCTAssertTrue([manager hasDelegate:temporary]);
+    }
+    XCTAssertNil(weakDelegate);
+    XCTAssertEqual([[manager valueForKey:@"delegates"] count], 0);
 }
 
 @end
