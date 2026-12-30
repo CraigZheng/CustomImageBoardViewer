@@ -64,3 +64,11 @@
   metadata from 4.47, with new zh-Hans release notes, release type AFTER_APPROVAL, review
   submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` state WAITING_FOR_REVIEW
   (submitted 2026-12-30T10:35:49.469Z, 21:35:49 AEDT). 4.47 was READY_FOR_SALE before this submission.
+- 4.48 (build 4.48.1) uploaded and resubmitted for App Store review 2026-12-30; delivery/build
+  `7e6039da-9873-4bc6-b46f-1c3c84a3d47d`, processing VALID, APP_STORE_ELIGIBLE, min iOS 15.0,
+  same SDK 90725 warning. Built from `888035ed`; includes the dice chip beside SAGE (`442e8a37`).
+  Replaces the withdrawn 4.48.0 submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` (COMPLETE).
+  App Store version 4.48 `562db5e0-6d82-4cc8-aab0-9a3169ebb934` kept the same 18 screenshots and
+  metadata; zh-Hans release notes gained one line about the dice button. Review submission
+  `74d2374f-5792-4fb1-9c1c-4b73f345fb87` state WAITING_FOR_REVIEW
+  (submitted 2026-12-30T11:38:04.551Z, 22:38:04 AEDT).

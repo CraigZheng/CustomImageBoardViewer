@@ -350,3 +350,16 @@ and iterate.
 - Review submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` created, version 4.48 item added, and
   submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-30T10:35:49.469Z
   (21:35:49 AEDT); appStoreVersion state WAITING_FOR_REVIEW.
+
+### Step 13 — 4.48 (build 4.48.1) upload and App Store review resubmission (2026-12-30)
+
+- Built from `888035ed`, including the composer dice chip beside SAGE (`442e8a37`); archive/export
+  in `~/Developer/CIV-releases/4.48.1/`.
+- Uploaded 2026-12-30 22:35 AEDT, delivery/build ID `7e6039da-9873-4bc6-b46f-1c3c84a3d47d`;
+  processing VALID, APP_STORE_ELIGIBLE. Only validation warning: SDK 90725.
+- Previous review submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` was confirmed COMPLETE before
+  attaching build 4.48.1 to existing App Store version 4.48 `562db5e0-6d82-4cc8-aab0-9a3169ebb934`.
+- Same 18 screenshots, other metadata, release type AFTER_APPROVAL and compliance settings.
+  Added one zh-Hans release-note line: 发帖和回复时可直接点按 SAGE 旁的「骰子」按钮，插入 [0,9]。
+- Review submission `74d2374f-5792-4fb1-9c1c-4b73f345fb87` state **WAITING_FOR_REVIEW**,
+  submittedDate 2026-12-30T11:38:04.551Z (22:38:04 AEDT).
