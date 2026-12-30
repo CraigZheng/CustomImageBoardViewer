@@ -332,3 +332,21 @@ and iterate.
 - Review submission `beaa09d1-688d-4e11-b7af-7dadcdde766b` created, version 4.47 item added, and
   submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-24T14:37:02.565Z; appStoreVersion
   state WAITING_FOR_REVIEW.
+
+### Step 12 — 4.48 (build 4.48.0) TestFlight upload and App Store review submission (2026-12-30)
+
+- Built from `8722c976` (`TestFlight-4.48.0`); archive/export in `~/Developer/CIV-releases/4.48.0/`.
+- Uploaded 2026-12-30 20:47 AEDT, build ID `11ccc151-4d0a-403d-823d-b2aedc5c348d`; finished
+  processing at 20:49 AEDT, VALID, APP_STORE_ELIGIBLE. Only validation warning: SDK 90725.
+- App Store version 4.48 created (`562db5e0-6d82-4cc8-aab0-9a3169ebb934`; 4.47 was READY_FOR_SALE at
+  start), release type AFTER_APPROVAL as in 4.47. Build 4.48.0 attached.
+- App Store Connect auto-carried the zh-Hans metadata, review details and all 18 screenshots to
+  localization `4b2cc65d-fbcd-4f21-93c3-d20133aa58ed` (APP_IPHONE_61, APP_IPHONE_67,
+  APP_IPAD_PRO_3GEN_129; 6 COMPLETE screenshots each, checksums matched 4.47). Only the zh-Hans
+  `whatsNew` notes changed; 4.47 had no English localization.
+- Export compliance (no non-exempt encryption), content rights (DOES_NOT_USE_THIRD_PARTY_CONTENT)
+  and age rating (9+) verified unchanged from 4.47.
+- Scripts and submitted notes: `~/Developer/CIV-releases/4.48.0/asc_*.rb` and `asc-whatsnew-zh-Hans.txt`.
+- Review submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` created, version 4.48 item added, and
+  submitted: state **WAITING_FOR_REVIEW**, submittedDate 2026-12-30T10:35:49.469Z
+  (21:35:49 AEDT); appStoreVersion state WAITING_FOR_REVIEW.

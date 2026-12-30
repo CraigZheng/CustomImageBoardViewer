@@ -57,3 +57,10 @@
   4.46, zh-Hans release notes `修复了一些小问题，提升使用体验。`, build 4.47.3 attached, review
   submission `beaa09d1-688d-4e11-b7af-7dadcdde766b` state WAITING_FOR_REVIEW
   (submitted 2026-12-24T14:37:02.565Z). 4.46 was READY_FOR_SALE before this submission.
+- 4.48 (build 4.48.0) uploaded and submitted for App Store review 2026-12-30; delivery/build
+  `11ccc151-4d0a-403d-823d-b2aedc5c348d`, processing VALID, APP_STORE_ELIGIBLE, min iOS 15.0,
+  same SDK 90725 warning. Built from `8722c976` (`TestFlight-4.48.0`).
+  App Store version 4.48 `562db5e0-6d82-4cc8-aab0-9a3169ebb934` kept the same 18 screenshots and
+  metadata from 4.47, with new zh-Hans release notes, release type AFTER_APPROVAL, review
+  submission `b12b5e79-4205-4282-89c6-04acd8fb5c53` state WAITING_FOR_REVIEW
+  (submitted 2026-12-30T10:35:49.469Z, 21:35:49 AEDT). 4.47 was READY_FOR_SALE before this submission.
