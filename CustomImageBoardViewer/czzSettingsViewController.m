@@ -465,7 +465,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
         symbol = @"info.circle";
         detail = [NSString stringWithFormat:@"%@ (%@)",
                   [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.48",
-                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"4.48.0"];
+                  [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"4.48.1"];
     } else if ([command isEqualToString:kPrivacyCommand]) {
         symbol = @"lock.shield";
         detail = @"仅保存在本机";
