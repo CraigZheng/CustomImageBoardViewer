@@ -223,4 +223,51 @@
     }
 }
 
+
+
+- (void)testBackupAndClearCachePresentVisibleCancelActions {
+    czzSettingsViewController *settings = [czzSettingsViewController new];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settings];
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
+    window.rootViewController = nav;
+    [window makeKeyAndVisible];
+    for (NSString *selector in @[@"presentLocalBackupSheet", @"presentClearCacheSheet"]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [settings performSelector:NSSelectorFromString(selector)];
+#pragma clang diagnostic pop
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        UIViewController *presented = settings.presentedViewController;
+        XCTAssertTrue([presented isKindOfClass:[UIAlertController class]], @"%@", selector);
+        if ([presented isKindOfClass:[UIAlertController class]]) {
+            UIAlertController *alert = (UIAlertController *)presented;
+            UIAlertAction *cancel = alert.actions.lastObject;
+            XCTAssertEqualObjects(cancel.title, @"取消");
+            XCTAssertEqual(cancel.style, UIAlertActionStyleCancel);
+            XCTAssertTrue(cancel.enabled);
+            if (@available(iOS 26.0, *)) {
+                XCTAssertEqual(alert.preferredStyle, UIAlertControllerStyleAlert);
+            }
+            __block BOOL dismissed = NO;
+            [settings dismissViewControllerAnimated:NO completion:^{ dismissed = YES; }];
+            NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:3];
+            NSDate *retry = [NSDate dateWithTimeIntervalSinceNow:1];
+            BOOL retried = NO;
+            while (!dismissed && limit.timeIntervalSinceNow > 0) {
+                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+                if (!dismissed && !retried && retry.timeIntervalSinceNow <= 0) {
+                    retried = YES;
+                    if (settings.presentedViewController) {
+                        [settings.presentedViewController dismissViewControllerAnimated:NO completion:^{ dismissed = YES; }];
+                    } else {
+                        dismissed = YES;
+                    }
+                }
+            }
+            XCTAssertTrue(dismissed);
+        }
+    }
+    window.hidden = YES;
+}
+
 @end

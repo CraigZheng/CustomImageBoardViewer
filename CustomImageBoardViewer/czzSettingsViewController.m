@@ -601,10 +601,19 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
     }
 }
 
+// On iOS 26 an action sheet is shown as an anchored popover, which hides its
+// cancel action. Use an alert there so 取消 is always visible.
+- (UIAlertControllerStyle)settingsConfirmationStyle {
+    if (@available(iOS 26.0, *)) {
+        return UIAlertControllerStyleAlert;
+    }
+    return UIAlertControllerStyleActionSheet;
+}
+
 - (void)presentClearCacheSheet {
     UIAlertController *actionSheet = [UIAlertController alertControllerWithTitle:@"清空缓存"
                                                                          message:@"会移除缩图与网络缓存，之后浏览帖子时会重新下载。"
-                                                                  preferredStyle:UIAlertControllerStyleActionSheet];
+                                                                  preferredStyle:[self settingsConfirmationStyle]];
     [actionSheet addAction:[UIAlertAction actionWithTitle:@"清空图片与网络缓存"
                                                     style:UIAlertActionStyleDestructive
                                                   handler:^(UIAlertAction *action) {
@@ -629,7 +638,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
 - (void)presentLocalBackupSheet {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"备份与恢复"
                                                                    message:@"导出/导入订阅、我的发言、标记、草稿、收藏、历史与阅读进度（JSON，仅本机数据，不含登录饼干；但包含订阅 UUID 密钥，请私下保管）。"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+                                                            preferredStyle:[self settingsConfirmationStyle]];
     __weak typeof(self) weakSelf = self;
     [sheet addAction:[UIAlertAction actionWithTitle:@"复制备份到剪贴板" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [weakSelf confirmBackupExportThenPerform:^{
