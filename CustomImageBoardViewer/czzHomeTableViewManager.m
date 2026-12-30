@@ -597,8 +597,41 @@ estimatedHeightForRowAtIndexPath:indexPath];
 
 #pragma mark - Empty View Management
 
+- (NSInteger)displayedHomeThreadCount {
+    NSInteger count = 0;
+    for (ContentPage *page in self.homeViewManager.threads) {
+        count += page.displayableThreadCount;
+    }
+    return count;
+}
+
 - (void)updateEmptyBackgroundView {
     if (!self.homeTableView) return;
+
+    BOOL filteredTimelineEmpty = self.homeViewManager.isShowingLatestResponse &&
+        self.homeViewManager.timelineSourceForumFilterID > 0 &&
+        [self displayedHomeThreadCount] == 0;
+    if (filteredTimelineEmpty) {
+        UIView *container = [[UIView alloc] initWithFrame:self.homeTableView.bounds];
+        container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        CIVEmptyStateView *emptyView = [CIVEmptyStateView emptyStateWithSymbol:@"line.3.horizontal.decrease.circle"
+                                                                         title:@"当前页没有该板块的串"
+                                                                       message:@"可以切换到全部，或继续加载下一页。"
+                                                                   actionTitle:@"全部"
+                                                                  actionSymbol:nil
+                                                                        target:nil
+                                                                        action:@selector(clearTimelineFilterAction:)];
+        emptyView.translatesAutoresizingMaskIntoConstraints = NO;
+        [container addSubview:emptyView];
+        [NSLayoutConstraint activateConstraints:@[
+            [emptyView.topAnchor constraintEqualToAnchor:container.topAnchor],
+            [emptyView.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+            [emptyView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+            [emptyView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor]
+        ]];
+        self.homeTableView.backgroundView = container;
+        return;
+    }
     
     if (self.homeViewManager.forum == nil) {
         if (!self.homeTableView.backgroundView) {

@@ -16,7 +16,6 @@
 #import "czzTimelineManager.h"
 #import "czzTimeline.h"
 #import "czzTimelinePicker.h"
-#import "czzTimelineSettingsViewController.h"
 #import "czzMoreInfoViewController.h"
 #import "NSString+HTML.h"
 #import "SlideNavigationController.h"
@@ -28,7 +27,6 @@ NSString * const kPickedTimeline = @"kPickedTimeline";
 
 static NSString * const kForumCellIdentifier = @"forum_drawer_cell";
 static NSString * const kFavoriteForumIDsKey = @"CIVFavoriteForumIDs";
-static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRow";
 
 @interface CIVForumDrawerCell : UITableViewCell
 @property (strong, nonatomic) UIView *pillView;
@@ -391,12 +389,9 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
             [matched addObject:forum];
         }
         if (!favoritesOnly && query.length == 0 && [group isEqual:self.forumManager.forumGroups.firstObject]) {
-            NSUInteger insertionIndex = 0;
             if (settingCentre.timeline_url.length) {
                 [matched insertObject:[NSNull null] atIndex:0];
-                insertionIndex = 1;
             }
-            [matched insertObject:kTimelineSettingsRowIdentifier atIndex:insertionIndex];
         }
         if (matched.count) {
             [titles addObject:group.area ?: @"板块"];
@@ -438,10 +433,6 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     CIVForumDrawerCell *cell = [tableView dequeueReusableCellWithIdentifier:kForumCellIdentifier forIndexPath:indexPath];
     id item = self.sectionForums[indexPath.section][indexPath.row];
-    if ([item isEqual:kTimelineSettingsRowIdentifier]) {
-        [cell configureWithTitle:@"时间线公告与筛选" symbol:@"slider.horizontal.3" selected:NO favourite:NO];
-        return cell;
-    }
     if (item == [NSNull null]) {
         BOOL selected = [czzHomeViewManager sharedManager].isShowingLatestResponse;
         NSString *name = [czzTimelineManager displayTitleForTimeline:[czzTimelineManager sharedManager].selectedTimeline];
@@ -462,10 +453,6 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     id item = self.sectionForums[indexPath.section][indexPath.row];
-    if ([item isEqual:kTimelineSettingsRowIdentifier]) {
-        [self openTimelineSettings];
-        return;
-    }
     if (item == [NSNull null]) {
         [czzTimelinePicker presentFromViewController:self selectionHandler:^(czzTimeline *timeline) {
             [[czzHomeViewManager sharedManager] activateTimelineForSelection:NO];
@@ -478,16 +465,6 @@ static NSString * const kTimelineSettingsRowIdentifier = @"CIVTimelineSettingsRo
                                                           userInfo:@{kPickedForum: item}];
     }
     [[SlideNavigationController sharedInstance] closeMenuWithCompletion:nil];
-}
-
-- (void)openTimelineSettings {
-    if (!self.navigationController) {
-        return;
-    }
-    self.navigationController.navigationBarHidden = NO;
-    czzTimelineSettingsViewController *settings = [czzTimelineSettingsViewController new];
-    settings.homeViewManager = [czzHomeViewManager sharedManager];
-    [self.navigationController pushViewController:settings animated:YES];
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView

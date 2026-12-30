@@ -20,7 +20,6 @@
 		A11C0000000000000000001C /* czzTimelineManager.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0000000000000000001B /* czzTimelineManager.m */; };
 		A11C0000000000000000001F /* czzTimelinePicker.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0000000000000000001E /* czzTimelinePicker.m */; };
 		A11C00000000000000000021 /* czzTimelineTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000020 /* czzTimelineTests.m */; };
-		C1AD0000F1C0DE00000001A3 /* czzTimelineSettingsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = C1AD0000F1C0DE00000001A2 /* czzTimelineSettingsViewController.m */; };
 		A11C00000000000000000024 /* czzMyPostsManager.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000023 /* czzMyPostsManager.m */; };
 		A11C00000000000000000027 /* czzMyPostsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000026 /* czzMyPostsViewController.m */; };
 		A11C00000000000000000029 /* czzMyPostsTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C00000000000000000028 /* czzMyPostsTests.m */; };
@@ -786,8 +785,6 @@
 		A11C0000000000000000001D /* czzTimelinePicker.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzTimelinePicker.h; sourceTree = "<group>"; };
 		A11C0000000000000000001E /* czzTimelinePicker.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzTimelinePicker.m; sourceTree = "<group>"; };
 		A11C00000000000000000020 /* czzTimelineTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzTimelineTests.m; sourceTree = "<group>"; };
-		C1AD0000F1C0DE00000001A1 /* czzTimelineSettingsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzTimelineSettingsViewController.h; sourceTree = "<group>"; };
-		C1AD0000F1C0DE00000001A2 /* czzTimelineSettingsViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzTimelineSettingsViewController.m; sourceTree = "<group>"; };
 		A11C00000000000000000022 /* czzMyPostsManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzMyPostsManager.h; sourceTree = "<group>"; };
 		A11C00000000000000000023 /* czzMyPostsManager.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = czzMyPostsManager.m; sourceTree = "<group>"; };
 		A11C00000000000000000025 /* czzMyPostsViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = czzMyPostsViewController.h; sourceTree = "<group>"; };
@@ -1914,8 +1911,6 @@
 				4411B2EE1AFF6A5500E94A5B /* default_forums.json */,
 				440B2FC517F7DB7800544926 /* czzForumsViewController.h */,
 				440B2FC617F7DB7800544926 /* czzForumsViewController.m */,
-				C1AD0000F1C0DE00000001A1 /* czzTimelineSettingsViewController.h */,
-				C1AD0000F1C0DE00000001A2 /* czzTimelineSettingsViewController.m */,
 				440E8B7B1D6C947F00164BC9 /* czzAddForumTableViewController.h */,
 				440E8B7C1D6C947F00164BC9 /* czzAddForumTableViewController.m */,
 			);
@@ -4044,7 +4039,6 @@
 				44BDA3F91DB7354200D2F576 /* MarkerColourPickerViewController.swift in Sources */,
 				B7EAAA002101B5A4002EAE0A /* ImageCDNConfiguration.swift in Sources */,
 				440B2FC717F7DB7800544926 /* czzForumsViewController.m in Sources */,
-				C1AD0000F1C0DE00000001A3 /* czzTimelineSettingsViewController.m in Sources */,
 				442CD0E718517BED0021AD37 /* czzImageCacheManager.m in Sources */,
 				44BE2E3A19383FEF00601943 /* czzOnScreenCommandViewController.m in Sources */,
 				B760EE791FFC6ACB0022036B /* CookieDetailTableViewController.swift in Sources */,
