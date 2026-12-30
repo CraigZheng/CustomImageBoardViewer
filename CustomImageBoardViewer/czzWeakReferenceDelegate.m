@@ -15,13 +15,9 @@
     return self.delegate != nil;
 }
 
--(NSUInteger)hash {
-    return [self.delegate hash];
-}
-
--(BOOL)isEqual:(id)object{
-    return [self.delegate isEqual:object];
-}
+// Use the wrapper's own identity. Objects stored in a hashed collection must
+// keep a stable hash, but the weakly referenced delegate can be deallocated
+// or change its hash while the wrapper remains in the collection.
 
 +(instancetype)weakReferenceDelegate:(id)delegate {
     czzWeakReferenceDelegate *weakReferenceDelegate = [czzWeakReferenceDelegate new];
