@@ -401,6 +401,7 @@
 		449E928A1BF8A33300EE2F58 /* czzThreadDownloader.m in Sources */ = {isa = PBXBuildFile; fileRef = 449E92891BF8A33300EE2F58 /* czzThreadDownloader.m */; };
 		449FF63E1D82FD250065BA08 /* chat@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 449FF63D1D82FD250065BA08 /* chat@2x.png */; };
 		44A087301DB61CA4005599EA /* czzMarkerManagerTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A0872F1DB61CA4005599EA /* czzMarkerManagerTest.swift */; };
+		44F0B1022F10000100C1B101 /* PhotoBrowserViewControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F0B1012F10000100C1B101 /* PhotoBrowserViewControllerTests.swift */; };
 		44A1697E1D070546001DF0B3 /* zhuizhui_emoji.txt in Resources */ = {isa = PBXBuildFile; fileRef = 44A1697D1D070546001DF0B3 /* zhuizhui_emoji.txt */; };
 		44A294CA1BFDF13B0033D438 /* czzWKForum.m in Sources */ = {isa = PBXBuildFile; fileRef = 44A294C01BFDF1050033D438 /* czzWKForum.m */; };
 		44A294CC1BFDF1430033D438 /* czzWKThread.m in Sources */ = {isa = PBXBuildFile; fileRef = 44A294C21BFDF1050033D438 /* czzWKThread.m */; };
@@ -1244,6 +1245,7 @@
 		449FF63D1D82FD250065BA08 /* chat@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "chat@2x.png"; sourceTree = "<group>"; };
 		44A0872E1DB61CA3005599EA /* CustomImageBoardViewerTests-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "CustomImageBoardViewerTests-Bridging-Header.h"; sourceTree = "<group>"; };
 		44A0872F1DB61CA4005599EA /* czzMarkerManagerTest.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = czzMarkerManagerTest.swift; sourceTree = "<group>"; };
+		44F0B1012F10000100C1B101 /* PhotoBrowserViewControllerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PhotoBrowserViewControllerTests.swift; sourceTree = "<group>"; };
 		44A1697D1D070546001DF0B3 /* zhuizhui_emoji.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = zhuizhui_emoji.txt; sourceTree = "<group>"; };
 		44A2948D1BFDEFF50033D438 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Interface.storyboard; sourceTree = "<group>"; };
 		44A2948F1BFDEFF50033D438 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -1890,6 +1892,7 @@
 				C1AD0000F1C0DE000000004B /* VerifyFrames.m */,
 				C1AD0000F1C0DE0000000049 /* VerifyDownloadButton.m */,
 				44A0872F1DB61CA4005599EA /* czzMarkerManagerTest.swift */,
+				44F0B1012F10000100C1B101 /* PhotoBrowserViewControllerTests.swift */,
 				44A0872E1DB61CA3005599EA /* CustomImageBoardViewerTests-Bridging-Header.h */,
 				2EAF70280924172FA972C2D5 /* VerifyReviewPlan.m */,
 			);
@@ -4169,6 +4172,7 @@
 				C1AD0000F1C0DE0000000048 /* VerifyDownloadButton.m in Sources */,
 				44CD96A11C1AA488007E522F /* czzThreadTest.m in Sources */,
 				44A087301DB61CA4005599EA /* czzMarkerManagerTest.swift in Sources */,
+				44F0B1022F10000100C1B101 /* PhotoBrowserViewControllerTests.swift in Sources */,
 				44E3F73F1BA2FFB600597A3F /* NSObject+Util.m in Sources */,
 				44E3F7421BA2FFB600597A3F /* PropertyAttribute.m in Sources */,
 				44989A371CFC6E5600F04ECD /* czzURLHandler.m in Sources */,

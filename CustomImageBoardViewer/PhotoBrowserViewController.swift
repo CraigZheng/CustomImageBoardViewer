@@ -24,6 +24,9 @@ import UIKit
     private var captionDetailLabel: UILabel!
     private var controlsHidden = false
     private var previousNavigationBarTintColor: UIColor?
+    private var interactivePopGestureDelegate: PhotoBrowserInteractivePopGestureDelegate?
+    private weak var originalInteractivePopGestureDelegate: UIGestureRecognizerDelegate?
+    private var configuredPagingPanScrollViews = Set<ObjectIdentifier>()
 
     @objc init(sources: [Any], startIndex: Int) {
         self.sources = sources
@@ -74,12 +77,30 @@ import UIKit
         if let page = page(for: currentIndex) {
             pageViewController.setViewControllers([page], direction: .forward, animated: false)
         }
+        configurePagingPanGestureConflicts()
         updateTitle()
         scheduleHideControls()
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        configureNavigationAppearance()
+        setControlsHidden(controlsHidden, animated: false)
+        installInteractivePopGestureDelegate()
+        configurePagingPanGestureConflicts()
+        if !controlsHidden {
+            scheduleHideControls()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        configurePagingPanGestureConflicts()
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        restoreInteractivePopGestureDelegate()
         hideControlsWorkItem?.cancel()
         navigationController?.setNavigationBarHidden(false, animated: false)
         navigationController?.navigationBar.tintColor = previousNavigationBarTintColor ?? CIVPalette.ink()
@@ -98,10 +119,52 @@ import UIKit
     private func page(for index: Int) -> ZoomableImageViewController? {
         guard sources.indices.contains(index) else { return nil }
         let page = ZoomableImageViewController(source: sources[index], index: index)
+        page.edgePopGestureRecognizer = navigationController?.interactivePopGestureRecognizer
         page.onSingleTap = { [weak self] in
             self?.toggleControls()
         }
         return page
+    }
+
+    private func installInteractivePopGestureDelegate() {
+        guard let navigationController = navigationController,
+              let gestureRecognizer = navigationController.interactivePopGestureRecognizer else { return }
+        if interactivePopGestureDelegate == nil {
+            let delegate = PhotoBrowserInteractivePopGestureDelegate()
+            delegate.browser = self
+            interactivePopGestureDelegate = delegate
+        }
+        guard let delegate = interactivePopGestureDelegate,
+              gestureRecognizer.delegate !== delegate else { return }
+        originalInteractivePopGestureDelegate = gestureRecognizer.delegate
+        gestureRecognizer.delegate = delegate
+    }
+
+    private func restoreInteractivePopGestureDelegate() {
+        guard let gestureRecognizer = navigationController?.interactivePopGestureRecognizer,
+              let delegate = interactivePopGestureDelegate,
+              gestureRecognizer.delegate === delegate else { return }
+        gestureRecognizer.delegate = originalInteractivePopGestureDelegate
+        originalInteractivePopGestureDelegate = nil
+    }
+
+    private func configurePagingPanGestureConflicts() {
+        guard let edgeGestureRecognizer = navigationController?.interactivePopGestureRecognizer,
+              let pageViewController = pageViewController else { return }
+        configurePagingPanGestureConflicts(in: pageViewController.view, edgeGestureRecognizer: edgeGestureRecognizer)
+    }
+
+    private func configurePagingPanGestureConflicts(in view: UIView, edgeGestureRecognizer: UIGestureRecognizer) {
+        for subview in view.subviews {
+            if let scrollView = subview as? UIScrollView,
+               !(scrollView.delegate is ZoomableImageViewController) {
+                let identifier = ObjectIdentifier(scrollView)
+                if configuredPagingPanScrollViews.insert(identifier).inserted {
+                    scrollView.panGestureRecognizer.require(toFail: edgeGestureRecognizer)
+                }
+            }
+            configurePagingPanGestureConflicts(in: subview, edgeGestureRecognizer: edgeGestureRecognizer)
+        }
     }
 
     private func updateTitle() {
@@ -234,6 +297,31 @@ import UIKit
     }
 }
 
+private final class PhotoBrowserInteractivePopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var browser: PhotoBrowserViewController?
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let browser = browser,
+              let navigationController = browser.navigationController,
+              navigationController.viewControllers.count > 1,
+              navigationController.topViewController === browser else { return false }
+        if navigationController.transitionCoordinator != nil || browser.transitionCoordinator != nil {
+            return false
+        }
+        // SlideNavigationController disables the pop gesture while its side menu
+        // is open and re-enables it when the menu closes.
+        if !gestureRecognizer.isEnabled { return false }
+        if let slide = navigationController as? SlideNavigationController, slide.isMenuOpen() {
+            return false
+        }
+        if navigationController.isBeingPresented || navigationController.isBeingDismissed ||
+            browser.isBeingPresented || browser.isBeingDismissed {
+            return false
+        }
+        return true
+    }
+}
+
 extension PhotoBrowserViewController: UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
         guard let current = viewController as? ZoomableImageViewController else { return nil }
@@ -259,6 +347,8 @@ private final class ZoomableImageViewController: UIViewController, UIScrollViewD
     private let source: Any
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
+    weak var edgePopGestureRecognizer: UIGestureRecognizer?
+    private weak var configuredEdgePopGestureRecognizer: UIGestureRecognizer?
     var onSingleTap: (() -> Void)?
 
     init(source: Any, index: Int) {
@@ -281,6 +371,7 @@ private final class ZoomableImageViewController: UIViewController, UIScrollViewD
         scrollView.maximumZoomScale = 4
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
+        configureEdgePopGestureRequirement()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
@@ -305,6 +396,18 @@ private final class ZoomableImageViewController: UIViewController, UIScrollViewD
         scrollView.addGestureRecognizer(singleTap)
 
         loadImage()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        configureEdgePopGestureRequirement()
+    }
+
+    private func configureEdgePopGestureRequirement() {
+        guard let edgePopGestureRecognizer = edgePopGestureRecognizer ?? navigationController?.interactivePopGestureRecognizer,
+              configuredEdgePopGestureRecognizer !== edgePopGestureRecognizer else { return }
+        scrollView.panGestureRecognizer.require(toFail: edgePopGestureRecognizer)
+        configuredEdgePopGestureRecognizer = edgePopGestureRecognizer
     }
 
     override func viewDidLayoutSubviews() {
