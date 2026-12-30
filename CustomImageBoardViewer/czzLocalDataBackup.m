@@ -4,6 +4,7 @@
 //
 
 #import "czzLocalDataBackup.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 #import "czzMarkerManager.h"
 #import "czzFavouriteManager.h"
 #import "czzHistoryManager.h"
@@ -149,7 +150,7 @@ static id CZRestoreSpecialObjects(id object) {
     NSData *favourites = nil;
     @try {
         NSArray *favouriteArray = [czzFavouriteManager sharedInstance].favouriteThreads.array ?: @[];
-        favourites = [NSKeyedArchiver archivedDataWithRootObject:favouriteArray];
+        favourites = CIVArchiveData(favouriteArray);
     } @catch (NSException *exception) {
         DDLogDebug(@"backup favourites failed: %@", exception);
     }
@@ -164,7 +165,7 @@ static id CZRestoreSpecialObjects(id object) {
     };
     for (NSString *name in historyLists) {
         @try {
-            NSData *archived = [NSKeyedArchiver archivedDataWithRootObject:[(NSOrderedSet *)historyLists[name] array]];
+            NSData *archived = CIVArchiveData([(NSOrderedSet *)historyLists[name] array]);
             if (archived) history[name] = [archived base64EncodedStringWithOptions:0];
         } @catch (NSException *exception) {
             DDLogDebug(@"backup history %@ failed: %@", name, exception);
@@ -273,7 +274,7 @@ static id CZRestoreSpecialObjects(id object) {
     if ([dict[@"favourites"] isKindOfClass:[NSString class]]) {
         @try {
             NSData *archived = [[NSData alloc] initWithBase64EncodedString:dict[@"favourites"] options:0];
-            NSArray *threads = archived ? [NSKeyedUnarchiver unarchiveObjectWithData:archived] : nil;
+            NSArray *threads = archived ? CIVUnarchiveData(archived) : nil;
             if ([threads isKindOfClass:[NSArray class]]) {
                 [czzFavouriteManager sharedInstance].favouriteThreads = [NSMutableOrderedSet orderedSetWithArray:threads];
                 [[czzFavouriteManager sharedInstance] saveCurrentState];
@@ -297,7 +298,7 @@ static id CZRestoreSpecialObjects(id object) {
             if (![history[name] isKindOfClass:[NSString class]]) continue;
             @try {
                 NSData *archived = [[NSData alloc] initWithBase64EncodedString:history[name] options:0];
-                NSArray *threads = archived ? [NSKeyedUnarchiver unarchiveObjectWithData:archived] : nil;
+                NSArray *threads = archived ? CIVUnarchiveData(archived) : nil;
                 if (![threads isKindOfClass:[NSArray class]]) continue;
                 if ([name isEqualToString:@"browser"]) manager.browserHistory = [NSMutableOrderedSet orderedSetWithArray:threads];
                 else if ([name isEqualToString:@"posted"]) manager.postedThreads = [NSMutableOrderedSet orderedSetWithArray:threads];

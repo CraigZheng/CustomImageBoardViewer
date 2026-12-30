@@ -7,6 +7,7 @@
 //
 
 #import "czzCookieManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 #import "czzSettingsCentre.h"
 #import "czzAppDelegate.h"
 #import "czzACTokenUtil.h"
@@ -232,16 +233,16 @@
 }
 
 -(void)saveCurrentState {
-    [NSKeyedArchiver archiveRootObject:self.archivedCookies toFile:self.archiveFilePath];
+    CIVArchiveFile(self.archivedCookies, self.archiveFilePath);
     if (self.currentInUseCookie) {
-        [NSKeyedArchiver archiveRootObject:self.currentInUseCookie toFile:self.inUseFilePath];
+        CIVArchiveFile(self.currentInUseCookie, self.inUseFilePath);
     }
 }
 
 -(void)restoreArchivedCookies {
     // Restore the archived cookies.
     if ([[NSFileManager defaultManager] fileExistsAtPath:self.archiveFilePath]) {
-        id archivedCookies = [NSKeyedUnarchiver unarchiveObjectWithFile:self.archiveFilePath];
+        id archivedCookies = CIVUnarchiveFile(self.archiveFilePath);
         // Check is a non-empty array.
         if ([archivedCookies isKindOfClass:[NSMutableArray class]] &&
             [(NSMutableArray *)archivedCookies count]){
@@ -252,7 +253,7 @@
     // Restore the in use cookie - if the NSCookieStorage does not have an AC cookie.
     if ([[NSFileManager defaultManager] fileExistsAtPath:self.inUseFilePath] &&
         !self.currentInUseCookie) {
-        NSHTTPCookie *inUseCookie = [NSKeyedUnarchiver unarchiveObjectWithFile:self.inUseFilePath];
+        NSHTTPCookie *inUseCookie = CIVUnarchiveFile(self.inUseFilePath);
         if ([inUseCookie isKindOfClass:[NSHTTPCookie class]]) {
             [self setACCookie:inUseCookie
                        ForURL:[NSURL URLWithString:inUseCookie.domain]];

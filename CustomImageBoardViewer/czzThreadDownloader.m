@@ -89,7 +89,7 @@
 - (void)start {
     [self cancelActiveRequest];
     self.requestGeneration += 1;
-    NSURL *targetURL = [NSURL URLWithString:[self.targetURLString stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
+    NSURL *targetURL = [NSURL URLWithString:[self.targetURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]];
     // Start only after the downloader has been assigned. Starting from within the initialiser
     // would notify our delegate before self.urlDownloader is set, so isDownloading (which reads
     // through to that property) would report NO and the loading indicator would never start.

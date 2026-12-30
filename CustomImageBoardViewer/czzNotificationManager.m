@@ -7,6 +7,7 @@
 //
 
 #import "czzNotificationManager.h"
+#import "NSObject+NSCodingCompatibleObject.h"
 #import "czzAppDelegate.h"
 
 @implementation czzNotificationManager
@@ -15,7 +16,7 @@
 -(void)saveNotifications:(NSMutableOrderedSet*)notifications {
     if (notifications.count > 0)
     {
-        [NSKeyedArchiver archiveRootObject:notifications toFile:[self.cachePath stringByAppendingPathComponent:@"Notifications.cac"]];
+        CIVArchiveFile(notifications, [self.cachePath stringByAppendingPathComponent:@"Notifications.cac"]);
     }
 }
 
@@ -30,7 +31,7 @@
 }
 
 -(NSMutableOrderedSet*)checkCachedNotifications {
-    NSMutableOrderedSet *cachedNotification = [NSKeyedUnarchiver unarchiveObjectWithFile:[self.cachePath stringByAppendingPathComponent:@"Notifications.cac"]];
+    NSMutableOrderedSet *cachedNotification = CIVUnarchiveFile([self.cachePath stringByAppendingPathComponent:@"Notifications.cac"]);
     return cachedNotification;
 }
 

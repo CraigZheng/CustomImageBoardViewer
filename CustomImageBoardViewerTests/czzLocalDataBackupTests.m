@@ -288,3 +288,95 @@
 }
 
 @end
+
+
+#import "NSObject+NSCodingCompatibleObject.h"
+#import "czzThread.h"
+
+@interface CIVArchiveCompatibilityTests : XCTestCase
+@end
+
+@implementation CIVArchiveCompatibilityTests
+
+- (void)testArchivesRemainCompatibleWithPreviousKeyedArchiveAPIs {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    czzThread *thread = [czzThread new];
+    thread.ID = 12345;
+    thread.title = @"中文标题";
+    thread.content = [[NSAttributedString alloc] initWithString:@"内容"];
+    NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:@{
+        NSHTTPCookieName: @"synthetic",
+        NSHTTPCookieValue: @"value",
+        NSHTTPCookieDomain: @"example.com",
+        NSHTTPCookiePath: @"/"
+    }];
+    NSArray *objects = @[
+        [NSMutableOrderedSet orderedSetWithObject:thread],
+        [NSMutableArray arrayWithObject:thread],
+        [NSMutableArray arrayWithObject:cookie],
+        cookie,
+        [NSMutableOrderedSet orderedSetWithObject:@"uid"]
+    ];
+    for (id object in objects) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        XCTAssertTrue([NSKeyedArchiver archiveRootObject:object toFile:path]);
+        id restored = CIVUnarchiveFile(path);
+        XCTAssertNotNil(restored);
+        XCTAssertEqual([restored class], [object class]);
+        XCTAssertTrue(CIVArchiveFile(object, path));
+        id legacyRead = [NSKeyedUnarchiver unarchiveObjectWithFile:path];
+        XCTAssertNotNil(legacyRead);
+        XCTAssertEqual([legacyRead class], [object class]);
+        NSData *newData = CIVArchiveData(object);
+        XCTAssertNotNil([NSKeyedUnarchiver unarchiveObjectWithData:newData]);
+        NSData *oldData = [NSKeyedArchiver archivedDataWithRootObject:object];
+#pragma clang diagnostic pop
+        XCTAssertEqualObjects(newData, oldData);
+
+        id first = restored;
+        if ([restored isKindOfClass:[NSOrderedSet class]]) first = [(NSOrderedSet *)restored firstObject];
+        if ([restored isKindOfClass:[NSArray class]]) first = [(NSArray *)restored firstObject];
+        if ([first isKindOfClass:[czzThread class]]) {
+            XCTAssertEqual([(czzThread *)first ID], 12345);
+            XCTAssertEqualObjects([(czzThread *)first title], @"中文标题");
+            XCTAssertEqualObjects([(czzThread *)first content].string, @"内容");
+        } else if ([first isKindOfClass:[NSHTTPCookie class]]) {
+            XCTAssertEqualObjects([(NSHTTPCookie *)first value], @"value");
+        } else {
+            XCTAssertEqualObjects(first, @"uid");
+        }
+    }
+    NSMutableOrderedSet *mutableSet = CIVUnarchiveFile(path);
+    XCTAssertTrue([mutableSet isKindOfClass:[NSMutableOrderedSet class]]);
+    [mutableSet addObject:@"another"];
+    XCTAssertEqual(mutableSet.count, 2);
+
+    [@"corrupt archive" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    XCTAssertNil(CIVUnarchiveFile(path));
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    XCTAssertNil(CIVUnarchiveFile(path));
+}
+
+- (void)testURLEncodingMatchesPreviousPercentEscaping {
+    NSMutableString *allASCII = [NSMutableString string];
+    for (unichar c = 0; c < 128; c++) {
+        [allASCII appendFormat:@"%C", c];
+    }
+    NSArray<NSString *> *samples = @[
+        @"https://example.com/Api/showf?id=综合版 1&page=2#section",
+        @"DANGER/U/",
+        @"already%20encoded 100%",
+        @"表情 😀",
+        allASCII
+    ];
+    for (NSString *sample in samples) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        NSString *legacy = [sample stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+#pragma clang diagnostic pop
+        NSString *current = [sample stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+        XCTAssertEqualObjects(current, legacy);
+    }
+}
+@end

@@ -42,7 +42,7 @@
 -(void)sendPost{
     switch (self.postMode) {
         case postSenderModeNew:
-            targetURL = [NSURL URLWithString:[[settingCentre create_new_post_url] stringByReplacingOccurrencesOfString:kForum withString:[forum.name stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]]];
+            targetURL = [NSURL URLWithString:[[settingCentre create_new_post_url] stringByReplacingOccurrencesOfString:kForum withString:[forum.name stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]]];
             break;
         case postSenderModeReply:
             targetURL = [NSURL URLWithString:[[settingCentre reply_post_url] stringByReplacingOccurrencesOfString:kParentID withString:[NSString stringWithFormat:@"%ld", (long)parentThread.ID]]];
@@ -235,15 +235,6 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
 -(NSString*)encodeNSString:(NSString*)unencodedString{
     //do nothing
     return unencodedString;
-    /*
-    NSString * encodedString = (NSString *)CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(
-                                                                                   NULL,
-                                                                                   (CFStringRef)unencodedString,
-                                                                                   NULL,
-                                                                                   (CFStringRef)@"!*'();:@&=+$,/?%#[]",
-                                                                                   kCFStringEncodingUTF8 ));
-    return encodedString;
-     */
 }
 
 #pragma mark - Getter.
