@@ -4,12 +4,26 @@
 //
 
 #import <XCTest/XCTest.h>
+#import "czzMarkerManager.h"
 #import "czzHomeViewController.h"
 #import "czzThreadViewController.h"
 #import "czzSettingsViewController.h"
 #import "czzMoreInfoViewController.h"
 #import "czzThread.h"
 #import "czzForumsViewController.h"
+
+// A table that always returns a cell of an unexpected type, to check that the
+// Swift controllers fall back without crashing.
+@interface CIVUnexpectedCellTableView : UITableView
+@end
+@implementation CIVUnexpectedCellTableView
+- (__kindof UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier forIndexPath:(NSIndexPath *)indexPath {
+    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+}
+- (__kindof UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier {
+    return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+}
+@end
 
 @interface VerifyUIConversion : XCTestCase
 @end
@@ -167,6 +181,46 @@
                       object:nil
                       userInfo:nil],
                      @"an empty payload must be ignored, not raise");
+}
+
+
+
+- (void)testCookieAndMarkerCellsFallBackWhenDequeuedCellHasWrongType {
+    CIVUnexpectedCellTableView *unexpected = [[CIVUnexpectedCellTableView alloc] initWithFrame:CGRectMake(0, 0, 393, 852) style:UITableViewStylePlain];
+
+    Class cookieClass = NSClassFromString(@"CustomImageBoardViewer.CookieDetailTableViewController");
+    UITableViewController *cookie = [(UITableViewController *)[cookieClass alloc] initWithStyle:UITableViewStylePlain];
+    [cookie loadViewIfNeeded];
+    for (NSInteger section = 0; section < 2; section++) {
+        NSInteger rows = [cookie tableView:cookie.tableView numberOfRowsInSection:section];
+        for (NSInteger row = 0; row < rows; row++) {
+            NSIndexPath *ip = [NSIndexPath indexPathForRow:row inSection:section];
+            UITableViewCell *normal = [cookie tableView:cookie.tableView cellForRowAtIndexPath:ip];
+            UITableViewCell *fallback = [cookie tableView:unexpected cellForRowAtIndexPath:ip];
+            XCTAssertNotNil(fallback);
+            XCTAssertEqual(fallback.class, normal.class);
+            XCTAssertTrue([NSStringFromClass(fallback.class) containsString:@"CIVCookie"]);
+        }
+    }
+
+    Class markerClass = NSClassFromString(@"CustomImageBoardViewer.AddMarkerViewController");
+    XCTAssertNotNil(markerClass);
+    UITableViewController *marker = [(UITableViewController *)[markerClass alloc] initWithStyle:UITableViewStylePlain];
+    [marker loadViewIfNeeded];
+    czzMarkerManager *manager = [czzMarkerManager sharedInstance];
+    NSMutableOrderedSet<NSString *> *pending = manager.pendingHighlightUIDs;
+    NSMutableOrderedSet<NSString *> *saved = [pending mutableCopy];
+    @try {
+        [pending insertObject:@"civ-test-fallback" atIndex:0];
+        NSIndexPath *ip = [NSIndexPath indexPathForRow:0 inSection:0];
+        UITableViewCell *normal = [marker tableView:marker.tableView cellForRowAtIndexPath:ip];
+        UITableViewCell *fallback = [marker tableView:unexpected cellForRowAtIndexPath:ip];
+        XCTAssertTrue([NSStringFromClass(fallback.class) containsString:@"MarkerRowCell"]);
+        XCTAssertEqual(fallback.class, normal.class);
+    } @finally {
+        [pending removeAllObjects];
+        [pending addObjectsFromArray:saved.array];
+    }
 }
 
 @end

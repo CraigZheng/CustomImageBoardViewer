@@ -283,7 +283,8 @@ extension AddMarkerViewController {
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "MarkerRowCell", for: indexPath) as! MarkerRowCell
+        let cell = tableView.dequeueReusableCell(withIdentifier: "MarkerRowCell", for: indexPath) as? MarkerRowCell
+            ?? MarkerRowCell(style: .default, reuseIdentifier: "MarkerRowCell")
         let manager = czzMarkerManager.sharedInstance()
         switch MarkerSection(rawValue: indexPath.section)! {
         case .pending:
