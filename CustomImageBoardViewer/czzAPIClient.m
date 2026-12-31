@@ -57,6 +57,14 @@ static NSString * const kDefaultBackupHost = @"https://api.nmb.best";
     return @"服务器返回错误";
 }
 
++ (NSString *)bareStringErrorFromJSONObject:(id)jsonObject {
+    if (![jsonObject isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    NSString *message = [(NSString *)jsonObject stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return message.length ? message : nil;
+}
+
 + (id)JSONObjectFromData:(NSData *)data
               HTTPStatus:(NSInteger)statusCode
                   isNull:(BOOL *)isNull

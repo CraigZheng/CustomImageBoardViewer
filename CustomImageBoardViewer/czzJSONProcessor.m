@@ -89,6 +89,12 @@
         }
         return [NSString stringWithFormat:@"Expected an array of threads, got a dictionary: %@", parsedObjects];
     }
+    // showf reports some failures (for example an unknown forum) as a bare
+    // JSON string with HTTP 200 rather than an error envelope.
+    NSString *serverStringError = [czzAPIClient bareStringErrorFromJSONObject:parsedObjects];
+    if (serverStringError) {
+        return serverStringError;
+    }
     if (![parsedObjects isKindOfClass:[NSArray class]]) {
         return [NSString stringWithFormat:@"Unexpected parsed object type: %@", [parsedObjects class]];
     }
@@ -117,9 +123,10 @@
         if ([parsed isKindOfClass:[NSDictionary class]]) {
             parsedObjects = parsed;
         } else if (!error) {
+            NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:parsed];
             error = [NSError errorWithDomain:czzAPIErrorDomain
                                          code:czzAPIErrorCodeInvalidJSON
-                                     userInfo:@{NSLocalizedDescriptionKey: @"Expected a thread object"}];
+                                     userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"Expected a thread object"}];
         }
     } else {
         error = [NSError errorWithDomain:@"Empty Data!" code:999 userInfo:nil];

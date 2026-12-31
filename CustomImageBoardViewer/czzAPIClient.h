@@ -35,6 +35,11 @@ typedef NS_ENUM(NSInteger, czzAPIErrorCode) {
 // Returns the server supplied error string for an error envelope, or nil.
 + (NSString *)serverErrorMessageFromJSONObject:(id)jsonObject;
 + (BOOL)isErrorEnvelope:(id)jsonObject;
+// Some array/object endpoints report failures as a bare JSON string with HTTP
+// 200 (for example "该串不存在" or "该板块不存在"). Returns the message for a
+// non-empty NSString, otherwise nil. Callers whose success payload is itself a
+// string (addFeed/delFeed) should not use this helper.
++ (NSString *)bareStringErrorFromJSONObject:(id)jsonObject;
 
 // Backup host helpers. Hosts are normalised to scheme://host[:port] with no
 // trailing slash.

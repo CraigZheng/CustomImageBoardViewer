@@ -213,9 +213,10 @@ static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
     NSArray<czzTimeline *> *timelines = [czzTimeline timelinesFromJSONObject:json];
     if (!timelines) {
         if (error) {
+            NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:json];
             *error = [NSError errorWithDomain:czzAPIErrorDomain
                                          code:czzAPIErrorCodeInvalidJSON
-                                     userInfo:@{NSLocalizedDescriptionKey: @"时间线列表格式错误"}];
+                                     userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"时间线列表格式错误"}];
         }
         return nil;
     }
@@ -237,9 +238,10 @@ static NSTimeInterval const kTimelineListCacheTTL = 10 * 60;
         NSArray<czzTimeline *> *timelines = [czzTimeline timelinesFromJSONObject:jsonObject];
         if (!timelines.count) {
             if (completion) {
+                NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:jsonObject];
                 completion(nil, [NSError errorWithDomain:czzAPIErrorDomain
                                                      code:czzAPIErrorCodeInvalidJSON
-                                                 userInfo:@{NSLocalizedDescriptionKey: @"时间线列表格式错误"}]);
+                                                 userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"时间线列表格式错误"}]);
             }
             return;
         }

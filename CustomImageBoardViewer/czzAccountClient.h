@@ -27,6 +27,9 @@
                            statusCode:(NSInteger)statusCode
                              location:(NSString *)location;
 + (BOOL)formResponseIndicatesSuccess:(NSString *)html statusCode:(NSInteger)statusCode;
+// YES for the site's ThinkPHP "并没有权限访问" jump page, which is returned
+// with HTTP 200 when the account session is missing or expired.
++ (BOOL)isPermissionDeniedHTML:(NSString *)html;
 + (NSString *)formEncodedStringForParameters:(NSDictionary<NSString *, NSString *> *)parameters;
 + (NSURL *)URLForPath:(NSString *)path query:(NSDictionary<NSString *, NSString *> *)query;
 // Extracts <input type="hidden"> fields so CSRF tokens can be reposted with

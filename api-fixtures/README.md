@@ -1,7 +1,7 @@
 # API fixtures & liveness check
 
-> For endpoint notes, account/cookie HTML flows and feature ideas, see
-> `API-DISCOVERY-2026-12-24.md`.
+> For the latest live contract, findings and implementation gaps, see
+> `API-DISCOVERY-2026-12-31.md` (supersedes `API-DISCOVERY-2026-12-24.md` where they differ).
 
 This folder holds live responses from the public endpoints the app talks to, captured so development,
 tests and debugging can run against a stable sample instead of hitting `nmbxd1.com` (and the legacy

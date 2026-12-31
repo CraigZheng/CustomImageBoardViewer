@@ -80,9 +80,10 @@ static NSString * kDefaultForumJsonFileName = @"default_forums.json";
             }
         } else {
             if (!error) {
+                NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:jsonObject];
                 error = [NSError errorWithDomain:czzAPIErrorDomain
                                              code:czzAPIErrorCodeInvalidJSON
-                                         userInfo:@{NSLocalizedDescriptionKey: @"论坛列表格式错误"}];
+                                         userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"论坛列表格式错误"}];
             }
             if (weakSelf.completionHandler) {
                 weakSelf.completionHandler(NO, error);

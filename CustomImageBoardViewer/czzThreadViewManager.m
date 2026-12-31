@@ -37,6 +37,9 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 @property (nonatomic, assign) NSInteger previousPageNumber;
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
 @property (nonatomic, assign) ViewManagerLoadingMode loadingMode;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *loadedReplyIDs;
+@property (nonatomic, assign, readwrite) BOOL hasReachedEndOfAvailablePages;
+@property (nonatomic, assign, readwrite) NSInteger totalThreadReplyCount;
 - (czzMassiveThreadDownloader *)massiveDownloaderForForum:(czzForum *)forum thread:(czzThread *)thread;
 @end
 
@@ -50,6 +53,8 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 -(instancetype)initWithParentThread:(czzThread *)thread andForum:(czzForum *)forum{
     self = [self init];
     if (self) {
+        self.loadedReplyIDs = [NSMutableSet new];
+        self.totalThreadReplyCount = MAX(0, thread.responseCount);
         self.parentThread = thread;
         // Give it a default forum, can be nil.
         self.forum = forum ?: [czzForum new];
@@ -183,14 +188,23 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 
 - (void)threadDownloaderCompleted:(czzThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads error:(NSError *)error {
     NSInteger previousThreadCount = self.threads.count;
+    BOOL poResponse = downloader.usePOEndpoint || self.shouldUseServerSidePOFilter;
     // Remove the parent thread for easier calculation.
     if (downloader.parentThread.ID > 0) {
+        if (!poResponse) {
+            // Keep the whole-thread count when PO responses replace the root
+            // object with one whose ReplyCount only covers PO replies.
+            self.totalThreadReplyCount = MAX(self.totalThreadReplyCount, downloader.parentThread.responseCount);
+        }
         self.parentThread = downloader.parentThread;
         if (self.threads.firstObject.pageNumber == 0) {
             self.threads.firstObject.threads = @[self.parentThread];
         }
     }
     if (success) {
+        if (!self.loadedReplyIDs) {
+            self.loadedReplyIDs = [NSMutableSet new];
+        }
         // Remove any threads with ignored IDs.
         for (NSNumber *ignoredID in settingCentre.ignoredThreadIDs) {
             NSArray *threadsWithIgnoredID = [threads filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"ID == %ld", (long) ignoredID.longValue]];
@@ -200,20 +214,40 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
                 threads = mutableThreads;
             }
         }
-        ContentPage *page = [[ContentPage alloc] init];
-        page.threads = threads;
-        page.pageNumber = downloader.pageNumber;
-        page.forum = self.forum;
-        if (self.threads.lastObject.pageNumber == downloader.pageNumber) {
-            [self.threads removeLastObject];
+        // Replies can repeat across pages when the server clamps anonymous
+        // pagination at page 100. Keep only unseen reply IDs; an all-duplicate
+        // or empty page ends paging without appending duplicate rows.
+        NSArray<czzThread *> *incomingThreads = threads ?: @[];
+        NSMutableArray<czzThread *> *uniqueThreads = [NSMutableArray new];
+        for (czzThread *thread in incomingThreads) {
+            NSNumber *key = @(thread.ID);
+            if (thread.ID > 0 && [self.loadedReplyIDs containsObject:key]) {
+                continue;
+            }
+            if (thread.ID > 0) {
+                [self.loadedReplyIDs addObject:key];
+            }
+            [uniqueThreads addObject:thread];
         }
-        if (self.pageNumber < downloader.pageNumber) {
-            [self.threads addObject:page];
+        if (uniqueThreads.count == 0) {
+            self.hasReachedEndOfAvailablePages = YES;
+            self.lastBatchOfThreads = @[];
         } else {
-            [self.threads insertObject:page atIndex:0];
+            ContentPage *page = [[ContentPage alloc] init];
+            page.threads = uniqueThreads;
+            page.pageNumber = downloader.pageNumber;
+            page.forum = self.forum;
+            if (self.threads.lastObject.pageNumber == downloader.pageNumber) {
+                [self.threads removeLastObject];
+            }
+            if (self.pageNumber < downloader.pageNumber) {
+                [self.threads addObject:page];
+            } else {
+                [self.threads insertObject:page atIndex:0];
+            }
+            self.lastBatchOfThreads = uniqueThreads;
+            self.pageNumber = downloader.pageNumber;
         }
-        self.lastBatchOfThreads = threads;
-        self.pageNumber = downloader.pageNumber;
     }
     // Sort by page number.
     [self.threads sortUsingComparator:^NSComparisonResult(ContentPage * _Nonnull page1, ContentPage * _Nonnull page2) {
@@ -226,11 +260,13 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
             if (success && previousThreadCount == self.threads.count) {
                 DLog(@"Massive downloader provided no new content, stopping...");
                 [self stopAllOperation];
-                if ([self.delegate respondsToSelector:@selector(homeViewManager:threadContentProcessed:newThreads:allThreads:)]) {
-                    [self.delegate homeViewManager:self
-                            threadContentProcessed:false
-                                        newThreads:self.lastBatchOfThreads
-                                        allThreads:self.threads];
+                if (!self.hasReachedEndOfAvailablePages) {
+                    if ([self.delegate respondsToSelector:@selector(homeViewManager:threadContentProcessed:newThreads:allThreads:)]) {
+                        [self.delegate homeViewManager:self
+                                threadContentProcessed:false
+                                            newThreads:self.lastBatchOfThreads
+                                            allThreads:self.threads];
+                    }
                 }
             }
         } else {
@@ -273,6 +309,8 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     self.pageNumber = 1;
     // Clear all.
     self.lastBatchOfThreads = self.threads = nil;
+    [self.loadedReplyIDs removeAllObjects];
+    self.hasReachedEndOfAvailablePages = NO;
 }
 
 - (void)refresh {
@@ -296,6 +334,7 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
     self.massiveDownloader.delegate = self;
     self.massiveDownloader.usePOEndpoint = self.shouldUseServerSidePOFilter;
     self.massiveDownloader.pageNumber = self.threads.lastObject.pageNumber + 1; // Start from the next page.
+    [self.massiveDownloader setPreviouslyLoadedReplyIDs:self.loadedReplyIDs];
     [self.massiveDownloader start];
 }
 
@@ -326,14 +365,15 @@ static NSString * const kRecordedPageUpdatedKey = @"updated";
 }
 
 - (NSInteger)maximumPageNumberForLoading {
-    if (self.shouldUseServerSidePOFilter) {
-        // Api/po pages are not bounded by the full-thread ReplyCount.
-        return NSIntegerMax;
-    }
+    // /Api/po's ReplyCount counts PO replies only, so the same page math as
+    // /Api/thread applies; the page count is no longer unknown.
     return [super maximumPageNumberForLoading];
 }
 
 - (void)loadMoreThreads {
+    if (self.hasReachedEndOfAvailablePages) {
+        return;
+    }
     if (self.threads.lastObject.realThreadCount >= settingCentre.response_per_page) {
         [self loadMoreThreads:self.threads.lastObject.pageNumber + 1];
     } else {

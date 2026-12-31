@@ -432,9 +432,14 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   NSInteger totalPages = MAX(1, self.threadViewManager.totalPages);
   BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
   if (poMode) {
-    // Api/po keeps the total ReplyCount of the full thread, so showing
-    // "current / totalPages" would be misleading. Only the PO page is known.
-    [self.pageNumberButton setTitleText:[NSString stringWithFormat:@"PO 第 %ld 页", (long)currentPage]];
+    // /Api/po's ReplyCount counts PO-authored replies, so the PO page count is
+    // known. A thread whose OP has never replied has zero PO pages.
+    NSInteger poTotalPages = MAX(0, self.threadViewManager.totalPages);
+    if (poTotalPages <= 0) {
+      [self.pageNumberButton setTitleText:@"PO 无回复"];
+    } else {
+      [self.pageNumberButton setTitleText:[NSString stringWithFormat:@"PO %ld / %ld", (long)currentPage, (long)poTotalPages]];
+    }
   } else {
     [self.pageNumberButton setTitleText:totalPages > 1
         ? [NSString stringWithFormat:@"%ld / %ld", (long)currentPage, (long)totalPages]
@@ -577,10 +582,15 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 -(void)PromptForJumpToPage{
     BOOL poMode = self.poOnlySwitch.isOn || self.threadViewManager.shouldUseServerSidePOFilter;
     NSInteger currentPage = MAX(1, self.threadViewManager.pageNumber);
+    NSInteger poTotalPages = MAX(0, self.threadViewManager.totalPages);
     NSString *title = poMode
-        ? [NSString stringWithFormat:@"PO 跳页: 第 %ld 页", (long)currentPage]
+        ? (poTotalPages > 0
+           ? [NSString stringWithFormat:@"PO 跳页: %ld / %ld", (long)currentPage, (long)poTotalPages]
+           : @"PO 跳页")
         : [NSString stringWithFormat:@"跳页: %ld/%ld", (long)currentPage, (long)self.threadViewManager.totalPages];
-    NSString *message = poMode ? @"只看 PO 模式按 PO 页序跳转，总页数未知。" : nil;
+    NSString *message = poMode
+        ? (poTotalPages > 0 ? @"只看 PO 模式按 PO 页序跳转。" : @"当前没有 PO 回复。")
+        : nil;
     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title
                                                                             message:message
                                                                      preferredStyle:UIAlertControllerStyleAlert];
@@ -664,17 +674,40 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     if (wasSuccessul) {
         czzThreadViewManager *threadManager = (czzThreadViewManager *)threadViewManager;
         czzThread *parentThread = threadManager.parentThread ?: self.threadViewManager.parentThread;
-        if (parentThread && !threadManager.shouldUseServerSidePOFilter) {
+        if (parentThread) {
             NSInteger perPage = MAX(1, settingCentre.response_per_page);
-            NSInteger totalReplies = MAX(0, parentThread.responseCount);
-            NSInteger totalPages = MAX(1, (NSInteger)ceil((double)totalReplies / (double)perPage));
-            NSInteger loadedPage = MAX(1, threadManager.pageNumber);
-            BOOL isLatestPage = loadedPage >= totalPages;
-            NSInteger seenThrough = isLatestPage ? totalReplies : MIN(totalReplies, loadedPage * perPage);
-            [[czzSubscriptionManager sharedManager] recordReadProgressForThread:parentThread
-                                                                      replyCount:totalReplies
-                                                                     seenThrough:seenThrough
-                                                                      markAllRead:isLatestPage];
+            if (threadManager.shouldUseServerSidePOFilter) {
+                // parentThread is now the /Api/po root, whose responseCount is
+                // the PO reply count. Subscription counts are whole-thread
+                // counts, so keep using the preserved total. PO pages cannot be
+                // mapped to a whole-thread ordinal; mark read at the last PO
+                // page, and otherwise only refresh the known total.
+                NSInteger totalReplies = MAX(0, threadManager.totalThreadReplyCount);
+                if (totalReplies > 0) {
+                    NSInteger poReplies = MAX(0, parentThread.responseCount);
+                    NSInteger poTotalPages = poReplies > 0
+                        ? (NSInteger)ceil((double)poReplies / (double)perPage)
+                        : 0;
+                    NSInteger loadedPage = MAX(1, threadManager.pageNumber);
+                    BOOL isLastPOPage = poTotalPages > 0 && loadedPage >= poTotalPages;
+                    NSInteger lastSeen = MAX(0, [[czzSubscriptionManager sharedManager] recordForThreadID:parentThread.ID].lastSeenReplyCount);
+                    NSInteger seenThrough = isLastPOPage ? totalReplies : MIN(totalReplies, lastSeen);
+                    [[czzSubscriptionManager sharedManager] recordReadProgressForThread:parentThread
+                                                                              replyCount:totalReplies
+                                                                             seenThrough:seenThrough
+                                                                              markAllRead:isLastPOPage];
+                }
+            } else {
+                NSInteger totalReplies = MAX(0, parentThread.responseCount);
+                NSInteger totalPages = MAX(1, (NSInteger)ceil((double)totalReplies / (double)perPage));
+                NSInteger loadedPage = MAX(1, threadManager.pageNumber);
+                BOOL isLatestPage = loadedPage >= totalPages;
+                NSInteger seenThrough = isLatestPage ? totalReplies : MIN(totalReplies, loadedPage * perPage);
+                [[czzSubscriptionManager sharedManager] recordReadProgressForThread:parentThread
+                                                                          replyCount:totalReplies
+                                                                         seenThrough:seenThrough
+                                                                          markAllRead:isLatestPage];
+            }
         }
         if (newThreads.count) {
             self.threadViewManager = (czzThreadViewManager*)threadViewManager;

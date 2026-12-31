@@ -16,6 +16,13 @@
 - 2026-12-24 API discovery: `api-fixtures/API-DISCOVERY-2026-12-24.md` records newer endpoints
   (`getTimelineList`, `po`, `feed/addFeed/delFeed`, `getLastPost`, `backupUrl`) and account/cookie
   HTML flows; official `Api/search` is broken and image uploads are capped at 2048 KB.
+- 2026-12-31 API audit: `api-fixtures/API-DISCOVERY-2026-12-31.md` supersedes the 2026-12-24 doc
+  where they differ (PO `ReplyCount` = PO reply count; Tips on every page; feed page size 10;
+  `/Api/Search` web params; inconsistent error shapes; account/cookie pages return HTTP 200 when
+  logged out).
+- Pagination on `showf` / `thread` / `po` is **cookie-dependent**: without a valid `userhash`
+  cookie requests clamp at page 100 (pages beyond repeat page 100); with a valid cookie the
+  server allows pages much further. Do not hard-code a global 100-page cap for authenticated flows.
 
 ## UI uplift build review loop
 
