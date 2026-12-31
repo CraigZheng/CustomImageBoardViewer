@@ -9,6 +9,9 @@
 #import <Foundation/Foundation.h>
 #import "czzForum.h"
 #import "czzThread.h"
+
+FOUNDATION_EXPORT NSUInteger const kCzzMaxPostContentLength;
+
 @interface czzPost : NSObject
 @property (strong, nonatomic) NSString *name;
 @property (strong, nonatomic) NSString *email;

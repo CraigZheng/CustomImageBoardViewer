@@ -118,7 +118,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 @end
 
-@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
+@interface czzPostViewController () <UIPopoverPresentationControllerDelegate, UIAdaptivePresentationControllerDelegate, UINavigationControllerDelegate, UIImagePickerControllerDelegate, czzEmojiCollectionViewControllerDelegate, DraftSelectorTableViewControllerDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) NSMutableData *receivedResponse;
 @property (nonatomic, strong) czzEmojiCollectionViewController *emojiViewController;
 @property (nonatomic, weak) DraftSelectorTableViewController *draftSelectorViewController;
@@ -169,6 +169,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
 @property (nonatomic, assign) BOOL sageEnabled;
 @property (weak, nonatomic) UITextField *nameTextField;
 @property (weak, nonatomic) UITextField *emailTextField;
+@property (strong, nonatomic) CIVTextField *titleTextField;
+@property (strong, nonatomic) UILabel *composerPlaceholderLabel;
 @property (strong, nonatomic) NSObject *observation;
 
 - (void)updateSageControlAppearance;
@@ -301,6 +303,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.forumChipRow = chipRow;
     [stack addArrangedSubview:chipRow];
 
+    CIVTextField *titleField = [[CIVTextField alloc] initWithPlaceholder:@"标题（选填）" systemImageName:@"textformat"];
+    titleField.clearButtonMode = UITextFieldViewModeAlways;
+    titleField.delegate = self;
+    titleField.hidden = YES;
+    self.titleTextField = titleField;
+    [stack addArrangedSubview:titleField];
+
     CIVTextField *nameField = [[CIVTextField alloc] initWithPlaceholder:@"名字（选填）" systemImageName:@"person"];
     nameField.textContentType = UITextContentTypeName;
     nameField.clearButtonMode = UITextFieldViewModeAlways;
@@ -400,6 +409,17 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
     CIVCardView *writingSurface = [[CIVCardView alloc] initWithCornerRadius:12];
     writingSurface.backgroundColor = [CIVPalette surface];
+
+    UILabel *placeholderLabel = [[UILabel alloc] init];
+    placeholderLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    placeholderLabel.font = [CIVTypography body];
+    placeholderLabel.adjustsFontForContentSizeCategory = YES;
+    placeholderLabel.textColor = [CIVPalette tertiaryInk];
+    placeholderLabel.numberOfLines = 2;
+    placeholderLabel.userInteractionEnabled = NO;
+    placeholderLabel.isAccessibilityElement = NO;
+    self.composerPlaceholderLabel = placeholderLabel;
+    [writingSurface addSubview:placeholderLabel];
     [writingSurface addSubview:textView];
     self.postTextViewMinHeightConstraint = [textView.heightAnchor constraintGreaterThanOrEqualToConstant:176];
     [NSLayoutConstraint activateConstraints:@[
@@ -407,6 +427,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
         [textView.bottomAnchor constraintEqualToAnchor:writingSurface.bottomAnchor],
         [textView.leadingAnchor constraintEqualToAnchor:writingSurface.leadingAnchor],
         [textView.trailingAnchor constraintEqualToAnchor:writingSurface.trailingAnchor],
+        [placeholderLabel.topAnchor constraintEqualToAnchor:writingSurface.topAnchor constant:12],
+        [placeholderLabel.leadingAnchor constraintEqualToAnchor:writingSurface.leadingAnchor constant:12],
+        [placeholderLabel.trailingAnchor constraintLessThanOrEqualToAnchor:writingSurface.trailingAnchor constant:-12],
         self.postTextViewMinHeightConstraint
     ]];
     [stack addArrangedSubview:writingSurface];
@@ -611,12 +634,18 @@ static NSString *kPostNameKey = @"kPostNameKey";
 #pragma mark - Prepare for segue
 
 - (void)showDraftSelector:(id)sender {
+    if (![DraftManager isEnabled]) {
+        return;
+    }
     [self.postTextView resignFirstResponder];
     DraftSelectorTableViewController *selector = [[DraftSelectorTableViewController alloc] initWithStyle:UITableViewStyleGrouped];
     selector.delegate = self;
     [CIVSheet configure:selector];
     self.draftSelectorViewController = selector;
-    [self presentViewController:selector animated:YES completion:nil];
+    __weak typeof(self) weakSelf = self;
+    [self presentViewController:selector animated:YES completion:^{
+        selector.presentationController.delegate = weakSelf;
+    }];
 }
 
 - (void)renderContent {
@@ -648,10 +677,16 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
         self.contextContainer.hidden = YES;
         self.forumChipRow.hidden = YES;
+        self.titleTextField.hidden = YES;
+        self.fieldsRow.hidden = YES;
+        self.nameTextField.enabled = NO;
+        self.emailTextField.enabled = NO;
+        self.titleTextField.enabled = NO;
         self.statusChipScrollView.hidden = YES;
         self.reportTypeContainer.hidden = YES;
         self.reportExplanationLabel.hidden = YES;
         self.composerHintLabel.text = nil;
+        [self updateCharacterCount];
         [self updateAttachmentChipAppearance];
         [self updateImageSlotAppearance];
         self.postButton.enabled = NO;
@@ -662,10 +697,29 @@ static NSString *kPostNameKey = @"kPostNameKey";
     NSString *title = @"回复";
     NSString *content = @"";
     NSString *targetURLString;
+    BOOL restoringSender = postSender != nil;
 
     if (postSender) {
         targetURLString = postSender.targetURL.absoluteString;
         content = postSender.content;
+        if (postSender.forum) {
+            self.forum = postSender.forum;
+        }
+        if (postSender.parentThread) {
+            self.parentThread = postSender.parentThread;
+        }
+        self.titleTextField.text = postSender.title;
+        self.nameTextField.text = postSender.name ?: @"";
+        BOOL sage = [postSender.email caseInsensitiveCompare:@"sage"] == NSOrderedSame;
+        self.sageEnabled = sage;
+        self.emailTextField.text = sage ? @"" : (postSender.email ?: @"");
+        [self updateSageControlAppearance];
+        if (postSender.imgData.length) {
+            BOOL savedWatermark = postSender.watermark;
+            self.pickedImageFormat = postSender.imageFormat ?: [czzImageUploadPreparer formatForImageData:postSender.imgData];
+            self.pickedImageData = postSender.imgData;
+            postSender.watermark = savedWatermark;
+        }
         switch (postSender.postMode) {
             case postSenderModeNew:
                 title = @"发布新串";
@@ -729,7 +783,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
     }
     [self updateNavigationTitle:title subtitle:[self composerSubtitle]];
-    if (!postTextView.text.length && content.length) {
+    if (content.length && (restoringSender || !postTextView.text.length)) {
         postTextView.text = content;
     }
     [self configureContextForMode];
@@ -752,22 +806,23 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
     CIVToolbarButton *emojiControl = [[CIVToolbarButton alloc] initWithTitle:@"表情" systemImageName:@"face.smiling" target:self action:@selector(pickEmojiAction:)];
     CIVToolbarButton *imageControl = [[CIVToolbarButton alloc] initWithTitle:@"图片" systemImageName:@"photo" target:self action:@selector(pickImageAction:)];
-    CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
     CIVToolbarButton *keyboardControl = [[CIVToolbarButton alloc] initWithTitle:@"收起" systemImageName:@"keyboard.chevron.compact.down" target:self action:@selector(keyboardAction:)];
 
     UIBarButtonItem *keyboardItem = [[UIBarButtonItem alloc] initWithCustomView:keyboardControl];
     self.keyboardBarButtonItem = keyboardItem;
-    toolbar.items = @[
+    NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray arrayWithArray:@[
         flex(),
         [[UIBarButtonItem alloc] initWithCustomView:emojiControl],
         flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:imageControl],
-        flex(),
-        [[UIBarButtonItem alloc] initWithCustomView:draftControl],
-        flex(),
-        keyboardItem,
-        flex()
-    ];
+        [[UIBarButtonItem alloc] initWithCustomView:imageControl]
+    ]];
+    if ([DraftManager isEnabled]) {
+        CIVToolbarButton *draftControl = [[CIVToolbarButton alloc] initWithTitle:@"草稿" systemImageName:@"doc.text" target:self action:@selector(showDraftSelector:)];
+        [items addObject:flex()];
+        [items addObject:[[UIBarButtonItem alloc] initWithCustomView:draftControl]];
+    }
+    [items addObjectsFromArray:@[flex(), keyboardItem, flex()]];
+    toolbar.items = items;
     self.postTextView.inputAccessoryView = toolbar;
 }
 
@@ -996,7 +1051,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
     NSString *forumName = forum.name.length ? forum.name : @"未选择板块";
     // The report composer focuses on the reported target and report type; the
     // reusable name/email fields stay for new threads and replies.
-    self.fieldsRow.hidden = postMode == postViewControllerModeReport;
+    self.titleTextField.hidden = postMode != postViewControllerModeNew;
+    self.fieldsRow.hidden = postMode == postViewControllerModeReport || postMode == postViewControllerModeDisplayOnly;
     [self configureStatusChipRowForForumName:forumName];
     if (postMode == postViewControllerModeNew) {
         self.contextContainer.hidden = YES;
@@ -1007,7 +1063,8 @@ static NSString *kPostNameKey = @"kPostNameKey";
         }
         CIVBadgeLabel *forumBadge = [CIVBadgeLabel softBadgeWithText:forumName];
         [self.forumChipRow addArrangedSubview:forumBadge];
-        CIVBadgeLabel *draftBadge = [CIVBadgeLabel neutralBadgeWithText:settingCentre.userDefShouldShowDraft ? @"仅自己可见草稿" : @"草稿已关闭"];
+        NSString *draftBadgeText = [DraftManager isEnabled] ? @"草稿仅保存在本机" : @"草稿已关闭";
+        CIVBadgeLabel *draftBadge = [CIVBadgeLabel neutralBadgeWithText:draftBadgeText];
         [self.forumChipRow addArrangedSubview:draftBadge];
         UIView *spacer = [[UIView alloc] init];
         [self.forumChipRow addArrangedSubview:spacer];
@@ -1047,20 +1104,26 @@ static NSString *kPostNameKey = @"kPostNameKey";
 }
 
 - (void)configureComposerHintForMode {
+    NSString *placeholder = @"";
     switch (self.postMode) {
         case postViewControllerModeReport:
             self.composerHintLabel.text = @"举报会发送到值班室，请尽量写明具体问题。";
+            placeholder = @"请描述举报理由…";
             break;
         case postViewControllerModeNew:
             self.composerHintLabel.text = @"支持引用串号、插入 1 张图片与表情";
+            placeholder = @"写点什么吧…";
             break;
         case postViewControllerModeReply:
             self.composerHintLabel.text = @"支持引用串号、插入图片与表情";
+            placeholder = @"输入回复内容…";
             break;
         default:
             self.composerHintLabel.text = nil;
             break;
     }
+    self.composerPlaceholderLabel.text = placeholder;
+    [self updateCharacterCount];
 }
 
 #pragma mark - Navigation title
@@ -1099,6 +1162,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (czzForum *)resolvedForum {
     if (self.forum.name.length) {
         return self.forum;
+    }
+    if (self.postSender.forum.name.length) {
+        return self.postSender.forum;
     }
     czzThread *thread = self.parentThread ?: self.replyToThread;
     if (thread.fid > 0) {
@@ -1163,7 +1229,31 @@ static NSString *kPostNameKey = @"kPostNameKey";
 }
 
 - (void)updateCharacterCount {
-    self.characterCountLabel.text = [NSString stringWithFormat:@"%lu / 500", (unsigned long)self.postTextView.text.length];
+    NSUInteger length = self.postTextView.text.length;
+    self.characterCountLabel.text = [NSString stringWithFormat:@"%lu / %lu",
+                                     (unsigned long)length,
+                                     (unsigned long)kCzzMaxPostContentLength];
+    self.characterCountLabel.textColor = length >= kCzzMaxPostContentLength
+        ? [CIVPalette danger]
+        : [CIVPalette tertiaryInk];
+    self.composerPlaceholderLabel.hidden = length > 0 || self.postMode == postViewControllerModeDisplayOnly;
+}
+
+- (void)showContentLimitBanner {
+    [czzBannerNotificationUtil displayMessage:[NSString stringWithFormat:@"最多输入 %lu 个字符",
+                                               (unsigned long)kCzzMaxPostContentLength]
+                                     position:BannerNotificationPositionTop];
+}
+
+- (NSString *)limitedComposerText:(NSString *)text {
+    if (text.length <= kCzzMaxPostContentLength) {
+        return text ?: @"";
+    }
+    NSRange lastCharacter = [text rangeOfComposedCharacterSequenceAtIndex:kCzzMaxPostContentLength - 1];
+    NSUInteger cut = NSMaxRange(lastCharacter) > kCzzMaxPostContentLength
+        ? lastCharacter.location
+        : kCzzMaxPostContentLength;
+    return [text substringToIndex:cut];
 }
 
 - (void)clearReplyContext:(id)sender {
@@ -1208,7 +1298,12 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     NSString *prefix = [NSString stringWithFormat:@"举报类型：%@", self.selectedReportType];
     NSString *remainder = [kept componentsJoinedByString:@"\n"];
-    self.postTextView.text = remainder.length ? [NSString stringWithFormat:@"%@\n%@", prefix, remainder] : prefix;
+    NSString *updated = remainder.length ? [NSString stringWithFormat:@"%@\n%@", prefix, remainder] : prefix;
+    if (updated.length > kCzzMaxPostContentLength) {
+        [self showContentLimitBanner];
+        updated = [self limitedComposerText:updated];
+    }
+    self.postTextView.text = updated;
     [self updateCharacterCount];
 }
 
@@ -1225,6 +1320,10 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 - (void)postAction:(id)sender {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
+    if (self.postTextView.text.length > kCzzMaxPostContentLength) {
+        [self showContentLimitBanner];
+        return;
+    }
     [self preparePostSenderForSubmission];
     if (postSender.content.length != 0 || postSender.imgData != nil) {
         // Let post sender manager handles the post sender in the background.
@@ -1254,6 +1353,7 @@ static NSString *kPostNameKey = @"kPostNameKey";
         return;
     }
     postSender.content = postTextView.text;
+    postSender.title = self.postMode == postViewControllerModeNew ? self.titleTextField.text : nil;
     postSender.name = self.nameTextField.text.length > 0 ? self.nameTextField.text : nil;
     if (self.sageEnabled) {
         postSender.email = @"sage";
@@ -1277,17 +1377,27 @@ static NSString *kPostNameKey = @"kPostNameKey";
     self.emojiViewController = [czzEmojiCollectionViewController new];
     self.emojiViewController.delegate = self;
     [CIVSheet configure:self.emojiViewController];
-    [self presentViewController:self.emojiViewController animated:true completion:nil];
+    czzEmojiCollectionViewController *emojiController = self.emojiViewController;
+    __weak typeof(self) weakSelf = self;
+    [self presentViewController:emojiController animated:true completion:^{
+        emojiController.presentationController.delegate = weakSelf;
+    }];
 }
 
 - (void)insertTextAtCurrentSelection:(NSString *)text cursorOffset:(NSInteger)cursorOffset {
     if (!text.length) {
         return;
     }
+    NSString *currentText = self.postTextView.text ?: @"";
     UITextRange *selection = self.postTextView.selectedTextRange;
     if (!selection) {
-        NSInteger startOffset = self.postTextView.text.length;
-        self.postTextView.text = [(self.postTextView.text ?: @"") stringByAppendingString:text];
+        NSString *proposed = [currentText stringByAppendingString:text];
+        if (proposed.length > kCzzMaxPostContentLength) {
+            [self showContentLimitBanner];
+            return;
+        }
+        NSInteger startOffset = currentText.length;
+        self.postTextView.text = proposed;
         NSInteger cursor = startOffset + cursorOffset;
         UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
         if (position) {
@@ -1298,6 +1408,13 @@ static NSString *kPostNameKey = @"kPostNameKey";
     }
     NSInteger startOffset = [self.postTextView offsetFromPosition:self.postTextView.beginningOfDocument
                                                       toPosition:selection.start];
+    NSInteger selectedLength = [self.postTextView offsetFromPosition:selection.start toPosition:selection.end];
+    NSString *proposed = [currentText stringByReplacingCharactersInRange:NSMakeRange((NSUInteger)startOffset, (NSUInteger)selectedLength)
+                                                              withString:text];
+    if (proposed.length > kCzzMaxPostContentLength) {
+        [self showContentLimitBanner];
+        return;
+    }
     [self.postTextView replaceRange:selection withText:text];
     NSInteger cursor = startOffset + cursorOffset;
     UITextPosition *position = [self.postTextView positionFromPosition:self.postTextView.beginningOfDocument offset:cursor];
@@ -1337,12 +1454,16 @@ static NSString *kPostNameKey = @"kPostNameKey";
                                                   handler:^(UIAlertAction *action) {
                                                       [self dismissWithCompletionHandler:nil];
                                                   }]];
-    [actionSheet addAction:[UIAlertAction actionWithTitle:@"中断并保存草稿"
-                                                    style:UIAlertActionStyleDefault
-                                                  handler:^(UIAlertAction *action) {
-                                                      [DraftManager save:self.postTextView.text];
-                                                      [self dismissWithCompletionHandler:nil];
-                                                  }]];
+    BOOL hasText = self.postTextView.text.length > 0;
+    if ([DraftManager isEnabled] && hasText) {
+        NSString *saveTitle = (self.titleTextField.text.length || postSender.imgData) ? @"中断并保存文字草稿" : @"中断并保存草稿";
+        [actionSheet addAction:[UIAlertAction actionWithTitle:saveTitle
+                                                        style:UIAlertActionStyleDefault
+                                                      handler:^(UIAlertAction *action) {
+                                                          [DraftManager save:self.postTextView.text];
+                                                          [self dismissWithCompletionHandler:nil];
+                                                      }]];
+    }
     [actionSheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     actionSheet.popoverPresentationController.sourceView = self.view;
     actionSheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
@@ -1355,6 +1476,23 @@ static NSString *kPostNameKey = @"kPostNameKey";
 - (void)textViewDidChange:(UITextView *)textView {
     [self.draftSelectorViewController dismissViewControllerAnimated:NO completion:nil];
     [self updateCharacterCount];
+}
+
+- (BOOL)textView:(UITextView *)textView shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
+    if (textView != self.postTextView) {
+        return YES;
+    }
+    NSString *currentText = textView.text ?: @"";
+    NSString *proposed = [currentText stringByReplacingCharactersInRange:range
+                                                               withString:text ?: @""];
+    if (proposed.length <= kCzzMaxPostContentLength) {
+        return YES;
+    }
+    if (text.length > 1) {
+        [self showContentLimitBanner];
+    }
+    [self updateCharacterCount];
+    return NO;
 }
 
 - (void)textViewDidBeginEditing:(UITextView *)textView {
@@ -1488,6 +1626,7 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
     if (postSender) {
         [postSender setImgData:nil format:nil];
     }
+    [self updateCharacterCount];
     [self updateImageSlotAppearance];
     [czzBannerNotificationUtil displayMessage:@"内容和图片已清空"
                                      position:BannerNotificationPositionTop];
@@ -1518,7 +1657,9 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
 
 #pragma mark - UITextFieldDelegate
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    if (textField == self.nameTextField) {
+    if (textField == self.titleTextField) {
+        [self.nameTextField becomeFirstResponder];
+    } else if (textField == self.nameTextField) {
         [self.emailTextField becomeFirstResponder];
     } else if (textField == self.emailTextField) {
         [self.postTextView becomeFirstResponder];
@@ -1529,13 +1670,34 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
 #pragma mark - DraftSelectorTableViewControllerDelegate
 
 - (void)draftSelector:(DraftSelectorTableViewController *)viewController selectedContent:(NSString *)selectedContent {
-  [viewController dismissViewControllerAnimated:YES completion:^{
-      if (selectedContent.length) {
-          [self.postTextView replaceRange:self.postTextView.selectedTextRange withText:selectedContent];
-          [DraftManager delete:selectedContent];
+  if (selectedContent.length) {
+      NSString *limitedContent = [self limitedComposerText:selectedContent];
+      if (limitedContent.length < selectedContent.length) {
+          [self showContentLimitBanner];
       }
+      self.postTextView.text = limitedContent;
+      [self updateCharacterCount];
+      [DraftManager delete:selectedContent];
+      UITextPosition *end = self.postTextView.endOfDocument;
+      if (end) {
+          self.postTextView.selectedTextRange = [self.postTextView textRangeFromPosition:end toPosition:end];
+      }
+  }
+  [viewController dismissViewControllerAnimated:YES completion:^{
       [self.postTextView becomeFirstResponder];
   }];
+}
+
+- (void)draftSelectorDidDismiss:(DraftSelectorTableViewController *)viewController {
+    if (self.postMode != postViewControllerModeDisplayOnly) {
+        [self.postTextView becomeFirstResponder];
+    }
+}
+
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+    if (self.postMode != postViewControllerModeDisplayOnly) {
+        [self.postTextView becomeFirstResponder];
+    }
 }
 
 #pragma mark - Setters
@@ -1594,14 +1756,26 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
 
     // Gif image, need to load from ALAssets representation.
     if (!originalData && [originalURL.pathExtension.lowercaseString isEqualToString:@"gif"]) {
+        __weak typeof(self) weakSelf = self;
         [[ALAssetsLibrary new] assetForURL:originalURL resultBlock:^(ALAsset *asset) {
             ALAssetRepresentation *rep = [asset defaultRepresentation];
+            if (!rep || rep.size == 0) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [weakSelf failImagePickWithMessage:@"无法读取这张 GIF，请换一张尝试" picker:picker];
+                });
+                return;
+            }
             Byte *buffer = (Byte*)malloc(rep.size);
             NSUInteger buffered = [rep getBytes:buffer fromOffset:0.0 length:rep.size error:nil];
             NSData *assetData = [NSData dataWithBytesNoCopy:buffer length:buffered freeWhenDone:YES];
-            [self finishPickingImageData:assetData picker:picker];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf finishPickingImageData:assetData picker:picker];
+            });
         } failureBlock:^(NSError *error) {
             DDLogDebug(@"%@", error);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf failImagePickWithMessage:@"无法读取这张 GIF，请换一张尝试" picker:picker];
+            });
         }];
     } else {
         if (!originalData.length && pickedImage) {
@@ -1609,6 +1783,17 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
         }
         [self finishPickingImageData:originalData picker:picker];
     }
+}
+
+- (void)failImagePickWithMessage:(NSString *)message picker:(UIImagePickerController *)picker {
+    [czzBannerNotificationUtil displayMessage:message position:BannerNotificationPositionTop];
+    if (!picker.presentingViewController) {
+        [self.postTextView becomeFirstResponder];
+        return;
+    }
+    [picker dismissViewControllerAnimated:YES completion:^{
+        [self.postTextView becomeFirstResponder];
+    }];
 }
 
 - (void)finishPickingImageData:(NSData *)originalData picker:(UIImagePickerController *)picker {
@@ -1770,10 +1955,14 @@ static NSArray<UIMenuElement *> *CIVEditMenuInsertingAfterMatchingElement(NSArra
 
 #pragma mark - czzEmojiCollectionViewController delegate
 -(void)emojiSelected:(NSString *)emoji{
-    [self.postTextView replaceRange:self.postTextView.selectedTextRange withText:emoji];
+    [self insertTextAtCurrentSelection:emoji cursorOffset:emoji.length];
     [self dismissViewControllerAnimated:true completion:^{
         [postTextView becomeFirstResponder];
     }];
+}
+
+- (void)emojiPickerDidCancel {
+    [self.postTextView becomeFirstResponder];
 }
 
 - (void)diceSelected {

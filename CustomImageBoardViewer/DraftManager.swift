@@ -15,6 +15,10 @@ import UIKit
     static let dates = "Key.dates"
     static let maximum = 10
   }
+
+  @objc class func isEnabled() -> Bool {
+    return czzSettingsCentre.sharedInstance()?.userDefShouldShowDraft ?? true
+  }
   
   class var count: Int {
     return drafts.count
@@ -22,6 +26,9 @@ import UIKit
   
   class var drafts: [(String, Date)] {
     get {
+      guard isEnabled() else {
+        return []
+      }
       guard let drafts = UserDefaults.standard.array(forKey: Key.drafts) as? [String],
         let dates = UserDefaults.standard.array(forKey: Key.dates) as? [Date] else {
           return []
@@ -31,32 +38,29 @@ import UIKit
   }
   
   @objc class func save(_ draft: String) {
-    guard !draft.isEmpty else {
+    guard isEnabled(), !draft.isEmpty else {
       return
     }
     var draftsToSave = drafts
-    // Ensure the drafts array contain no more than the maximum number of elements.
-    if (draftsToSave.count >= Key.maximum) {
-      draftsToSave.removeFirst()
-    }
     if let previousSavedIndex = draftsToSave.firstIndex(where: { (string, Date) -> Bool in
       return string == draft
     }) {
       draftsToSave.remove(at: previousSavedIndex)
+    }
+    // Make room only after removing an existing copy, so re-saving an old draft
+    // does not evict an unrelated one.
+    if draftsToSave.count >= Key.maximum {
+      draftsToSave.removeFirst()
     }
     draftsToSave.append((draft, Date()))
     save(draftsToSave)
   }
   
   class func delete(_ draft: String) {
-    guard !draft.isEmpty else {
+    guard isEnabled(), !draft.isEmpty else {
       return
     }
     var draftsToSave = drafts
-    // Ensure the drafts array contain no more than the maximum number of elements.
-    if (draftsToSave.count >= Key.maximum) {
-      draftsToSave.removeFirst()
-    }
     if let previousSavedIndex = draftsToSave.firstIndex(where: { (string, Date) -> Bool in
       return string == draft
     }) {
@@ -75,6 +79,9 @@ import UIKit
   }
   
   class func clear() {
+    guard isEnabled() else {
+      return
+    }
     save([])
   }
   

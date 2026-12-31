@@ -7,18 +7,58 @@
 #import <objc/message.h>
 
 #import "czzPostSender.h"
+#import "czzPostSenderManager.h"
 #import "czzForum.h"
 #import "czzImageDownloader.h"
 #import "czzThreadViewController.h"
 #import "czzThread.h"
 #import "czzThreadViewManager.h"
 #import "czzPostViewController.h"
+#import "czzSettingsCentre.h"
 #import "czzEmojiCollectionViewController.h"
 #import "czzSettingsViewController.h"
 #import "czzCookieManagerViewController.h"
 #import "czzCookieManager.h"
 #import "czzACTokenUtil.h"
 #import "czzFavouriteManagerViewController.h"
+#import "CustomImageBoardViewer-Swift.h"
+
+@interface VerifyPostCompletionDelegate : NSObject <czzPostSenderManagerDelegate>
+@property (nonatomic, assign) BOOL completed;
+@property (nonatomic, assign) BOOL lastSuccess;
+@property (nonatomic, assign) NSInteger severeWarningCount;
+@property (nonatomic, copy) NSString *lastMessage;
+@end
+
+@implementation VerifyPostCompletionDelegate
+- (void)postSenderManager:(czzPostSenderManager *)manager
+postingCompletedForSender:(czzPostSender *)postSender
+                  success:(BOOL)success
+                  message:(NSString *)message {
+    self.completed = YES;
+    self.lastSuccess = success;
+    self.lastMessage = message;
+}
+
+- (void)postSenderManager:(czzPostSenderManager *)manager
+severeWarningReceivedForPostSender:(czzPostSender *)postSender
+                  message:(NSString *)message {
+    self.severeWarningCount += 1;
+}
+@end
+
+@interface VerifyDraftDismissDelegate : NSObject <DraftSelectorTableViewControllerDelegate>
+@property (nonatomic, assign) BOOL dismissed;
+@end
+
+@implementation VerifyDraftDismissDelegate
+- (void)draftSelector:(DraftSelectorTableViewController *)viewController selectedContent:(NSString *)selectedContent {
+}
+
+- (void)draftSelectorDidDismiss:(DraftSelectorTableViewController *)viewController {
+    self.dismissed = YES;
+}
+@end
 
 @interface VerifyReviewPlan : XCTestCase <czzImageDownloaderDelegate>
 @property (nonatomic, strong) UIWindow *hostWindow;
@@ -139,6 +179,342 @@
     return nil;
 }
 
+- (NSArray<NSString *> *)composerActionTitlesForController:(czzPostViewController *)controller {
+    UIToolbar *toolbar = (UIToolbar *)controller.postTextView.inputAccessoryView;
+    NSMutableArray<NSString *> *titles = [NSMutableArray new];
+    for (UIBarButtonItem *item in toolbar.items) {
+        if ([item.customView isKindOfClass:[UIButton class]]) {
+            NSString *title = [((UIButton *)item.customView) titleForState:UIControlStateNormal];
+            if (title) {
+                [titles addObject:title];
+            }
+        }
+    }
+    return titles;
+}
+
+#pragma mark - Draft feature toggle
+
+- (void)testDraftManagerDisabledHidesButPreservesStoredDraftsAndBlocksWrites {
+    BOOL originalEnabled = settingCentre.userDefShouldShowDraft;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSArray *originalDrafts = [[defaults arrayForKey:@"Key.drafts"] copy];
+    NSArray *originalDates = [[defaults arrayForKey:@"Key.dates"] copy];
+    @try {
+        settingCentre.userDefShouldShowDraft = YES;
+        [DraftManager clear];
+        [DraftManager save:@"保留的草稿"];
+        XCTAssertEqual([DraftManager count], 1u);
+
+        settingCentre.userDefShouldShowDraft = NO;
+        XCTAssertEqual([DraftManager count], 0u, @"disabled drafts must not expose stored drafts");
+        [DraftManager save:@"不应保存"];
+        [DraftManager delete:@"保留的草稿"];
+        [DraftManager clear];
+        XCTAssertEqualObjects([defaults arrayForKey:@"Key.drafts"], (@[@"保留的草稿"]),
+                              @"disabled drafts must preserve stored content");
+
+        settingCentre.userDefShouldShowDraft = YES;
+        XCTAssertEqual([DraftManager count], 1u, @"re-enabling drafts must restore stored drafts");
+    } @finally {
+        settingCentre.userDefShouldShowDraft = originalEnabled;
+        if (originalDrafts) {
+            [defaults setObject:originalDrafts forKey:@"Key.drafts"];
+        } else {
+            [defaults removeObjectForKey:@"Key.drafts"];
+        }
+        if (originalDates) {
+            [defaults setObject:originalDates forKey:@"Key.dates"];
+        } else {
+            [defaults removeObjectForKey:@"Key.dates"];
+        }
+        [defaults synchronize];
+    }
+}
+
+- (void)testDraftFeatureToggleControlsComposerDraftUIAndCancelSaveAction {
+    BOOL originalEnabled = settingCentre.userDefShouldShowDraft;
+    @try {
+        settingCentre.userDefShouldShowDraft = YES;
+        czzPostViewController *enabledController = [self hostComposerWithMode:postViewControllerModeNew];
+        XCTAssertEqualObjects([self composerActionTitlesForController:enabledController],
+                              (@[@"表情", @"图片", @"草稿", @"收起"]));
+        UIStackView *enabledChipRow = [enabledController valueForKey:@"forumChipRow"];
+        UILabel *enabledDraftBadge = (UILabel *)enabledChipRow.arrangedSubviews[1];
+        XCTAssertTrue([enabledDraftBadge isKindOfClass:[UILabel class]]);
+        XCTAssertEqualObjects(enabledDraftBadge.text, @"草稿仅保存在本机");
+
+        settingCentre.userDefShouldShowDraft = NO;
+        czzPostViewController *disabledController = [self hostComposerWithMode:postViewControllerModeNew];
+        XCTAssertEqualObjects([self composerActionTitlesForController:disabledController],
+                              (@[@"表情", @"图片", @"收起"]));
+        UIToolbar *disabledToolbar = (UIToolbar *)disabledController.postTextView.inputAccessoryView;
+        XCTAssertEqual(disabledToolbar.items.count, 7u, @"three actions need four flexible spacers");
+        UIStackView *disabledChipRow = [disabledController valueForKey:@"forumChipRow"];
+        UILabel *disabledDraftBadge = (UILabel *)disabledChipRow.arrangedSubviews[1];
+        XCTAssertTrue([disabledDraftBadge isKindOfClass:[UILabel class]]);
+        XCTAssertEqualObjects(disabledDraftBadge.text, @"草稿已关闭");
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [disabledController performSelector:NSSelectorFromString(@"showDraftSelector:") withObject:nil];
+#pragma clang diagnostic pop
+        XCTAssertNil(disabledController.presentedViewController, @"the draft picker must stay inaccessible");
+
+        disabledController.postTextView.text = @"disabled drafts";
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [disabledController performSelector:NSSelectorFromString(@"cancelAction:") withObject:nil];
+#pragma clang diagnostic pop
+        UIAlertController *sheet = nil;
+        for (NSInteger attempt = 0; attempt < 20 && !sheet; attempt++) {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+            sheet = [self findAlertController];
+        }
+        XCTAssertNotNil(sheet);
+        XCTAssertEqualObjects([sheet.actions valueForKey:@"title"], (@[@"中断", @"取消"]),
+                              @"disabled drafts must not offer to save on cancel");
+    } @finally {
+        settingCentre.userDefShouldShowDraft = originalEnabled;
+    }
+}
+
+- (void)testDraftDoneNotifiesDelegate {
+    DraftSelectorTableViewController *selector =
+        [[DraftSelectorTableViewController alloc] initWithStyle:UITableViewStyleGrouped];
+    VerifyDraftDismissDelegate *delegate = [VerifyDraftDismissDelegate new];
+    selector.delegate = delegate;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [selector performSelector:NSSelectorFromString(@"doneAction")];
+#pragma clang diagnostic pop
+    [selector viewDidDisappear:NO];
+    XCTAssertTrue(delegate.dismissed);
+}
+
+- (void)testDraftCapacityAndSelectionReplaceWholeComposerBody {
+    BOOL originalEnabled = settingCentre.userDefShouldShowDraft;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSArray *originalDrafts = [[defaults arrayForKey:@"Key.drafts"] copy];
+    NSArray *originalDates = [[defaults arrayForKey:@"Key.dates"] copy];
+    @try {
+        settingCentre.userDefShouldShowDraft = YES;
+        [DraftManager clear];
+        for (NSInteger index = 0; index < 10; index++) {
+            [DraftManager save:[NSString stringWithFormat:@"draft-%ld", (long)index]];
+        }
+        [DraftManager save:@"draft-5"];
+        NSArray *afterResave = [defaults arrayForKey:@"Key.drafts"];
+        XCTAssertEqual(afterResave.count, 10u);
+        XCTAssertEqualObjects(afterResave.firstObject, @"draft-0",
+                              @"re-saving an existing draft must not evict the oldest draft");
+
+        [DraftManager delete:@"draft-5"];
+        NSArray *afterDelete = [defaults arrayForKey:@"Key.drafts"];
+        XCTAssertEqual(afterDelete.count, 9u);
+        XCTAssertTrue([afterDelete containsObject:@"draft-0"],
+                      @"deleting one draft must not evict another draft");
+
+        [DraftManager clear];
+        [DraftManager save:@"selected draft"];
+        czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeNew];
+        controller.postTextView.text = @"old body";
+        UITextPosition *start = controller.postTextView.beginningOfDocument;
+        controller.postTextView.selectedTextRange = [controller.postTextView textRangeFromPosition:start toPosition:start];
+
+        DraftSelectorTableViewController *selector =
+            [[DraftSelectorTableViewController alloc] initWithStyle:UITableViewStyleGrouped];
+        id<DraftSelectorTableViewControllerDelegate> delegate = (id<DraftSelectorTableViewControllerDelegate>)controller;
+        [delegate draftSelector:selector selectedContent:@"selected draft"];
+        XCTAssertEqualObjects(controller.postTextView.text, @"selected draft",
+                              @"choosing a draft must replace the body, not insert at the caret");
+        UILabel *counter = [controller valueForKey:@"characterCountLabel"];
+        XCTAssertEqualObjects(counter.text, @"14 / 500");
+        XCTAssertEqual([DraftManager count], 0u);
+    } @finally {
+        settingCentre.userDefShouldShowDraft = originalEnabled;
+        if (originalDrafts) {
+            [defaults setObject:originalDrafts forKey:@"Key.drafts"];
+        } else {
+            [defaults removeObjectForKey:@"Key.drafts"];
+        }
+        if (originalDates) {
+            [defaults setObject:originalDates forKey:@"Key.dates"];
+        } else {
+            [defaults removeObjectForKey:@"Key.dates"];
+        }
+        [defaults synchronize];
+    }
+}
+
+- (void)testCharacterLimitPlaceholderAndTitleSubmission {
+    czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeNew];
+    UILabel *counter = [controller valueForKey:@"characterCountLabel"];
+    UILabel *placeholder = [controller valueForKey:@"composerPlaceholderLabel"];
+    UITextField *titleField = [controller valueForKey:@"titleTextField"];
+    id<UITextViewDelegate> textDelegate = (id<UITextViewDelegate>)controller;
+
+    XCTAssertFalse(placeholder.hidden);
+    XCTAssertEqualObjects(placeholder.text, @"写点什么吧…");
+    XCTAssertFalse(titleField.hidden);
+    XCTAssertEqualObjects(counter.text, @"0 / 500");
+
+    NSString *text499 = [@"" stringByPaddingToLength:499 withString:@"a" startingAtIndex:0];
+    controller.postTextView.text = text499;
+    [textDelegate textViewDidChange:controller.postTextView];
+    XCTAssertEqualObjects(counter.text, @"499 / 500");
+    XCTAssertTrue([textDelegate textView:controller.postTextView
+                  shouldChangeTextInRange:NSMakeRange(499, 0)
+                          replacementText:@"x"],
+                  @"reaching exactly 500 characters must be allowed");
+    XCTAssertTrue(placeholder.hidden);
+
+    NSString *text500 = [@"" stringByPaddingToLength:500 withString:@"a" startingAtIndex:0];
+    controller.postTextView.text = text500;
+    [textDelegate textViewDidChange:controller.postTextView];
+    XCTAssertEqualObjects(counter.text, @"500 / 500");
+    XCTAssertFalse([textDelegate textView:controller.postTextView
+                   shouldChangeTextInRange:NSMakeRange(500, 0)
+                           replacementText:@"x"],
+                   @"typing past 500 characters must be rejected");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"insertDiceAction:") withObject:nil];
+#pragma clang diagnostic pop
+    XCTAssertEqual(controller.postTextView.text.length, 500u,
+                   @"programmatic insertion must also respect the limit");
+
+    controller.postTextView.text = @"ab";
+    [textDelegate textViewDidChange:controller.postTextView];
+    id<czzEmojiCollectionViewControllerDelegate> emojiDelegate = (id<czzEmojiCollectionViewControllerDelegate>)controller;
+    [emojiDelegate emojiSelected:@"😀"];
+    XCTAssertEqualObjects(counter.text, @"4 / 500",
+                          @"emoji insertion must refresh the counter");
+
+    titleField.text = @"测试标题";
+    controller.postTextView.text = @"测试正文";
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [controller performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects(controller.postSender.title, @"测试标题");
+    XCTAssertEqualObjects(controller.postSender.content, @"测试正文");
+
+    czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
+    UITextField *replyTitleField = [replyController valueForKey:@"titleTextField"];
+    XCTAssertTrue(replyTitleField.hidden, @"thread title is only for new threads");
+    replyTitleField.text = @"不应发送";
+    replyController.postTextView.text = @"reply";
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [replyController performSelector:NSSelectorFromString(@"preparePostSenderForSubmission")];
+#pragma clang diagnostic pop
+    XCTAssertNil(replyController.postSender.title);
+}
+
+- (void)testRetryRestoresNewThreadForumImageSageAndTitle {
+    NSData *png = UIImagePNGRepresentation([self sampleImage]);
+    czzForum *forum = [czzForum new];
+    forum.name = @"综合版1";
+    forum.forumID = 4;
+
+    czzPostSender *failedSender = [czzPostSender new];
+    failedSender.postMode = postSenderModeNew;
+    failedSender.forum = forum;
+    failedSender.name = @"Alice";
+    failedSender.email = @"sage";
+    failedSender.title = @"重试标题";
+    failedSender.content = @"重试正文";
+    failedSender.watermark = YES;
+    [failedSender setImgData:png format:@"png"];
+
+    czzPostViewController *controller = [czzPostViewController new];
+    controller.postSender = failedSender;
+    controller.postMode = postViewControllerModeNew;
+    [self host:controller];
+
+    XCTAssertEqualObjects([(UIButton *)[controller valueForKey:@"forumStatusChip"] titleForState:UIControlStateNormal],
+                          @"综合版1");
+    XCTAssertEqualObjects([(UITextField *)[controller valueForKey:@"nameTextField"] text], @"Alice");
+    XCTAssertEqualObjects([(UITextField *)[controller valueForKey:@"emailTextField"] text], @"");
+    XCTAssertEqualObjects([(UITextField *)[controller valueForKey:@"titleTextField"] text], @"重试标题");
+    XCTAssertTrue([(NSNumber *)[controller valueForKey:@"sageEnabled"] boolValue]);
+    XCTAssertEqualObjects([controller valueForKey:@"pickedImageFormat"], @"png");
+    XCTAssertEqualObjects([controller valueForKey:@"pickedImageData"], png);
+    XCTAssertTrue(failedSender.watermark, @"retry must preserve the watermark choice");
+    XCTAssertFalse([(UIView *)[controller valueForKey:@"attachmentChip"] isHidden]);
+    XCTAssertEqualObjects(controller.postTextView.text, @"重试正文");
+}
+
+- (void)testImageOnlyCancelOmitsDraftSaveEvenWhenEnabled {
+    BOOL originalEnabled = settingCentre.userDefShouldShowDraft;
+    settingCentre.userDefShouldShowDraft = YES;
+    @try {
+        czzPostViewController *controller = [self hostComposerWithMode:postViewControllerModeNew];
+        NSData *png = UIImagePNGRepresentation([self sampleImage]);
+        [controller setValue:png forKey:@"pickedImageData"];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        [controller performSelector:NSSelectorFromString(@"cancelAction:") withObject:nil];
+#pragma clang diagnostic pop
+        UIAlertController *sheet = nil;
+        for (NSInteger attempt = 0; attempt < 20 && !sheet; attempt++) {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+            sheet = [self findAlertController];
+        }
+        XCTAssertNotNil(sheet);
+        XCTAssertEqualObjects([sheet.actions valueForKey:@"title"], (@[@"中断", @"取消"]),
+                              @"image-only content cannot be saved to the text-only draft store");
+    } @finally {
+        settingCentre.userDefShouldShowDraft = originalEnabled;
+    }
+}
+
+- (void)testDisplayOnlyHidesEditableIdentityFields {
+    czzPostSender *displaySender = [czzPostSender new];
+    displaySender.title = @"只读帖子";
+    displaySender.content = @"read only";
+    czzPostViewController *controller = [czzPostViewController new];
+    controller.postMode = postViewControllerModeDisplayOnly;
+    controller.displayPostSender = displaySender;
+    [self host:controller];
+
+    XCTAssertTrue([(UIView *)[controller valueForKey:@"fieldsRow"] isHidden]);
+    XCTAssertTrue([(UIView *)[controller valueForKey:@"titleTextField"] isHidden]);
+    XCTAssertFalse([(UITextField *)[controller valueForKey:@"nameTextField"] isEnabled]);
+    XCTAssertFalse([(UITextField *)[controller valueForKey:@"emailTextField"] isEnabled]);
+    XCTAssertTrue([(UILabel *)[controller valueForKey:@"composerPlaceholderLabel"] isHidden]);
+}
+
+- (void)testNonSuccessHTMLResponseIsReportedAsFailureNotSuccess {
+    NSString *originalSuccess = settingCentre.success_keyword;
+    NSString *originalSensitive = settingCentre.sensitive_keyword;
+    settingCentre.success_keyword = @"成功";
+    settingCentre.sensitive_keyword = @"非法词";
+    czzPostSenderManager *manager = [czzPostSenderManager new];
+    VerifyPostCompletionDelegate *delegate = [VerifyPostCompletionDelegate new];
+    [manager addDelegate:delegate];
+    @try {
+        czzPostSender *sender = [czzPostSender new];
+        sender.content = @"hello";
+        id<czzPostSenderDelegate> callback = (id<czzPostSenderDelegate>)manager;
+        [callback postSender:sender
+           completedPosting:YES
+                    message:@"成功"
+                   response:@"<p class=\"error\">失败</p>"];
+        XCTAssertTrue(delegate.completed);
+        XCTAssertFalse(delegate.lastSuccess,
+                       @"HTTP 200 without the configured success keyword must not report success");
+        XCTAssertEqualObjects(delegate.lastMessage, @"无法确认信息发送成功");
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+        XCTAssertEqual(delegate.severeWarningCount, 1);
+    } @finally {
+        [manager removeDelegate:delegate];
+        settingCentre.success_keyword = originalSuccess;
+        settingCentre.sensitive_keyword = originalSensitive;
+    }
+}
+
 #pragma mark - P0: post retry body
 
 - (void)testSendPostRebuildsRequestBodyAfterTearDown {
@@ -221,6 +597,13 @@
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     }
     XCTAssertFalse([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue]);
+}
+
+- (void)removeAllAnimationsInView:(UIView *)view {
+    [view.layer removeAllAnimations];
+    for (UIView *subview in view.subviews) {
+        [self removeAllAnimationsInView:subview];
+    }
 }
 
 - (UIImage *)sampleImage {
@@ -308,7 +691,7 @@
     [controller performSelector:NSSelectorFromString(@"updateTableView")];
     #pragma clang diagnostic pop
     UIButton *pageButton = [controller valueForKey:@"pageNumberButton"];
-    XCTAssertEqualObjects(pageButton.accessibilityLabel, @"PO 第 3 页");
+    XCTAssertEqualObjects(pageButton.accessibilityLabel, @"PO 3 / 6");
 
     [self host:controller];
     #pragma clang diagnostic push
@@ -319,7 +702,7 @@
     UIAlertController *alert = [self findAlertController];
     XCTAssertNotNil(alert);
     XCTAssertTrue([alert.title containsString:@"PO 跳页"]);
-    XCTAssertTrue([alert.message containsString:@"总页数未知"]);
+    XCTAssertTrue([alert.message containsString:@"PO 页序"]);
 }
 
 #pragma mark - P2: settings / remaining screens smoke
@@ -580,10 +963,10 @@
 
                 UIScrollView *content = [controller valueForKey:@"contentScrollView"];
                 [content scrollRectToVisible:[dice convertRect:dice.bounds toView:content] animated:NO];
-                // Finish layout and scrolling animations so the hit test checks
-                // the settled interface rather than a scrolling transition.
-                [content.layer removeAllAnimations];
+                // Finish pending keyboard/layout animations so the hit test checks
+                // the settled interface rather than a transitioning presentation.
                 [controller.view layoutIfNeeded];
+                [self removeAllAnimationsInView:self.hostWindow];
                 CGPoint center = [dice convertPoint:CGPointMake(CGRectGetMidX(dice.bounds), CGRectGetMidY(dice.bounds)) toView:self.hostWindow];
                 UIView *hit = [self.hostWindow hitTest:center withEvent:nil];
                 XCTAssertTrue(hit == dice || [hit isDescendantOfView:dice], @"%@: settled dice control at %@ was hit through %@", context, NSStringFromCGPoint(center), hit);
@@ -815,13 +1198,19 @@
 }
 
 - (void)testComposerToolbarHasExactlyFourActionsForNewThreadsAndReplies {
-    czzPostViewController *newController = [self hostComposerWithMode:postViewControllerModeNew];
-    [self assertComposerToolbarHasFourActions:newController];
-    UIButton *addImageButton = [newController valueForKey:@"addImageButton"];
-    XCTAssertEqual(addImageButton.titleLabel.numberOfLines, 1, @"添加图片 should stay on one line");
+    BOOL originalDraftEnabled = settingCentre.userDefShouldShowDraft;
+    settingCentre.userDefShouldShowDraft = YES;
+    @try {
+        czzPostViewController *newController = [self hostComposerWithMode:postViewControllerModeNew];
+        [self assertComposerToolbarHasFourActions:newController];
+        UIButton *addImageButton = [newController valueForKey:@"addImageButton"];
+        XCTAssertEqual(addImageButton.titleLabel.numberOfLines, 1, @"添加图片 should stay on one line");
 
-    czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
-    [self assertComposerToolbarHasFourActions:replyController];
+        czzPostViewController *replyController = [self hostComposerWithMode:postViewControllerModeReply];
+        [self assertComposerToolbarHasFourActions:replyController];
+    } @finally {
+        settingCentre.userDefShouldShowDraft = originalDraftEnabled;
+    }
 }
 
 - (void)testKeyboardDidShowResetsFittingComposerToTopWithAttachedImage {

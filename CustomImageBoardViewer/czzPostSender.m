@@ -172,12 +172,12 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
 -(void)setForum:(czzForum *)f {
     forum = f;
     myPost.forum = forum;
-    [self setForumID:[NSString stringWithFormat:@"%ld", (long)forum.forumID]];
+    [self setForumID:forum ? [NSString stringWithFormat:@"%ld", (long)forum.forumID] : nil];
 }
 
 -(void)setForumID:(NSString *)fid {
     forumID = fid;
-    myPost.forumID = [self encodeNSString:forumID];
+    myPost.forumID = forumID;
 }
 
 -(void)setParentThread:(czzThread *)thread{
@@ -187,22 +187,22 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
 
 -(void)setName:(NSString *)n{
     name = n;
-    myPost.name = [self encodeNSString:name];
+    myPost.name = name;
 }
 
 -(void)setEmail:(NSString *)e{
     email = e;
-    myPost.email = [self encodeNSString:email];
+    myPost.email = email;
 }
 
 -(void)setTitle:(NSString *)t{
     title = t;
-    myPost.title = [self encodeNSString:title];
+    myPost.title = title;
 }
 
 -(void)setContent:(NSString *)c{
     content = c;
-    myPost.content = [self encodeNSString:content];
+    myPost.content = content;
 }
 
 -(void)setImgData:(NSData *)i format:(NSString *)format{
@@ -222,25 +222,24 @@ totalBytesExpectedToSend:(int64_t)totalBytesExpectedToSend {
     }
     if (imgData) {
         [request setTimeoutInterval:120];
-        NSString *boundary = @"-0-x-K-h-T-m-L-b-O-u-N-d-A-r-Y-";
-        NSString *contentType = [NSString stringWithFormat:@"multipart/form-data; boundary=%@",boundary];
-        [request setValue:contentType forHTTPHeaderField: @"Content-Type"];
     }
+    NSString *boundary = @"-0-x-K-h-T-m-L-b-O-u-N-d-A-r-Y-";
+    NSString *contentType = [NSString stringWithFormat:@"multipart/form-data; boundary=%@", boundary];
+    [request setValue:contentType forHTTPHeaderField:@"Content-Type"];
     //specify xml as return format
     [request setValue:@"application/xml" forHTTPHeaderField:@"Accept"];
     
     return request;
 }
 
--(NSString*)encodeNSString:(NSString*)unencodedString{
-    //do nothing
-    return unencodedString;
-}
-
 #pragma mark - Getter.
 
 - (BOOL)watermark {
     return myPost.watermark;
+}
+
+- (NSString *)imageFormat {
+    return myPost.imageFormat;
 }
 
 @end

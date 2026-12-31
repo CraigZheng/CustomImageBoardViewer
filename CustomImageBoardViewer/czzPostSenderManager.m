@@ -36,6 +36,7 @@
 - (void)firePostSender:(czzPostSender *)postSender {
     // Remove the previous failed post sender.
     self.lastFailedPostSender = nil;
+    self.severeWarnedPostSender = nil;
     if (postSender) {
         [self.postSenders addObject:postSender];
         postSender.delegate = self;
@@ -114,10 +115,15 @@
 
 - (void)postSender:(czzPostSender *)postSender completedPosting:(BOOL)successful message:(NSString *)message response:(NSString *)response {
     DLog(@"");
+    BOOL confirmedSuccess = successful;
     if (successful) {
         // Check if the response contain any illegay keyword || response not containing the success keyword.
-        if ((settingCentre.sensitive_keyword.length && [response containsString:settingCentre.sensitive_keyword])
-            || ![response containsString:settingCentre.success_keyword]) {
+        BOOL containsSensitiveKeyword = settingCentre.sensitive_keyword.length
+            && [response containsString:settingCentre.sensitive_keyword];
+        BOOL containsSuccessKeyword = settingCentre.success_keyword.length
+            && [response containsString:settingCentre.success_keyword];
+        if (containsSensitiveKeyword || !containsSuccessKeyword) {
+            confirmedSuccess = NO;
             self.severeWarnedPostSender = postSender;
             // Convert the response to something meaningful.
             NSData *responseData = [response dataUsingEncoding:NSUTF8StringEncoding];
@@ -145,6 +151,7 @@
         } else {
             // Remove the last failed post sender.
             self.lastFailedPostSender = nil;
+            self.severeWarnedPostSender = nil;
             // Confirm the post through getLastPost and record it in the local
             // "my posts" list using the same cookie that uploaded it.
             [czzMyPostsManager confirmPostSender:postSender completion:nil];
@@ -164,8 +171,8 @@
         if ([delegate respondsToSelector:@selector(postSenderManager:postingCompletedForSender:success:message:)]) {
             [delegate postSenderManager:self
               postingCompletedForSender:postSender
-                                success:successful
-                                message:message];
+                                success:confirmedSuccess
+                                message:confirmedSuccess ? message : (self.severeWarnedPostSender == postSender ? @"无法确认信息发送成功" : message)];
         }
     }];
     // Remove the completed post sender from self.postSenders.

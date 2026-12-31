@@ -10,6 +10,7 @@ import UIKit
 
 @objc protocol DraftSelectorTableViewControllerDelegate {
     func draftSelector(_ viewController: DraftSelectorTableViewController, selectedContent: String?)
+    @objc optional func draftSelectorDidDismiss(_ viewController: DraftSelectorTableViewController)
 }
 
 private final class DraftCardCell: UITableViewCell {
@@ -126,6 +127,7 @@ final class DraftSelectorTableViewController: UITableViewController {
 
     private var drafts: [(String, Date)] = DraftManager.drafts.reversed()
     private var selectedIndex: Int?
+    private var notifyDelegateOnDismiss = false
     private let headerView = UIView()
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
@@ -175,6 +177,14 @@ final class DraftSelectorTableViewController: UITableViewController {
         if abs(header.frame.width - width) > 0.5 || abs(header.frame.height - fitting.height) > 0.5 {
             header.frame = CGRect(x: 0, y: 0, width: width, height: fitting.height)
             tableView.tableHeaderView = header
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if notifyDelegateOnDismiss {
+            notifyDelegateOnDismiss = false
+            delegate?.draftSelectorDidDismiss?(self)
         }
     }
 
@@ -229,6 +239,7 @@ final class DraftSelectorTableViewController: UITableViewController {
     }
 
     @objc private func doneAction() {
+        notifyDelegateOnDismiss = true
         dismiss(animated: true)
     }
 

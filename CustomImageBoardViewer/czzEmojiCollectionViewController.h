@@ -12,6 +12,8 @@
 -(void)emojiSelected:(NSString*)emoji;
 -(void)emoticonSelected:(UIImage *)emoticon;
 -(void)diceSelected;
+@optional
+-(void)emojiPickerDidCancel;
 @end
 
 @interface czzEmojiCollectionViewController : UIViewController

@@ -10,6 +10,7 @@
 @interface VerifyEmojiSelection : XCTestCase <czzEmojiCollectionViewControllerDelegate>
 @property (nonatomic, assign) BOOL selected;
 @property (nonatomic, assign) BOOL selectedDice;
+@property (nonatomic, assign) BOOL cancelled;
 @property (nonatomic, copy) NSString *selectedEmoji;
 @end
 
@@ -18,6 +19,7 @@
 - (void)emojiSelected:(NSString *)emoji { self.selectedEmoji = emoji; }
 - (void)emoticonSelected:(UIImage *)emoticon { self.selected = YES; }
 - (void)diceSelected { self.selectedDice = YES; }
+- (void)emojiPickerDidCancel { self.cancelled = YES; }
 
 - (void)testSelectingPastTheEndIsIgnored {
     czzEmojiCollectionViewController *controller = [czzEmojiCollectionViewController new];
@@ -79,6 +81,16 @@
         XCTAssertTrue([cell isKindOfClass:[czzEmojiCollectionViewCell class]]);
         XCTAssertEqualObjects(((czzEmojiCollectionViewCell *)cell).emojiLabel.text, @"骰子 [0,9]");
     }
+}
+
+- (void)testCancelNotifiesDelegate {
+    czzEmojiCollectionViewController *controller = [czzEmojiCollectionViewController new];
+    controller.delegate = self;
+    self.cancelled = NO;
+    [controller cancelAction:nil];
+    XCTAssertTrue([[controller valueForKey:@"notifyDelegateOnDismiss"] boolValue]);
+    [controller viewDidDisappear:NO];
+    XCTAssertTrue(self.cancelled, @"cancelling the emoji sheet must notify the composer to restore the keyboard");
 }
 
 @end

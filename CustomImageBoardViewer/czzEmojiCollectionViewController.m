@@ -32,6 +32,7 @@ static NSString * const diceTileTitle = @"骰子 [0,9]";
 @property (nonatomic, strong) NSArray<NSString *> *neoAC;
 @property (nonatomic, strong) NSArray<NSString *> *reedColor;
 @property (nonatomic, strong) NSArray<NSString *> *reedGirl;
+@property (nonatomic, assign) BOOL notifyDelegateOnDismiss;
 @end
 
 @implementation czzEmojiCollectionViewController
@@ -125,6 +126,17 @@ static NSString * const diceTileTitle = @"骰子 [0,9]";
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [CIVSheet configure:self];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.notifyDelegateOnDismiss) {
+        self.notifyDelegateOnDismiss = NO;
+        id<czzEmojiCollectionViewControllerDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:@selector(emojiPickerDidCancel)]) {
+            [delegate emojiPickerDidCancel];
+        }
+    }
 }
 
 #pragma mark - Data source
@@ -234,6 +246,7 @@ static NSString * const diceTileTitle = @"骰子 [0,9]";
 }
 
 - (IBAction)cancelAction:(id)sender {
+    self.notifyDelegateOnDismiss = YES;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 

@@ -214,4 +214,48 @@
     XCTAssertEqual([textBody rangeOfData:waterKey options:0 range:NSMakeRange(0, textBody.length)].location, NSNotFound);
 }
 
+- (void)testTextOnlyPostBodyIsMultipartAndPreservesReservedCharacters {
+    czzForum *forum = [czzForum new];
+    forum.forumID = 4;
+    czzPostSender *sender = [czzPostSender new];
+    sender.forum = forum;
+    sender.name = @"N&me";
+    sender.email = @"sage";
+    sender.title = @"T=1";
+    sender.content = @"a&b=c+d%25\n第二行";
+
+    NSMutableURLRequest *request = [sender createMutableURLRequestWithURL:[NSURL URLWithString:@"https://example.com/"]];
+    XCTAssertTrue([[request valueForHTTPHeaderField:@"Content-Type"] hasPrefix:@"multipart/form-data;"]);
+
+    czzPost *post = [sender valueForKey:@"myPost"];
+    NSData *body = [post makeRequestBody];
+    XCTAssertNotNil(body);
+    NSString *bodyString = [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding];
+    XCTAssertTrue([bodyString containsString:@"name=\"content\"\r\n\r\na&b=c+d%25\n第二行\r\n"]);
+    XCTAssertTrue([bodyString containsString:@"name=\"name\"\r\n\r\nN&me\r\n"]);
+    XCTAssertTrue([bodyString containsString:@"name=\"title\"\r\n\r\nT=1\r\n"]);
+    XCTAssertTrue([bodyString containsString:@"name=\"email\"\r\n\r\nsage\r\n"]);
+
+    NSUInteger fidCount = 0;
+    NSRange searchRange = NSMakeRange(0, bodyString.length);
+    while (searchRange.location < bodyString.length) {
+        NSRange found = [bodyString rangeOfString:@"name=\"fid\"" options:0 range:searchRange];
+        if (found.location == NSNotFound) {
+            break;
+        }
+        fidCount += 1;
+        searchRange.location = NSMaxRange(found);
+        searchRange.length = bodyString.length - searchRange.location;
+    }
+    XCTAssertEqual(fidCount, 1u, @"fid must not be duplicated");
+    XCTAssertFalse([bodyString containsString:@"name=\"water\""]);
+}
+
+- (void)testPostRejectsContentOverFiveHundredCharacters {
+    czzPost *post = [czzPost new];
+    post.content = [@"" stringByPaddingToLength:501 withString:@"a" startingAtIndex:0];
+    XCTAssertFalse([post isReady]);
+    XCTAssertNil([post makeRequestBody]);
+}
+
 @end

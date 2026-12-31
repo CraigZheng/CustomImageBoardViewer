@@ -43,7 +43,7 @@ static NSString * const kBigImageCommand = @"大图模式";
 static NSString * const kAutoDownloadCommand = @"自动下载大图";
 static NSString * const kAutoOpenCommand = @"图片下载完毕自动打开";
 static NSString * const kImageManagerButtonCommand = @"显示图片下载管理器";
-static NSString * const kDraftCommand = @"显示草稿";
+static NSString * const kDraftCommand = @"启用草稿";
 static NSString * const kRecordPageCommand = @"记录页码";
 static NSString * const kTimelineCommand = @"时间线";
 static NSString * const kImageManagerCommand = @"图片管理器";
@@ -349,7 +349,7 @@ static NSString * const kPrivacyCommand = @"隐私与数据";
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 2) {
-        return @"草稿保存在本机；记录页码可在重新打开串时回到上次位置。";
+        return @"草稿只保存正文文字，不包含标题、名字、电邮或图片，且只保存在本机。关闭“启用草稿”后不会显示草稿入口，也不会保存草稿；已有草稿会保留。记录页码可在重新打开串时回到上次位置。";
     }
     if (section == self.sectionTitles.count - 1) {
         NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"4.48";

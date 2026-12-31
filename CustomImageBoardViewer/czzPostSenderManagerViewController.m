@@ -200,6 +200,8 @@
     [self stopAnimatingWithCompletionHandler:^{
       czzPostViewController *retryPostViewController = [czzPostViewController new];
       retryPostViewController.postSender = failedPostSender;
+      retryPostViewController.forum = failedPostSender.forum;
+      retryPostViewController.parentThread = failedPostSender.parentThread;
       switch (failedPostSender.postMode) {
         case postSenderModeNew:
           retryPostViewController.postMode = postViewControllerModeNew;
@@ -249,6 +251,9 @@
       if (success) {
         [czzBannerNotificationUtil displayMessage:@"提交成功"
                                          position:BannerNotificationPositionTop];
+      } else if (manager.severeWarnedPostSender == postSender) {
+        // The severe-warning callback below owns the warning icon and popup.
+        return;
       } else {
         // Keep a reference to the failed post sender, and display the warning icon.
         [self showError];
