@@ -8,9 +8,11 @@
 
 #import "czzMassiveThreadDownloader.h"
 #import "czzThread.h"
+#import "czzSettingsCentre.h"
 
 @interface czzMassiveThreadDownloader()
 @property (nonatomic, strong) NSMutableArray *bulkThreads;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *seenReplyIDs;
 @property (nonatomic, weak) id<czzMassiveThreadDownloaderDelegate> delegate;
 @property (nonatomic, assign) BOOL manuallyStopped; // A Boolean to indicate that user has manually stopped the operation.
 @property (nonatomic, assign) BOOL reachedEnd;
@@ -45,27 +47,46 @@
 }
 
 - (void)subThreadProcessedForThread:(czzJSONProcessor *)processor :(czzThread *)parentThread :(NSArray *)newThread :(BOOL)success {
-    [self.bulkThreads addObjectsFromArray:newThread];
+    if (!self.seenReplyIDs) {
+        self.seenReplyIDs = [NSMutableSet new];
+    }
+    NSArray<czzThread *> *rawThreads = newThread ?: @[];
+    NSMutableArray<czzThread *> *uniqueThreads = [NSMutableArray new];
+    for (czzThread *thread in rawThreads) {
+        if (thread.ID > 0) {
+            NSNumber *key = @(thread.ID);
+            if ([self.seenReplyIDs containsObject:key]) {
+                continue;
+            }
+            [self.seenReplyIDs addObject:key];
+        }
+        [uniqueThreads addObject:thread];
+    }
+    BOOL repeatedOrEmptyPage = (uniqueThreads.count == 0);
+    [self.bulkThreads addObjectsFromArray:uniqueThreads];
     // Let the super class finish its processing.
-    [super subThreadProcessedForThread:processor :parentThread :newThread :success];
+    [super subThreadProcessedForThread:processor :parentThread :uniqueThreads :success];
     // A good time to inform delegate that a new page has been downloaded.
     if ([self.delegate respondsToSelector:@selector(massiveDownloaderUpdated:)]) {
         [self.delegate massiveDownloaderUpdated:self];
     }
-    // Api/po returns only PO replies, so ReplyCount (and therefore totalPages)
-    // still reflects the whole thread. Detect the real last PO page instead.
+    // /Api/po's ReplyCount counts PO replies, so totalPages is the PO page
+    // count. A short/empty page (or a repeated page beyond the anonymous
+    // 100-page clamp) still marks the end.
     NSInteger realReplyCount = 0;
-    for (czzThread *thread in newThread) {
+    for (czzThread *thread in uniqueThreads) {
         if (!thread.isTips) {
             realReplyCount += 1;
         }
     }
-    BOOL reachedPOEnd = self.usePOEndpoint && realReplyCount < 19;
-    if (reachedPOEnd) {
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    BOOL reachedPOEnd = self.usePOEndpoint && realReplyCount < pageSize;
+    BOOL reachedEnd = reachedPOEnd || repeatedOrEmptyPage;
+    if (reachedEnd) {
         self.reachedEnd = YES;
     }
     // If success and self.pageNumber not equals to self.total pages, load more.
-    if (success && !self.manuallyStopped && !reachedPOEnd) {
+    if (success && !self.manuallyStopped && !reachedEnd) {
         if (self.pageNumber < self.totalPages) {
             self.pageNumber ++;
             [self start];
@@ -105,6 +126,19 @@
 }
 
 #pragma mark - Getters
+
+- (NSMutableSet<NSNumber *> *)seenReplyIDs {
+    if (!_seenReplyIDs) {
+        _seenReplyIDs = [NSMutableSet new];
+    }
+    return _seenReplyIDs;
+}
+
+- (void)setPreviouslyLoadedReplyIDs:(NSSet<NSNumber *> *)replyIDs {
+    if (replyIDs.count) {
+        [self.seenReplyIDs unionSet:replyIDs];
+    }
+}
 
 - (NSMutableArray *)bulkThreads {
     if (!_bulkThreads) {

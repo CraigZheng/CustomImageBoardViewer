@@ -229,9 +229,10 @@ static NSError *CZSubscriptionCancelledError(void) {
     id json = [czzAPIClient JSONObjectFromData:data HTTPStatus:200 isNull:NULL error:&validationError];
     if (validationError || ![json isKindOfClass:[NSArray class]]) {
         if (error) {
+            NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:json];
             *error = validationError ?: [NSError errorWithDomain:czzAPIErrorDomain
                                                             code:czzAPIErrorCodeInvalidJSON
-                                                        userInfo:@{NSLocalizedDescriptionKey: @"订阅列表格式错误"}];
+                                                        userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"订阅列表格式错误"}];
         }
         return nil;
     }

@@ -34,6 +34,8 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
 @property (nonatomic, assign) BOOL hasFailedTimelinePage;
 @property (nonatomic, assign) NSInteger failedTimelinePageNumber;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSSet<NSNumber *> *> *timelineForumIDsByPage;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *loadedThreadIDs;
+@property (nonatomic, assign, readwrite) BOOL hasReachedEndOfAvailablePages;
 - (BOOL)syncTimelineContextToSelection:(NSInteger)timelineID;
 - (void)startTimelinePageLoad:(NSInteger)pageNumber;
 - (void)clearTimelineData;
@@ -49,6 +51,7 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
         self.pageNumber = self.totalPages = 1;
         self.currentTimelineID = [czzTimelineManager sharedManager].selectedTimelineID;
         self.timelineForumIDsByPage = [NSMutableDictionary new];
+        self.loadedThreadIDs = [NSMutableSet new];
         __weak id weakSelf = self;
         self.markerObserver = [[NSNotificationCenter defaultCenter] addObserverForName:MarkerManagerDidUpdateNotification
                                                           object:nil
@@ -312,6 +315,9 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
     [self loadMoreThreads:nextPage];
     return;
   }
+  if (self.hasReachedEndOfAvailablePages) {
+    return;
+  }
   if (self.threads.lastObject) {
     [self loadMoreThreads:self.threads.lastObject.pageNumber +1 ];
   } else {
@@ -341,6 +347,7 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
   if (self.downloader.isDownloading) {
     [self.downloader stop];
   }
+  self.hasReachedEndOfAvailablePages = NO;
   pageNumber = MAX(1, MIN([self maximumPageNumberForLoading], pageNumber));
   // Construct and start downloading for forum with page number,
   self.downloader.pageNumber = pageNumber;
@@ -356,6 +363,8 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
   // Clear all.
   self.lastBatchOfThreads = nil;
   self.threads = nil;
+  [self.loadedThreadIDs removeAllObjects];
+  self.hasReachedEndOfAvailablePages = NO;
   if (self.isShowingLatestResponse) {
     // Moving to another page of the same timeline must keep the accumulated
     // source-forum choices; explicit refresh/selection changes still clear them.
@@ -459,24 +468,43 @@ NSString * const kHomeViewManagerContentDidChangeNotification = @"czzHomeViewMan
       self.failedTimelinePageNumber = failedPageNumber;
     }
   } else if (success) {
-    ContentPage *page = [[ContentPage alloc] init];
-    page.threads = threads;
-    page.pageNumber = downloader.pageNumber;
-    page.forum = self.forum;
-    if (self.shouldHideImageForThisForum)
-    {
-      for (czzThread *thread in threads) {
-        thread.thImgSrc = nil;
+    NSArray<czzThread *> *incomingThreads = threads ?: @[];
+    NSMutableArray<czzThread *> *uniqueThreads = [NSMutableArray new];
+    for (czzThread *thread in incomingThreads) {
+      NSNumber *key = @(thread.ID);
+      if (thread.ID > 0 && [self.loadedThreadIDs containsObject:key]) {
+        continue;
       }
+      if (thread.ID > 0) {
+        [self.loadedThreadIDs addObject:key];
+      }
+      [uniqueThreads addObject:thread];
     }
-    self.lastBatchOfThreads = threads;
-    // Add to total threads.
-    if (self.pageNumber < downloader.pageNumber) {
-      [self.threads addObject:page];
+    if (uniqueThreads.count == 0) {
+      // Repeated page (e.g. the server's anonymous page-100 clamp) or an empty
+      // page: stop appending rather than duplicating threads or looping.
+      self.hasReachedEndOfAvailablePages = YES;
+      self.lastBatchOfThreads = @[];
     } else {
-      [self.threads insertObject:page atIndex:0];
+      ContentPage *page = [[ContentPage alloc] init];
+      page.threads = uniqueThreads;
+      page.pageNumber = downloader.pageNumber;
+      page.forum = self.forum;
+      if (self.shouldHideImageForThisForum)
+      {
+        for (czzThread *thread in uniqueThreads) {
+          thread.thImgSrc = nil;
+        }
+      }
+      self.lastBatchOfThreads = uniqueThreads;
+      // Add to total threads.
+      if (self.pageNumber < downloader.pageNumber) {
+        [self.threads addObject:page];
+      } else {
+        [self.threads insertObject:page atIndex:0];
+      }
+      self.pageNumber = downloader.pageNumber;
     }
-    self.pageNumber = downloader.pageNumber;
   }
   [[NSNotificationCenter defaultCenter] postNotificationName:kHomeViewManagerContentDidChangeNotification
                                                       object:self];

@@ -208,6 +208,9 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
     if (statusCode < 200 || statusCode >= 400) {
         return NO;
     }
+    if ([self isPermissionDeniedHTML:html]) {
+        return NO;
+    }
     NSString *lowerLocation = location.lowercaseString ?: @"";
     if ([lowerLocation containsString:@"login.html"]) {
         return NO;
@@ -225,6 +228,22 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
         return YES;
     }
     return statusCode == 302 || statusCode == 303;
+}
+
++ (BOOL)isPermissionDeniedHTML:(NSString *)html {
+    if (![html isKindOfClass:[NSString class]] || !html.length) {
+        return NO;
+    }
+    if ([html containsString:@"并没有权限访问"]) {
+        return YES;
+    }
+    // The jump page links to the login form; require the jump-page marker too
+    // so normal pages that merely link to login are not misclassified.
+    if ([html containsString:@"请等待自动跳转"] &&
+        [html containsString:@"/Member/User/Index/login.html"]) {
+        return YES;
+    }
+    return NO;
 }
 
 + (BOOL)formResponseIndicatesSuccess:(NSString *)html statusCode:(NSInteger)statusCode {
@@ -414,10 +433,16 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
         NSArray<czzAccountCookieInfo *> *cookies = nil;
         NSError *resultError = error;
         if (!resultError && status >= 200 && status < 300) {
-            cookies = [czzAccountClient cookieInfosFromListHTML:html];
-            self.cookieFormHiddenFields = [czzAccountClient hiddenFormFieldsFromHTML:html ?: @""];
-            if (!cookies.count && [self.class loginResponseIndicatesSuccess:html statusCode:status location:response.URL.path] == NO) {
+            BOOL permissionDenied = [czzAccountClient isPermissionDeniedHTML:html];
+            if (permissionDenied) {
+                self.cookieFormHiddenFields = nil;
                 resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"需要先登录账号"}];
+            } else {
+                cookies = [czzAccountClient cookieInfosFromListHTML:html];
+                self.cookieFormHiddenFields = [czzAccountClient hiddenFormFieldsFromHTML:html ?: @""];
+                if (!cookies.count && [self.class loginResponseIndicatesSuccess:html statusCode:status location:response.URL.path] == NO) {
+                    resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"需要先登录账号"}];
+                }
             }
         } else if (!resultError) {
             self.cookieFormHiddenFields = nil;
@@ -425,6 +450,7 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
         }
         if (resultError) {
             self.cookieFormHiddenFields = nil;
+            cookies = nil;
         }
         self.cachedCookies = cookies ?: self.cachedCookies;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -441,7 +467,9 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
         NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         NSString *value = [czzAccountClient cookieValueFromExportHTML:html];
         NSError *resultError = error;
-        if (!resultError && (status < 200 || status >= 300)) {
+        if (!resultError && [czzAccountClient isPermissionDeniedHTML:html]) {
+            resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"需要先登录账号"}];
+        } else if (!resultError && (status < 200 || status >= 300)) {
             resultError = [NSError errorWithDomain:@"czzAccountClient" code:status userInfo:@{NSLocalizedDescriptionKey: @"饼干导出失败"}];
         } else if (!resultError && !value.length) {
             resultError = [NSError errorWithDomain:@"czzAccountClient" code:1 userInfo:@{NSLocalizedDescriptionKey: @"饼干数值解析失败"}];
@@ -457,8 +485,12 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
     NSMutableURLRequest *request = [self requestForPath:path query:nil method:@"GET"];
     [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-        BOOL ok = !error && status >= 200 && status < 400;
-        NSString *message = ok ? @"已切换服务器端饼干" : (error.localizedDescription ?: @"切换饼干失败");
+        NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+        NSString *finalPath = [response.URL.path lowercaseString] ?: @"";
+        BOOL permissionDenied = [czzAccountClient isPermissionDeniedHTML:html] ||
+            [finalPath containsString:@"/member/user/index/login"];
+        BOOL ok = !error && status >= 200 && status < 400 && !permissionDenied;
+        NSString *message = ok ? @"已切换服务器端饼干" : (permissionDenied ? @"需要先登录账号" : (error.localizedDescription ?: @"切换饼干失败"));
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(ok, message);
         });
@@ -475,8 +507,9 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
     [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-        BOOL ok = !error && [czzAccountClient formResponseIndicatesSuccess:html statusCode:status];
-        NSString *message = ok ? @"申请饼干成功" : (error.localizedDescription ?: @"申请饼干失败");
+        BOOL permissionDenied = [czzAccountClient isPermissionDeniedHTML:html];
+        BOOL ok = !error && !permissionDenied && [czzAccountClient formResponseIndicatesSuccess:html statusCode:status];
+        NSString *message = ok ? @"申请饼干成功" : (permissionDenied ? @"需要先登录账号" : (error.localizedDescription ?: @"申请饼干失败"));
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(ok, message);
         });
@@ -494,8 +527,9 @@ static NSString * CZValidatedUserhashCandidate(NSString *candidate) {
     [[self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-        BOOL ok = !error && [czzAccountClient formResponseIndicatesSuccess:html statusCode:status];
-        NSString *message = ok ? @"饼干已删除" : (error.localizedDescription ?: @"删除饼干失败");
+        BOOL permissionDenied = [czzAccountClient isPermissionDeniedHTML:html];
+        BOOL ok = !error && !permissionDenied && [czzAccountClient formResponseIndicatesSuccess:html statusCode:status];
+        NSString *message = ok ? @"饼干已删除" : (permissionDenied ? @"需要先登录账号" : (error.localizedDescription ?: @"删除饼干失败"));
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(ok, message);
         });

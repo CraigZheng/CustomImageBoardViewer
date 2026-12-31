@@ -319,6 +319,39 @@ static NSData *CZCapturedRequestBody(NSURLRequest *request) {
     XCTAssertFalse([czzAccountClient loginResponseIndicatesSuccess:@"退出" statusCode:500 location:@"/Member/User/Index/index.html"]);
 }
 
+- (void)testPermissionDeniedPageIsNotTreatedAsLoggedIn {
+    NSString *html = @"<title>跳转提示</title>"
+                     @"<p class=\"error\">并没有权限访问_(:з」∠)_，请等待自动跳转</p>"
+                     @"<a id=\"href\" href=\"/Member/User/Index/login.html\">跳转</a>";
+    XCTAssertTrue([czzAccountClient isPermissionDeniedHTML:html]);
+    XCTAssertFalse([czzAccountClient isPermissionDeniedHTML:@"<a href='/Member/User/Index/login.html'>登录</a>"]);
+    XCTAssertFalse([czzAccountClient loginResponseIndicatesSuccess:html
+                                                         statusCode:200
+                                                           location:@"/Member/User/Cookie/index.html"]);
+
+    [CZAccountMockURLProtocol setResponseURL:[NSURL URLWithString:@"https://www.nmbxd1.com/Member/User/Cookie/index.html"]];
+    [CZAccountMockURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error) {
+        return [html dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+
+    XCTestExpectation *list = [self expectationWithDescription:@"logged-out cookie list reports login error"];
+    [[czzAccountClient sharedClient] fetchCookieListWithCompletion:^(NSArray<czzAccountCookieInfo *> *cookies, NSError *error) {
+        XCTAssertNil(cookies);
+        XCTAssertNotNil(error);
+        XCTAssertTrue([error.localizedDescription containsString:@"登录"]);
+        [list fulfill];
+    }];
+    [self waitForExpectations:@[list] timeout:2.0];
+
+    XCTestExpectation *switchTo = [self expectationWithDescription:@"logged-out switch fails"];
+    [[czzAccountClient sharedClient] switchToCookieWithID:@"42" completion:^(BOOL success, NSString *message) {
+        XCTAssertFalse(success);
+        XCTAssertTrue([message containsString:@"登录"]);
+        [switchTo fulfill];
+    }];
+    [self waitForExpectations:@[switchTo] timeout:2.0];
+}
+
 - (void)testFormResponseHeuristicsAndEncoding {
     XCTAssertTrue([czzAccountClient formResponseIndicatesSuccess:@"<p>申请成功</p>" statusCode:200]);
     XCTAssertFalse([czzAccountClient formResponseIndicatesSuccess:@"验证码错误" statusCode:200]);

@@ -1,5 +1,8 @@
 # X岛 / nmbxd1 API discovery report
 
+> **Superseded where it differs by `API-DISCOVERY-2026-12-31.md`** — notably PO `ReplyCount`
+> semantics, Tips placement, 100-page caps, feed page size, `/Api/Search` parameters and error shapes.
+
 **Date:** 2026-12-24
 **Scope:** Discover the current public API behind https://www.nmbxd1.com/Forum, compare it with the
 endpoints used by `CustomImageBoardViewer`, and list features the current API enables.

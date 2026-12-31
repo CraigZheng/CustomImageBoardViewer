@@ -251,17 +251,115 @@ static NSMutableArray<NSURLRequest *> *sThreadAPIRequests;
 - (void)testViewManagerForwardsServerPOFlag {
     czzThread *thread = [czzThread new];
     thread.ID = 52752005;
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    thread.responseCount = pageSize * 3;
     czzThreadViewManager *manager = [[czzThreadViewManager alloc] initWithParentThread:thread andForum:nil];
     manager.shouldUseServerSidePOFilter = YES;
     manager.downloader.pageNumber = 3;
     XCTAssertTrue(manager.downloader.usePOEndpoint);
-    XCTAssertEqual(manager.maximumPageNumberForLoading, NSIntegerMax,
-                   @"PO mode must not clamp jumps to total ReplyCount pages");
+    XCTAssertEqual(manager.maximumPageNumberForLoading, 3,
+                   @"/Api/po ReplyCount is the PO reply count, so the normal page math applies");
     XCTAssertTrue([manager.downloader.targetURLString containsString:@"/Api/po"]);
     XCTAssertTrue([manager.downloader.targetURLString containsString:@"page=3"]);
     manager.shouldUseServerSidePOFilter = NO;
     XCTAssertFalse(manager.downloader.usePOEndpoint);
     XCTAssertTrue([manager.downloader.targetURLString containsString:@"/Api/thread"]);
+}
+
+- (NSArray<czzThread *> *)generatedRepliesWithCount:(NSInteger)count startingID:(NSInteger)startingID {
+    NSMutableArray<czzThread *> *replies = [NSMutableArray new];
+    for (NSInteger index = 0; index < count; index++) {
+        czzThread *thread = [czzThread new];
+        thread.ID = startingID + index;
+        thread.content = [[NSAttributedString alloc] initWithString:@"reply"];
+        [replies addObject:thread];
+    }
+    return replies;
+}
+
+- (void)testBareStringServerErrorsAreSurfaced {
+    NSData *listData = [@"\"该板块不存在\"" dataUsingEncoding:NSUTF8StringEncoding];
+    CZJSONProcessorRecorder *listRecorder = [CZJSONProcessorRecorder new];
+    czzJSONProcessor *processor = [czzJSONProcessor new];
+    processor.delegate = listRecorder;
+    [processor processThreadListFromData:listData forForum:nil];
+    XCTAssertTrue(listRecorder.called);
+    XCTAssertFalse(listRecorder.success);
+    XCTAssertEqualObjects(processor.lastErrorMessage, @"该板块不存在");
+
+    NSData *threadData = [@"\"该串不存在\"" dataUsingEncoding:NSUTF8StringEncoding];
+    CZJSONProcessorRecorder *threadRecorder = [CZJSONProcessorRecorder new];
+    processor.delegate = threadRecorder;
+    [processor processSubThreadFromData:threadData forForum:nil];
+    XCTAssertTrue(threadRecorder.called);
+    XCTAssertFalse(threadRecorder.success);
+    XCTAssertEqualObjects(processor.lastErrorMessage, @"该串不存在");
+
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZThreadAPIURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+    [CZThreadAPIURLProtocol setHandler:^NSData *(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay) {
+        return [@"\"该串不存在\"" dataUsingEncoding:NSUTF8StringEncoding];
+    }];
+    XCTestExpectation *expectation = [self expectationWithDescription:@"ref bare string error"];
+    [czzThread fetchThreadWithID:12345 session:session completion:^(czzThread *thread, NSError *error) {
+        XCTAssertNil(thread);
+        XCTAssertEqualObjects(error.localizedDescription, @"该串不存在");
+        [expectation fulfill];
+    }];
+    [self waitForExpectations:@[expectation] timeout:3.0];
+    [session invalidateAndCancel];
+}
+
+- (void)testRepeatedServerPagesAreNotAppendedTwice {
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    NSArray<czzThread *> *page = [self generatedRepliesWithCount:pageSize startingID:810000];
+
+    czzThread *parent = [czzThread new];
+    parent.ID = 810001;
+    parent.responseCount = pageSize * 5;
+    czzThreadViewManager *manager = [[czzThreadViewManager alloc] initWithParentThread:parent andForum:nil];
+    czzThreadDownloader *downloader = [[czzThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.pageNumber = 1;
+    [(id<czzThreadDownloaderDelegate>)manager threadDownloaderCompleted:downloader
+                                                                  success:YES
+                                                        downloadedThreads:page
+                                                                    error:nil];
+    XCTAssertEqual(manager.threads.count, 2u);
+    id lastPage = manager.threads.lastObject;
+    XCTAssertEqual([[lastPage valueForKey:@"realThreadCount"] integerValue], pageSize);
+    XCTAssertFalse(manager.hasReachedEndOfAvailablePages);
+
+    // Anonymous page-100 clamp: page 101 repeats page 100's replies.
+    downloader.pageNumber = 2;
+    [(id<czzThreadDownloaderDelegate>)manager threadDownloaderCompleted:downloader
+                                                                  success:YES
+                                                        downloadedThreads:page
+                                                                    error:nil];
+    XCTAssertEqual(manager.threads.count, 2u, @"a repeated page must not be appended");
+    XCTAssertTrue(manager.hasReachedEndOfAvailablePages);
+    XCTAssertEqual(manager.pageNumber, 1);
+
+    // Same guard for forum thread lists (showf repeats page 100 anonymously).
+    NSArray<czzThread *> *forumPage = [self generatedRepliesWithCount:20 startingID:820000];
+    czzForum *forum = [czzForum new];
+    forum.forumID = 4;
+    czzHomeViewManager *home = [czzHomeViewManager new];
+    home.forum = forum;
+    czzThreadDownloader *forumDownloader = [[czzThreadDownloader alloc] initWithForum:forum];
+    forumDownloader.pageNumber = 1;
+    [(id<czzThreadDownloaderDelegate>)home threadDownloaderCompleted:forumDownloader
+                                                               success:YES
+                                                     downloadedThreads:forumPage
+                                                                 error:nil];
+    XCTAssertEqual(home.threads.count, 1u);
+    forumDownloader.pageNumber = 101;
+    [(id<czzThreadDownloaderDelegate>)home threadDownloaderCompleted:forumDownloader
+                                                               success:YES
+                                                     downloadedThreads:forumPage
+                                                                 error:nil];
+    XCTAssertEqual(home.threads.count, 1u, @"repeated forum pages must not duplicate threads");
+    XCTAssertTrue(home.hasReachedEndOfAvailablePages);
 }
 
 - (void)testSpoilerAndDiceMarkupStyling {

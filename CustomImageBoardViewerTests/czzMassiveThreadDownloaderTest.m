@@ -199,6 +199,53 @@ static NSTimeInterval sMassiveDelay = 0;
     XCTAssertFalse(delegate.completed);
 }
 
+- (void)testMassiveDownloaderDeduplicatesRepeatedPages {
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    czzThread *parent = [czzThread new];
+    parent.ID = 900001;
+    parent.responseCount = pageSize * 50;
+    CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.pageNumber = 1;
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+    NSArray<czzThread *> *page = [self repliesWithCount:pageSize];
+
+    [downloader subThreadProcessedForThread:nil :parent :page :YES];
+    XCTAssertEqual(downloader.startCount, 1);
+    XCTAssertFalse(delegate.completed);
+
+    // Anonymous 100-page clamp repeats the same replies on the next page.
+    [downloader subThreadProcessedForThread:nil :parent :page :YES];
+    XCTAssertTrue(delegate.completed);
+    XCTAssertTrue(delegate.success);
+    XCTAssertEqual(delegate.threads.count, (NSUInteger)pageSize,
+                   @"repeated replies must be included only once");
+    XCTAssertEqual(downloader.startCount, 1, @"must stop instead of requesting another duplicate page");
+}
+
+- (void)testMassiveDownloaderStopsWhenSeededRepliesRepeat {
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    czzThread *parent = [czzThread new];
+    parent.ID = 900002;
+    parent.responseCount = pageSize * 50;
+    CZTestMassiveThreadDownloader *downloader = [[CZTestMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
+    downloader.pageNumber = 2;
+    CZMassiveTestDelegate *delegate = [CZMassiveTestDelegate new];
+    downloader.delegate = delegate;
+    NSArray<czzThread *> *page = [self repliesWithCount:pageSize];
+    NSMutableSet<NSNumber *> *loadedIDs = [NSMutableSet new];
+    for (czzThread *thread in page) {
+        [loadedIDs addObject:@(thread.ID)];
+    }
+    [downloader setPreviouslyLoadedReplyIDs:loadedIDs];
+
+    [downloader subThreadProcessedForThread:nil :parent :page :YES];
+    XCTAssertEqual(downloader.startCount, 0);
+    XCTAssertTrue(delegate.completed);
+    XCTAssertTrue(delegate.success);
+    XCTAssertEqual(delegate.threads.count, 0u);
+}
+
 - (void)testThreadViewManagerLoadAllCopiesPOEndpointFlag {
     czzThread *thread = [czzThread new];
     thread.ID = 52752005;

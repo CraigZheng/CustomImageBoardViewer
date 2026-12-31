@@ -21,6 +21,12 @@
 @property (weak, nonatomic) id<czzThreadViewManagerDelegate> delegate;
 @property (readonly, nonatomic) BOOL isMassiveDownloading;
 @property (readonly, nonatomic) NSInteger totalPages;
+// Whole-thread reply count retained from normal /Api/thread responses.
+// /Api/po's ReplyCount counts only PO-authored replies, so this value is kept
+// for subscription read progress while browsing PO pages.
+@property (readonly, nonatomic) NSInteger totalThreadReplyCount;
+// YES when a page returned only already-loaded replies or an empty reply list.
+@property (readonly, nonatomic) BOOL hasReachedEndOfAvailablePages;
 // When enabled, pages are fetched from Api/po instead of Api/thread and then
 // filtered server-side (kept per-thread; the UI toggle drives this).
 @property (nonatomic, assign) BOOL shouldUseServerSidePOFilter;

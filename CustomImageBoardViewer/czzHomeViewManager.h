@@ -58,6 +58,10 @@ extern NSString * const kHomeViewManagerContentDidChangeNotification;
 // Last error from loading a timeline page, cleared when a new request starts
 // or succeeds.
 @property (nonatomic, strong, readonly) NSError *timelineLoadError;
+// YES when a page request returned no new thread IDs (a repeated page, for
+// example the server's anonymous 100-page clamp, or an empty page). Paging
+// stops for forum lists until an explicit page load or refresh.
+@property (nonatomic, readonly) BOOL hasReachedEndOfAvailablePages;
 // Distinct source forum ids seen across every timeline page loaded for the
 // current selection. Reset on refresh and when the selected timeline changes.
 @property (nonatomic, copy, readonly) NSArray<NSNumber *> *timelineLoadedSourceForumIDs;

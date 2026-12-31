@@ -177,9 +177,10 @@ NSString * const kCZThreadSpoilerAttributeName = @"czzThreadSpoiler";
                 return;
             }
             if (![json isKindOfClass:[NSDictionary class]]) {
+                NSString *serverMessage = [czzAPIClient bareStringErrorFromJSONObject:json];
                 NSError *error = [NSError errorWithDomain:czzAPIErrorDomain
                                                      code:czzAPIErrorCodeInvalidJSON
-                                                 userInfo:@{NSLocalizedDescriptionKey: @"引用内容格式错误"}];
+                                                 userInfo:@{NSLocalizedDescriptionKey: serverMessage ?: @"引用内容格式错误"}];
                 finish(nil, error);
                 attempt = nil;
                 return;

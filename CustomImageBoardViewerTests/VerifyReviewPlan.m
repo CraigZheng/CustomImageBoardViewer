@@ -308,7 +308,7 @@
     [controller performSelector:NSSelectorFromString(@"updateTableView")];
     #pragma clang diagnostic pop
     UIButton *pageButton = [controller valueForKey:@"pageNumberButton"];
-    XCTAssertEqualObjects(pageButton.accessibilityLabel, @"PO 第 3 页");
+    XCTAssertEqualObjects(pageButton.accessibilityLabel, @"PO 3 / 6");
 
     [self host:controller];
     #pragma clang diagnostic push
@@ -319,7 +319,7 @@
     UIAlertController *alert = [self findAlertController];
     XCTAssertNotNil(alert);
     XCTAssertTrue([alert.title containsString:@"PO 跳页"]);
-    XCTAssertTrue([alert.message containsString:@"总页数未知"]);
+    XCTAssertTrue([alert.message containsString:@"PO 页序"]);
 }
 
 #pragma mark - P2: settings / remaining screens smoke

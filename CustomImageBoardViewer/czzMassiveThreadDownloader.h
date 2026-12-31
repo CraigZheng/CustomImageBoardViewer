@@ -22,4 +22,8 @@
 
 @interface czzMassiveThreadDownloader : czzThreadDownloader
 
+// Seed reply IDs already loaded by the view manager so a repeated page (for
+// example the server's anonymous page-100 clamp) is not counted twice.
+- (void)setPreviouslyLoadedReplyIDs:(NSSet<NSNumber *> *)replyIDs;
+
 @end
