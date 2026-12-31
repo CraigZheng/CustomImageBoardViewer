@@ -32,6 +32,18 @@
     return [item isEqual:flex];
 }
 
+- (BOOL)viewContainsTargetControl:(UIView *)view {
+    if ([view isKindOfClass:[UIControl class]] && ((UIControl *)view).allTargets.count > 0) {
+        return YES;
+    }
+    for (UIView *subview in view.subviews) {
+        if ([self viewContainsTargetControl:subview]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 /// An action item must render something and do something.
 - (void)assertItemIsUsable:(UIBarButtonItem *)item name:(NSString *)name {
     if ([self isFlexibleSpace:item]) {
@@ -41,8 +53,7 @@
     // A bar item that hosts a custom view forwards taps through that view, so it
     // carries no target/action of its own.
     BOOL hasOwnAction = item.action != nil && item.target != nil;
-    BOOL customViewHandlesTaps = [item.customView isKindOfClass:[UIControl class]] &&
-        ((UIControl *)item.customView).allTargets.count > 0;
+    BOOL customViewHandlesTaps = [self viewContainsTargetControl:item.customView];
     BOOL hasAction = hasOwnAction || customViewHandlesTaps;
     NSLog(@"BARBUTTON %@ renders=%d ownAction=%@ customTaps=%d",
           name, rendersView, NSStringFromSelector(item.action), customViewHandlesTaps);

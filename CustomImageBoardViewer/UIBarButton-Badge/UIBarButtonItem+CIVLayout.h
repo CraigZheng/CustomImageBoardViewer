@@ -26,6 +26,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/// Bar item wrapper whose enabled state also reaches its custom control. The
+/// thread toolbar keeps these wrappers as references while the controls
+/// themselves live inside one grouped toolbar item.
+@interface CIVComponentBarButtonItem : UIBarButtonItem
+@end
+
 @interface UIViewController (CIVBarButtonLayout)
 
 /// Sanitize navigation + toolbar image bar buttons for the iOS 26 layout bug.

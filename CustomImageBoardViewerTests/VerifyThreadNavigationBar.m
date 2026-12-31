@@ -5,9 +5,11 @@
 //
 
 #import <XCTest/XCTest.h>
+#import <objc/message.h>
 #import "czzThreadViewController.h"
 #import "czzHomeViewController.h"
 #import "czzThread.h"
+#import "CustomImageBoardViewer-Swift.h"
 
 @interface VerifyThreadNavigationBar : XCTestCase
 @end
@@ -56,10 +58,72 @@
     XCTAssertNotNil(advance.customView, @"advance shows the page number in a round button");
     XCTAssertTrue([advance.customView isKindOfClass:[UIButton class]],
                   @"advance button hosts a UIButton so it can show a number");
-    XCTAssertTrue([controller.toolbarItems containsObject:advance],
-                  @"advance with the page number belongs in the toolbar");
-    // Five actions (reply, star, subscribe, share, advance) and four spacers.
-    XCTAssertEqual(controller.toolbarItems.count, 9, @"five actions plus four spacers");
+    XCTAssertEqual(controller.toolbarItems.count, 1u,
+                   @"all toolbar controls share one grouped bar item so none can be clipped");
+    UIBarButtonItem *group = controller.toolbarItems.firstObject;
+    XCTAssertTrue([group.customView isKindOfClass:[UIStackView class]],
+                  @"the grouped item hosts a horizontal stack of controls");
+    UIStackView *stack = (UIStackView *)group.customView;
+    XCTAssertTrue([stack.arrangedSubviews containsObject:advance.customView],
+                  @"advance with the page number belongs in the toolbar group");
+}
+
+- (void)assertDownloadToolbarFitsWidth:(CGFloat)width {
+    czzThread *thread = [czzThread new];
+    thread.ID = 1;
+    thread.content = [[NSAttributedString alloc] initWithString:@"x"];
+    czzThreadViewController *controller = [czzThreadViewController new];
+    controller.thread = thread;
+
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
+    nav.toolbarHidden = NO;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, width, 852)];
+    window.rootViewController = nav;
+    [window makeKeyAndVisible];
+    [nav pushViewController:controller animated:NO];
+    [controller loadViewIfNeeded];
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(controller,
+                                           NSSelectorFromString(@"applyDownloadItemVisibility:"),
+                                           YES);
+    CIVPageButton *pageButton = (CIVPageButton *)[controller valueForKey:@"pageNumberButton"];
+    [pageButton setTitleText:@"12 / 50"];
+    [controller beginAppearanceTransition:YES animated:NO];
+    [controller endAppearanceTransition];
+    nav.toolbarHidden = NO;
+    [controller.view setNeedsLayout];
+    [controller.view layoutIfNeeded];
+    [nav.view setNeedsLayout];
+    [nav.view layoutIfNeeded];
+    [nav.toolbar layoutIfNeeded];
+    [window layoutIfNeeded];
+    [controller.view layoutIfNeeded];
+
+    XCTAssertEqual(nav.toolbarItems.count, 1u, @"toolbar should host one grouped item");
+    UIBarButtonItem *group = nav.toolbarItems.firstObject;
+    XCTAssertTrue([group.customView isKindOfClass:[UIStackView class]]);
+    UIStackView *stack = (UIStackView *)group.customView;
+    XCTAssertEqual(stack.arrangedSubviews.count, 6u,
+                   @"reply, star, subscribe, share, download and page jump should all be present");
+    CGFloat previousMaxX = -1;
+    for (UIView *view in stack.arrangedSubviews) {
+        CGRect rect = [view convertRect:view.bounds toView:window];
+        NSLog(@"TOOLBAR_GROUP width=%.1f frame=%@ item=%@", width, NSStringFromCGRect(rect), view.accessibilityLabel);
+        XCTAssertFalse(view.hidden, @"%@ must stay visible", view.accessibilityLabel);
+        XCTAssertGreaterThanOrEqual(rect.size.width, 43.99, @"%@ is compressed", view.accessibilityLabel);
+        XCTAssertGreaterThanOrEqual(rect.size.height, 43.99, @"%@ is too short to tap", view.accessibilityLabel);
+        XCTAssertGreaterThanOrEqual(rect.origin.x, -0.5, @"%@ is clipped on the left", view.accessibilityLabel);
+        XCTAssertLessThanOrEqual(CGRectGetMaxX(rect), width + 0.5,
+                                 @"%@ is clipped on the right", view.accessibilityLabel);
+        XCTAssertGreaterThanOrEqual(rect.origin.x, previousMaxX - 0.5,
+                                    @"%@ overlaps the previous toolbar button", view.accessibilityLabel);
+        previousMaxX = CGRectGetMaxX(rect);
+    }
+}
+
+- (void)testToolbarKeepsEveryButtonVisibleWhenDownloadActionIsShown {
+    [self assertDownloadToolbarFitsWidth:393];
+    [self assertDownloadToolbarFitsWidth:375];
+    [self assertDownloadToolbarFitsWidth:320];
 }
 
 @end

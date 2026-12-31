@@ -37,14 +37,21 @@
     ((void (*)(id, SEL, BOOL))objc_msgSend)(controller,
                                            NSSelectorFromString(@"applyDownloadItemVisibility:"),
                                            YES);
-    XCTAssertTrue([controller.toolbarItems containsObject:downloadItem],
-                  @"showing the download action should add it to the toolbar");
+    XCTAssertEqual(controller.toolbarItems.count, 1u,
+                   @"toolbar controls are hosted in one grouped item");
+    UIStackView *stack = (UIStackView *)controller.toolbarItems.firstObject.customView;
+    XCTAssertTrue([stack isKindOfClass:[UIStackView class]]);
+    XCTAssertTrue([stack.arrangedSubviews containsObject:downloadButton],
+                  @"showing the download action should add it to the toolbar group");
+    XCTAssertNotNil(downloadButton.superview);
 
     ((void (*)(id, SEL, BOOL))objc_msgSend)(controller,
                                            NSSelectorFromString(@"applyDownloadItemVisibility:"),
                                            NO);
-    XCTAssertFalse([controller.toolbarItems containsObject:downloadItem],
-                   @"hiding the download action should remove it from the toolbar");
+    XCTAssertFalse([stack.arrangedSubviews containsObject:downloadButton],
+                   @"hiding the download action should remove it from the toolbar group");
+    XCTAssertNil(downloadButton.superview,
+                 @"hidden download action must not keep occupying toolbar space");
 }
 
 @end

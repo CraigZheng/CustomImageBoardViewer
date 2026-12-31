@@ -478,6 +478,7 @@ final class CIVButton: UIButton {
 @objcMembers
 final class CIVToolbarButton: UIButton {
     private var showsBackground = false
+    private var iconOnly = false
 
     @objc(initWithTitle:systemImageName:target:action:)
     init(title: String, systemImageName: String?, target: Any?, action: Selector?) {
@@ -538,6 +539,16 @@ final class CIVToolbarButton: UIButton {
         setNeedsLayout()
     }
 
+    /// Compact toolbars (very narrow widths) keep every action reachable as a
+    /// 44pt icon-only control instead of clipping or wrapping the action away.
+    @objc func setCompactIconOnly(_ compact: Bool) {
+        guard compact != iconOnly else { return }
+        iconOnly = compact
+        titleLabel?.isHidden = compact
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
     override var isHighlighted: Bool {
         didSet {
             alpha = isHighlighted ? 0.65 : (isEnabled ? 1 : 0.4)
@@ -558,6 +569,15 @@ final class CIVToolbarButton: UIButton {
             titleLabel.frame = bounds
             return
         }
+        if iconOnly || titleLabel.isHidden || (titleLabel.text?.isEmpty ?? true) {
+            let iconSize = CGSize(width: 22, height: 22)
+            imageView.frame = CGRect(x: (bounds.width - iconSize.width) / 2,
+                                     y: (bounds.height - iconSize.height) / 2,
+                                     width: iconSize.width,
+                                     height: iconSize.height)
+            titleLabel.frame = .zero
+            return
+        }
         let iconSize = CGSize(width: 22, height: 22)
         let titleSize = titleLabel.sizeThatFits(CGSize(width: max(1, bounds.width), height: CGFloat.greatestFiniteMagnitude))
         let spacing: CGFloat = 2
@@ -568,15 +588,28 @@ final class CIVToolbarButton: UIButton {
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
+        if iconOnly {
+            return CGSize(width: 44, height: max(44, size.height))
+        }
         let titleSize = titleLabel?.sizeThatFits(CGSize(width: size.width, height: size.height)) ?? .zero
         let width = imageView?.image == nil ? max(44, titleSize.width + 12) : max(44, titleSize.width + 12)
         return CGSize(width: width, height: max(44, size.height))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        if iconOnly {
+            return CGSize(width: 44, height: 44)
+        }
+        return super.intrinsicContentSize
     }
 }
 
 @objcMembers
 final class CIVPageButton: UIButton {
     private var widthConstraint: NSLayoutConstraint?
+    private var fullTitle: String = "1"
+    private var showsChevron: Bool = true
+    private var compactLayout: Bool = false
 
     @objc(initWithTitle:)
     init(title: String) {
@@ -586,11 +619,6 @@ final class CIVPageButton: UIButton {
         config.baseBackgroundColor = CIVPalette.accentSoft()
         config.baseForegroundColor = CIVPalette.accentInk()
         config.cornerStyle = .capsule
-        config.image = CIVIcon.image(systemName: "chevron.down", pointSize: 11, weight: .semibold)
-        config.imagePlacement = .trailing
-        config.imagePadding = 4
-        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-        config.title = title
         config.titleLineBreakMode = .byClipping
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
@@ -603,12 +631,12 @@ final class CIVPageButton: UIButton {
         titleLabel?.adjustsFontForContentSizeCategory = true
         tintColor = CIVPalette.accentInk()
         heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        // Toolbar item wrappers on iOS 26 compress configuration buttons to the
-        // minimum width, wrapping the page count. Pin an explicit compact width
-        // so the pill always stays readable inside the toolbar.
-        updateWidthConstraint(for: title)
+        fullTitle = title
         accessibilityLabel = title
         accessibilityTraits = .button
+        // Toolbar items compress configuration buttons to the minimum width, so
+        // pin an explicit pill width based on the current title.
+        applyConfiguration()
     }
 
     required init?(coder: NSCoder) {
@@ -616,33 +644,70 @@ final class CIVPageButton: UIButton {
     }
 
     @objc func setTitleText(_ title: String) {
-        var updated = configuration
-        updated?.title = title
-        configuration = updated
-        updateWidthConstraint(for: title)
+        fullTitle = title
+        applyConfiguration()
         accessibilityLabel = title
-        invalidateIntrinsicContentSize()
     }
 
     /// A page counter that only reports the current page stays visually calm:
     /// no chevron and a static-text accessibility trait.
     @objc func setShowsChevron(_ showsChevron: Bool) {
-        var updated = configuration
-        updated?.image = showsChevron
+        self.showsChevron = showsChevron
+        accessibilityTraits = showsChevron ? .button : .staticText
+        applyConfiguration()
+    }
+
+    @objc func setCompactLayout(_ compact: Bool) {
+        guard compactLayout != compact else { return }
+        compactLayout = compact
+        applyConfiguration()
+    }
+
+    /// Width the pill needs in the normal (non-compact) toolbar, regardless of
+    /// which layout is currently active. Used to decide whether compaction is needed.
+    @objc func normalLayoutWidth() -> CGFloat {
+        let titleWidth = (fullTitle as NSString).size(withAttributes: [.font: CIVTypography.smallButton()]).width
+        let imageWidth: CGFloat = showsChevron ? 15 : 0
+        return max(64, ceil(titleWidth + imageWidth + 24 + 8))
+    }
+
+    private func displayedTitle() -> String {
+        guard compactLayout else { return fullTitle }
+        let trimmed = fullTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = trimmed.components(separatedBy: " / ").first ?? trimmed
+        if let digits = head.range(of: "\\d+", options: .regularExpression) {
+            return String(head[digits])
+        }
+        return head.components(separatedBy: " ").first ?? head
+    }
+
+    private func applyConfiguration() {
+        var updated = configuration ?? UIButton.Configuration.filled()
+        let title = displayedTitle()
+        let imageShown = showsChevron && !compactLayout
+        updated.title = title
+        updated.image = imageShown
             ? CIVIcon.image(systemName: "chevron.down", pointSize: 11, weight: .semibold)
             : nil
-        updated?.imagePadding = showsChevron ? 4 : 0
+        updated.imagePlacement = .trailing
+        updated.imagePadding = imageShown ? 4 : 0
+        updated.contentInsets = compactLayout
+            ? NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+            : NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         configuration = updated
-        let title = updated?.title ?? titleLabel?.text ?? ""
-        updateWidthConstraint(for: title)
-        accessibilityTraits = showsChevron ? .button : .staticText
+        updateWidthConstraint(for: title, imageShown: imageShown)
         invalidateIntrinsicContentSize()
     }
 
-    private func updateWidthConstraint(for title: String) {
+    private func updateWidthConstraint(for title: String, imageShown: Bool) {
         let titleWidth = (title as NSString).size(withAttributes: [.font: CIVTypography.smallButton()]).width
-        let imageWidth: CGFloat = configuration?.image == nil ? 0 : 15
-        let width = max(64, ceil(titleWidth + imageWidth + 24 + 8))
+        let imageWidth: CGFloat = imageShown ? 15 : 0
+        let width: CGFloat
+        if compactLayout {
+            width = max(44, ceil(titleWidth + imageWidth + 16 + 4))
+        } else {
+            width = max(64, ceil(titleWidth + imageWidth + 24 + 8))
+        }
         if let widthConstraint {
             widthConstraint.constant = width
         } else {
@@ -660,16 +725,7 @@ final class CIVPageButton: UIButton {
     }
 
     private func refreshForContentSizeCategory() {
-        guard var updated = configuration else { return }
-        let title = updated.title ?? titleLabel?.text ?? ""
-        updated.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var outgoing = incoming
-            outgoing.font = CIVTypography.smallButton()
-            return outgoing
-        }
-        configuration = updated
-        updateWidthConstraint(for: title)
-        invalidateIntrinsicContentSize()
+        applyConfiguration()
     }
 
     @objc func setPage(current: Int, total: Int) {

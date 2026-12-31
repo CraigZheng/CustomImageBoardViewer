@@ -53,6 +53,17 @@ static const CGFloat kCIVBarButtonSide = 36.0;
 
 @end
 
+@implementation CIVComponentBarButtonItem
+
+- (void)setEnabled:(BOOL)enabled {
+    [super setEnabled:enabled];
+    if ([self.customView isKindOfClass:[UIControl class]]) {
+        [(UIControl *)self.customView setEnabled:enabled];
+    }
+}
+
+@end
+
 @implementation UIViewController (CIVBarButtonLayout)
 
 - (void)civ_sanitizeBarButtonLayout {

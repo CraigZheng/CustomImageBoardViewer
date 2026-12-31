@@ -58,10 +58,19 @@
 @property (strong, nonatomic) UIBarButtonItem *downloadBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *replyBarButtonItem;
 @property (strong, nonatomic) UIBarButtonItem *shareBarButtonItem;
+@property (strong, nonatomic) CIVToolbarButton *replyControl;
+@property (strong, nonatomic) CIVToolbarButton *starControl;
+@property (strong, nonatomic) CIVToolbarButton *shareControl;
+@property (strong, nonatomic) UIBarButtonItem *starBarButtonItem;
 @property (strong, nonatomic) CIVToolbarButton *subscribeControl;
 @property (strong, nonatomic) UIBarButtonItem *subscribeBarButtonItem;
 @property (assign, nonatomic) BOOL downloadBarButtonItemShown;
 @property (strong, nonatomic) CIVPageButton *pageNumberButton;
+@property (strong, nonatomic) UIBarButtonItem *toolbarGroupItem;
+@property (strong, nonatomic) UIStackView *toolbarStackView;
+@property (strong, nonatomic) NSLayoutConstraint *toolbarStackWidthConstraint;
+@property (strong, nonatomic) NSLayoutConstraint *replyMinWidthConstraint;
+@property (assign, nonatomic) BOOL toolbarCompactLayout;
 @property (strong, nonatomic) UIStackView *navTitleStack;
 @property (strong, nonatomic) UILabel *navTitleLabel;
 @property (strong, nonatomic) UILabel *navSubtitleLabel;
@@ -118,23 +127,28 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 
   CIVToolbarButton *replyControl = [[CIVToolbarButton alloc] initWithTitle:@"回复" systemImageName:@"arrowshape.turn.up.left" target:self action:@selector(replyAction:)];
   [replyControl setAccentStyle:YES];
-  [replyControl.widthAnchor constraintGreaterThanOrEqualToConstant:72].active = YES;
-  UIBarButtonItem *reply = [[UIBarButtonItem alloc] initWithCustomView:replyControl];
+  self.replyControl = replyControl;
+  self.replyMinWidthConstraint = [replyControl.widthAnchor constraintGreaterThanOrEqualToConstant:72];
+  self.replyMinWidthConstraint.active = YES;
+  UIBarButtonItem *reply = [[CIVComponentBarButtonItem alloc] initWithCustomView:replyControl];
   reply.accessibilityLabel = @"回复";
   self.replyBarButtonItem = reply;
 
   CIVToolbarButton *starControl = [[CIVToolbarButton alloc] initWithTitle:@"收藏" systemImageName:@"star" target:self action:@selector(starAction:)];
   [starControl setImage:[UIImage imageNamed:@"star.png"] forState:UIControlStateNormal];
-  UIBarButtonItem *star = [[UIBarButtonItem alloc] initWithCustomView:starControl];
+  self.starControl = starControl;
+  UIBarButtonItem *star = [[CIVComponentBarButtonItem alloc] initWithCustomView:starControl];
   star.accessibilityLabel = @"收藏";
+  self.starBarButtonItem = star;
 
   CIVToolbarButton *uploadControl = [[CIVToolbarButton alloc] initWithTitle:@"分享" systemImageName:@"square.and.arrow.up" target:self action:@selector(shareAction:)];
-  UIBarButtonItem *upload = [[UIBarButtonItem alloc] initWithCustomView:uploadControl];
+  self.shareControl = uploadControl;
+  UIBarButtonItem *upload = [[CIVComponentBarButtonItem alloc] initWithCustomView:uploadControl];
   upload.accessibilityLabel = @"分享";
   self.shareBarButtonItem = upload;
 
   CIVToolbarButton *subscribeControl = [[CIVToolbarButton alloc] initWithTitle:@"订阅" systemImageName:@"bell" target:self action:@selector(subscribeAction:)];
-  UIBarButtonItem *subscribe = [[UIBarButtonItem alloc] initWithCustomView:subscribeControl];
+  UIBarButtonItem *subscribe = [[CIVComponentBarButtonItem alloc] initWithCustomView:subscribeControl];
   subscribe.accessibilityLabel = @"订阅";
   self.subscribeControl = subscribeControl;
   self.subscribeBarButtonItem = subscribe;
@@ -146,7 +160,7 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   self.pageNumberButton = pageButton;
   // Keep a strong reference before building the array: a weak property would read
   // back nil here because nothing else retains the item yet.
-  UIBarButtonItem *advance = [[UIBarButtonItem alloc] initWithCustomView:pageButton];
+  UIBarButtonItem *advance = [[CIVComponentBarButtonItem alloc] initWithCustomView:pageButton];
   self.jumpBarButtonItem = advance;
   self.starButton = star;
 
@@ -156,9 +170,31 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   downloadControl.accessibilityLabel = @"一键到底";
   self.downloadControl = downloadControl;
   self.massiveDownloadButton = downloadControl;
-  UIBarButtonItem *download = [[UIBarButtonItem alloc] initWithCustomView:downloadControl];
+  UIBarButtonItem *download = [[CIVComponentBarButtonItem alloc] initWithCustomView:downloadControl];
   download.accessibilityLabel = @"一键到底";
   self.downloadBarButtonItem = download;
+
+  // iOS 26 gives every custom-view bar item wrapper ~22pt of horizontal
+  // spacing. Six items therefore overflow a 393pt toolbar and clip the page
+  // button. Host all controls inside one stack view bar item so the group gets
+  // one wrapper and the controls share the available width.
+  UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    replyControl,
+    starControl,
+    subscribeControl,
+    uploadControl,
+    pageButton
+  ]];
+  stack.axis = UILayoutConstraintAxisHorizontal;
+  stack.alignment = UIStackViewAlignmentCenter;
+  stack.distribution = UIStackViewDistributionEqualSpacing;
+  stack.spacing = 2;
+  stack.translatesAutoresizingMaskIntoConstraints = NO;
+  self.toolbarStackView = stack;
+  self.toolbarStackWidthConstraint = [stack.widthAnchor constraintEqualToConstant:MAX(0, CGRectGetWidth([[UIScreen mainScreen] bounds]) - 22)];
+  self.toolbarStackWidthConstraint.active = YES;
+  [stack.heightAnchor constraintEqualToConstant:44].active = YES;
+  self.toolbarGroupItem = [[UIBarButtonItem alloc] initWithCustomView:stack];
 
   [self applyDownloadItemVisibility:NO];
 
@@ -260,27 +296,61 @@ static CGFloat const kThreadContainerTrailingInset = 8;
     return;
   }
   self.downloadBarButtonItemShown = visible;
-  UIBarButtonItem *(^flex)(void) = ^UIBarButtonItem *(void) {
-    return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
-  };
-  NSMutableArray<UIBarButtonItem *> *items = [NSMutableArray arrayWithObjects:
-                                              self.replyBarButtonItem,
-                                              flex(),
-                                              self.starButton,
-                                              flex(),
-                                              self.subscribeBarButtonItem,
-                                              flex(),
-                                              self.shareBarButtonItem,
-                                              flex(),
-                                              nil];
   if (visible) {
-    [items addObject:self.downloadBarButtonItem];
-    [items addObject:flex()];
+    if (self.downloadControl.superview != self.toolbarStackView) {
+      [self.toolbarStackView insertArrangedSubview:self.downloadControl atIndex:4];
+    }
+  } else if (self.downloadControl.superview == self.toolbarStackView) {
+    [self.toolbarStackView removeArrangedSubview:self.downloadControl];
+    [self.downloadControl removeFromSuperview];
   }
-  [items addObject:self.jumpBarButtonItem];
-  self.toolbarItems = items;
+  self.toolbarItems = @[self.toolbarGroupItem];
   if (self.navigationController && self.isViewLoaded) {
-    self.navigationController.toolbarItems = items;
+    self.navigationController.toolbarItems = self.toolbarItems;
+  }
+  [self updateToolbarGroupLayout];
+}
+
+- (void)updateToolbarGroupLayout {
+  if (!self.toolbarStackView || !self.toolbarStackWidthConstraint) {
+    return;
+  }
+  CGFloat toolbarWidth = self.navigationController.toolbar.bounds.size.width;
+  if (toolbarWidth <= 0 && self.view.window) {
+    toolbarWidth = self.view.window.bounds.size.width;
+  }
+  if (toolbarWidth <= 0) {
+    toolbarWidth = self.view.bounds.size.width;
+  }
+  if (toolbarWidth <= 0) {
+    return;
+  }
+  // One custom view bar item receives ~11pt of wrapper inset on each side.
+  CGFloat available = MAX(44, toolbarWidth - 22);
+  CGSize unconstrained = CGSizeMake(CGFLOAT_MAX, 44);
+  CGFloat replyWidth = MAX(72, [self.replyControl sizeThatFits:unconstrained].width);
+  CGFloat starWidth = MAX(44, [self.starControl sizeThatFits:unconstrained].width);
+  CGFloat subscribeWidth = MAX(44, [self.subscribeControl sizeThatFits:unconstrained].width);
+  CGFloat shareWidth = MAX(44, [self.shareControl sizeThatFits:unconstrained].width);
+  CGFloat downloadWidth = self.downloadBarButtonItemShown
+      ? MAX(44, [self.downloadControl sizeThatFits:unconstrained].width)
+      : 0;
+  CGFloat pageWidth = [self.pageNumberButton normalLayoutWidth];
+  NSInteger itemCount = self.downloadBarButtonItemShown ? 6 : 5;
+  CGFloat required = replyWidth + starWidth + subscribeWidth + shareWidth + downloadWidth + pageWidth;
+  CGFloat minimumSpacing = 2 * (itemCount - 1);
+  BOOL compact = required + minimumSpacing > available + 0.5;
+  if (compact != self.toolbarCompactLayout) {
+    self.toolbarCompactLayout = compact;
+    for (CIVToolbarButton *control in @[self.replyControl, self.starControl, self.subscribeControl, self.shareControl, self.downloadControl]) {
+      [control setCompactIconOnly:compact];
+    }
+    self.replyMinWidthConstraint.constant = compact ? 44 : 72;
+    [self.pageNumberButton setCompactLayout:compact];
+  }
+  self.toolbarStackView.spacing = compact ? 0 : 2;
+  if (fabs(self.toolbarStackWidthConstraint.constant - available) > 0.5) {
+    self.toolbarStackWidthConstraint.constant = available;
   }
 }
 
@@ -350,6 +420,7 @@ static CGFloat const kThreadContainerTrailingInset = 8;
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self updateThreadTableBottomInsets];
+    [self updateToolbarGroupLayout];
 }
 
 - (void)updateImageManagerVisibility {
@@ -467,6 +538,7 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   [self updateNavigationTitle];
   [self updateSubscribeButton];
   [self.threadTableViewManager reloadData];
+  [self updateToolbarGroupLayout];
 }
 
 - (void)updateSubscribeButton {
@@ -476,6 +548,7 @@ static CGFloat const kThreadContainerTrailingInset = 8;
   [self.subscribeControl setIcon:[CIVIcon imageWithSystemName:subscribed ? @"bell.fill" : @"bell" pointSize:18 weight:UIImageSymbolWeightMedium]];
   self.subscribeBarButtonItem.accessibilityLabel = subscribed ? @"取消订阅" : @"订阅";
   self.subscribeControl.accessibilityLabel = self.subscribeBarButtonItem.accessibilityLabel;
+  [self updateToolbarGroupLayout];
 }
 
 - (void)subscribeAction:(id)sender {
