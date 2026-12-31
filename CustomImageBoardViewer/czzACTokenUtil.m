@@ -24,6 +24,7 @@ NSString * const cookieName = @"userhash";
         NSHTTPCookiePath: @"/",
         NSHTTPCookieName: cookieName,
         NSHTTPCookieValue: value ?: @"",
+        NSHTTPCookieSecure: @([[url scheme].lowercaseString isEqualToString:@"https"]),
         NSHTTPCookieExpires: [NSDate dateWithTimeIntervalSinceNow:60 * 60 * 24 * 365] // Valid for a long time.
     } mutableCopy];
     NSString *trimmedComment = [comment stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];

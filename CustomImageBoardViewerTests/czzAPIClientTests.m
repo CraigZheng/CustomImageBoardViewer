@@ -285,6 +285,31 @@ static NSMutableArray<NSURLRequest *> *sAPIRequests;
     XCTAssertFalse([ac[@"image_host"] containsString:@"fastmirror"]);
 }
 
+- (void)testDefaultConfigurationAndBundleRejectCleartextNetworking {
+    NSBundle *appBundle = [NSBundle bundleForClass:NSClassFromString(@"czzHomeViewController")];
+    NSString *path = [appBundle pathForResource:@"default_configuration" ofType:@"json"];
+    XCTAssertNotNil(path);
+    NSArray *configurations = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path]
+                                                              options:0
+                                                                error:nil];
+    NSMutableArray<NSString *> *cleartextValues = [NSMutableArray new];
+    for (NSDictionary *configuration in configurations) {
+        for (id key in configuration) {
+            id value = configuration[key];
+            if ([value isKindOfClass:[NSString class]] &&
+                [(NSString *)value hasPrefix:@"http://"]) {
+                [cleartextValues addObject:[NSString stringWithFormat:@"%@=%@", key, value]];
+            }
+        }
+    }
+    XCTAssertEqual(cleartextValues.count, 0u, @"default configuration contains HTTP URLs: %@", cleartextValues);
+
+    NSDictionary *info = appBundle.infoDictionary;
+    NSDictionary *ats = info[@"NSAppTransportSecurity"];
+    XCTAssertFalse([ats[@"NSAllowsArbitraryLoads"] boolValue],
+                   @"the app must not enable blanket arbitrary loads");
+}
+
 - (void)testCDNConfigurationSelectionAndFallback {
     NSData *data = [self fixtureDataNamed:@"nmbxd1-getCdnPath" directory:@"api-fixtures/responses"];
     XCTAssertNotNil(data);

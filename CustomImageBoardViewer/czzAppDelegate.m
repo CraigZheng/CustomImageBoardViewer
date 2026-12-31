@@ -8,8 +8,6 @@
 
 #import "czzAppDelegate.h"
 #import "czzNavigationController.h"
-#import "czzBlacklistDownloader.h"
-#import "czzBlacklist.h"
 #import "Toast+UIView.h"
 #import "SMXMLDocument.h"
 #import "czzSettingsCentre.h"
@@ -24,7 +22,7 @@
 #import <WatchConnectivity/WatchConnectivity.h>
 #import "CustomImageBoardViewer-Swift.h"
 
-@interface czzAppDelegate()<czzBlacklistDownloaderDelegate, czzHomeViewManagerDelegate, WCSessionDelegate>
+@interface czzAppDelegate()<czzHomeViewManagerDelegate, WCSessionDelegate>
 @property czzSettingsCentre *settingsCentre;
 @property NSInteger userInterfaceStyle;
 @end
@@ -91,11 +89,6 @@
 							
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
-    // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-    czzBlacklistDownloader *blacklistDownloader = [czzBlacklistDownloader new];
-    blacklistDownloader.delegate = self;
-    [blacklistDownloader downloadBlacklist];
-    
     if (@available(iOS 13.0, *) && self.window.traitCollection.userInterfaceStyle != self.userInterfaceStyle) {
         [[czzHomeViewManager sharedManager] reloadData];
         [[NSNotificationCenter defaultCenter] postNotificationName:settingsChangedNotification
@@ -169,14 +162,6 @@
 
 -(NSString *)vendorID {
     return [UIDevice currentDevice].identifierForVendor.UUIDString;
-}
-
-#pragma mark czzBlacklistDownloader delegate
--(void)downloadSuccess:(BOOL)success result:(NSSet *)blacklistEntities{
-    if (success){
-        [[czzBlacklist sharedInstance] setBlacklistEntities:blacklistEntities];
-    } else {
-    }
 }
 
 #pragma mark - access to app delegate etc.

@@ -11,9 +11,8 @@
 #import "czzSettingsCentre.h"
 #import "czzAppDelegate.h"
 #import "czzACTokenUtil.h"
-#import "czzURLDownloader.h"
 
-@interface czzCookieManager() <czzURLDownloaderProtocol>
+@interface czzCookieManager()
 @property (nonatomic, strong) NSHTTPCookieStorage *cookieStorage;
 @property (nonatomic, strong) NSMutableArray *acCookies;
 @property (nonatomic, readonly) NSString *archiveFilePath;
@@ -23,55 +22,59 @@
 
 @implementation czzCookieManager
 
-//http://ano-zhai-so.n1.yun.tf:8999/Home/Api/getCookie
 -(instancetype)init {
     self = [super init];
     if (self) {
         // On init, check the cache folder and files.
-        // Always make sure the archive file exists, and can be read when the phone is locked.
+        // Keep cookies unreadable before first unlock and exclude them from backups.
         NSFileManager *manager = [NSFileManager defaultManager];
         NSError *error;
         if (![manager fileExistsAtPath:self.cookieFolder]){
             [manager createDirectoryAtPath:self.cookieFolder
                withIntermediateDirectories:NO
-                                attributes:@{NSFileProtectionKey:NSFileProtectionNone}
+                                attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}
                                      error:nil];
             DDLogDebug(@"Create document folder: %@", self.cookieFolder);
         } else {
-            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionNone}
+            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}
                       ofItemAtPath:self.cookieFolder
                              error:&error];
         }
         if (error) {
             DLog(@"%@", error);
         }
+        NSURL *cookieFolderURL = [NSURL fileURLWithPath:self.cookieFolder isDirectory:YES];
+        [cookieFolderURL setResourceValue:@YES
+                                   forKey:NSURLIsExcludedFromBackupKey
+                                    error:&error];
+        if (error) {
+            DLog(@"%@", error);
+        }
         // In use file.
-        // Always make sure the archive file exists, and can be read when the phone is locked.
         if ([manager fileExistsAtPath:self.inUseFilePath]) {
-            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionNone}
+            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}
                       ofItemAtPath:self.inUseFilePath
                              error:&error];
         } else {
             DLog(@"Need to create cache file at path: %@", self.inUseFilePath);
             [[NSFileManager defaultManager] createFileAtPath:self.inUseFilePath
                                                     contents:nil
-                                                  attributes:@{NSFileProtectionKey:NSFileProtectionNone}];
+                                                  attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}];
         }
         // Archive file.
         if ([manager fileExistsAtPath:self.archiveFilePath]) {
-            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionNone}
+            [manager setAttributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}
                       ofItemAtPath:self.archiveFilePath
                              error:&error];
         } else {
             DLog(@"Need to create file at path: %@", self.archiveFilePath);
             [[NSFileManager defaultManager] createFileAtPath:self.archiveFilePath
                                                     contents:nil
-                                                  attributes:@{NSFileProtectionKey:NSFileProtectionNone}];
+                                                  attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication}];
         }
         
         self.archivedCookies = [NSMutableArray new];
         [self restoreArchivedCookies];
-        [self getCookieIfHungry];
         
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleDidEnterBackgroundNotification)
@@ -87,27 +90,13 @@
     [self saveCurrentState];
 }
 
--(void)getCookieIfHungry {
-  if (self.acCookies.count > 0) {
-    DDLogDebug(@"%s: no need for anymore cookies.", __PRETTY_FUNCTION__);
-    return;
-  }
-  DDLogDebug(@"current cookie empty, try to eat a cookie");
-  NSString *getCookieURLString = [[settingCentre bt_isle_host] stringByAppendingPathComponent:[NSString stringWithFormat:@"/Home/Api/getCookie?deviceid=%@", [UIDevice currentDevice].identifierForVendor.UUIDString]];
-  
-  czzURLDownloader *urlDownloader = [[czzURLDownloader alloc] initWithTargetURL:[NSURL URLWithString:getCookieURLString] delegate:self startNow:YES shouldUseDefaultCookit:NO];
-  [urlDownloader start];
-}
-
 -(void)setACCookie:(NSHTTPCookie *)cookie ForURL:(NSURL *)url {
     if (!cookie)
     {
         DDLogDebug(@"incoming cookie is nil");
         return;
     }
-    DDLogDebug(@"Set in use cookie:");
-    DDLogDebug(@"Cookie: %@", cookie);
-    DDLogDebug(@"URL: %@", url);
+    DDLogDebug(@"Set in use cookie %@ for host %@", cookie.name, cookie.domain);
     NSURL *storageURL = [self storageURLForCookie:cookie preferredURL:url];
     if (!storageURL) {
         DDLogDebug(@"Unable to derive a storage URL for cookie %@", cookie);
@@ -290,17 +279,6 @@
         candidate = [NSURL URLWithString:[settingCentre activeHost]];
     }
     return candidate.host.length ? candidate : nil;
-}
-
-#pragma mark - czzURLDownloaderDelegate
-- (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData {
-    NSString *result = [[NSString alloc] initWithData:downloadedData encoding:NSUTF8StringEncoding];
-    if (successed && [result containsString:@"ok"]) {
-        DDLogDebug(@"I ate a cookie!");
-    } else {
-        DDLogDebug(@"can't find a cookie to eat!");
-    }
-
 }
 
 #pragma mark - Getters
