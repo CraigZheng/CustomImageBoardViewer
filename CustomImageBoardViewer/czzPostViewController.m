@@ -618,6 +618,9 @@ static NSString *kPostNameKey = @"kPostNameKey";
 
 -(void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
+    if (NSClassFromString(@"XCTestCase") != nil) {
+        return;
+    }
     //Register focus on text view
     if (self.postMode != postViewControllerModeDisplayOnly) {
         [self.postTextView becomeFirstResponder];

@@ -17,6 +17,7 @@
 
 @interface CZMassiveURLProtocol : NSURLProtocol
 + (void)setDelay:(NSTimeInterval)delay;
++ (void)setResponseBuilder:(NSData *(^)(NSURLRequest *request))builder;
 + (void)reset;
 @end
 
@@ -25,12 +26,19 @@
 @end
 
 static NSTimeInterval sMassiveDelay = 0;
+static NSData *(^sMassiveResponseBuilder)(NSURLRequest *request) = nil;
 
 @implementation CZMassiveURLProtocol
 + (BOOL)canInitWithRequest:(NSURLRequest *)request { return request.URL.scheme.length > 0; }
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
 + (void)setDelay:(NSTimeInterval)delay { sMassiveDelay = delay; }
-+ (void)reset { sMassiveDelay = 0; }
++ (void)setResponseBuilder:(NSData *(^)(NSURLRequest *))builder {
+    sMassiveResponseBuilder = [builder copy];
+}
++ (void)reset {
+    sMassiveDelay = 0;
+    sMassiveResponseBuilder = nil;
+}
 - (void)startLoading {
     NSURLRequest *request = self.request;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sMassiveDelay * NSEC_PER_SEC)),
@@ -38,7 +46,9 @@ static NSTimeInterval sMassiveDelay = 0;
         if (self.stopped) {
             return;
         }
-        NSData *data = [@"{\"id\":52752005,\"ReplyCount\":100,\"Replies\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *data = sMassiveResponseBuilder
+            ? sMassiveResponseBuilder(request)
+            : [@"{\"id\":52752005,\"ReplyCount\":100,\"Replies\":[]}" dataUsingEncoding:NSUTF8StringEncoding];
         NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:request.URL
                                                                   statusCode:200
                                                                  HTTPVersion:@"HTTP/1.1"
@@ -103,6 +113,8 @@ static NSTimeInterval sMassiveDelay = 0;
 @interface czzMassiveThreadDownloaderTest : XCTestCase <czzMassiveThreadDownloaderDelegate>
 @property (nonatomic, strong) czzMassiveThreadDownloader *massiveDownloader;
 @property (nonatomic, strong) XCTestExpectation *expectation;
+@property (nonatomic, assign) NSInteger expectedReplyCount;
+@property (nonatomic, assign) NSInteger expectedPageCount;
 @end
 
 @implementation czzMassiveThreadDownloaderTest
@@ -118,30 +130,86 @@ static NSTimeInterval sMassiveDelay = 0;
 }
 
 - (void)testMassiveDownloader {
-    self.expectation = [self expectationWithDescription:@""];
-    // Use thie thread: 4214593
-    self.massiveDownloader = [[czzMassiveThreadDownloader alloc] initWithForum:nil
-                                                                     andThread:[[czzThread alloc] initWithParentID:4214593]];
+    [CZMassiveURLProtocol reset];
+    NSInteger pageSize = MAX(1, settingCentre.response_per_page);
+    self.expectedReplyCount = pageSize * 3 + 9;
+    self.expectedPageCount = 4;
+    NSInteger totalReplies = self.expectedReplyCount;
+    [CZMassiveURLProtocol setResponseBuilder:^NSData *(NSURLRequest *request) {
+        NSInteger page = 1;
+        NSString *path = request.URL.path;
+        NSRange pageRange = [path rangeOfString:@"/page/"];
+        if (pageRange.location != NSNotFound) {
+            page = MAX(1, [[path substringFromIndex:NSMaxRange(pageRange)] integerValue]);
+        } else {
+            NSURLComponents *components = [NSURLComponents componentsWithURL:request.URL resolvingAgainstBaseURL:NO];
+            for (NSURLQueryItem *item in components.queryItems) {
+                if ([item.name isEqualToString:@"page"]) {
+                    page = MAX(1, item.value.integerValue);
+                    break;
+                }
+            }
+        }
+        NSInteger start = (page - 1) * pageSize;
+        NSInteger count = MIN(pageSize, MAX(0, totalReplies - start));
+        NSMutableArray *replies = [NSMutableArray new];
+        for (NSInteger index = 0; index < count; index++) {
+            NSInteger replyID = 700000 + start + index;
+            [replies addObject:@{
+                @"id": @(replyID),
+                @"fid": @4,
+                @"ReplyCount": @0,
+                @"content": [NSString stringWithFormat:@"reply-%ld", (long)replyID],
+                @"user_hash": @"abc1234",
+                @"name": @"无名氏",
+                @"title": @"无标题"
+            }];
+        }
+        NSDictionary *parent = @{
+            @"id": @4214593,
+            @"fid": @4,
+            @"ReplyCount": @(totalReplies),
+            @"content": @"parent",
+            @"user_hash": @"abc1234",
+            @"name": @"无名氏",
+            @"title": @"无标题",
+            @"Replies": replies
+        };
+        return [NSJSONSerialization dataWithJSONObject:parent options:0 error:nil];
+    }];
+
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.protocolClasses = @[[CZMassiveURLProtocol class]];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
+
+    czzThread *parent = [czzThread new];
+    parent.ID = 4214593;
+    parent.responseCount = totalReplies;
+    self.massiveDownloader = [[czzMassiveThreadDownloader alloc] initWithForum:nil andThread:parent];
     self.massiveDownloader.delegate = self;
+    [self.massiveDownloader setValue:session forKey:@"session"];
+    self.expectation = [self expectationWithDescription:@"massive downloader pages"];
     [self.massiveDownloader start];
-    [self waitForExpectationsWithTimeout:120 handler:nil];
+    [self waitForExpectations:@[self.expectation] timeout:5.0];
+    [session invalidateAndCancel];
+    [CZMassiveURLProtocol reset];
 }
 
 #pragma mark - czzMassiveThreadDownloaderDelegate
 - (void)threadDownloaderDownloadUpdated:(czzThreadDownloader *)downloader progress:(CGFloat)progress {
-    XCTAssert(downloader.parentThread.responseCount == 66);
+    XCTAssertEqual(downloader.parentThread.responseCount, self.expectedReplyCount);
 }
 
 - (void)pageNumberUpdated:(NSInteger)currentPage allPage:(NSInteger)allPage {
     DLog(@"%ld - %ld - %ld", (long)currentPage, (long)allPage, (long)self.massiveDownloader.pageNumber);
     XCTAssert(currentPage == self.massiveDownloader.pageNumber);
-    XCTAssert(allPage == 4);
+    XCTAssertEqual(allPage, self.expectedPageCount);
 }
 
 - (void)massiveDownloader:(czzMassiveThreadDownloader *)downloader success:(BOOL)success downloadedThreads:(NSArray *)threads errors:(NSArray *)errors {
     XCTAssert(success);
-    XCTAssert(threads.count == downloader.parentThread.responseCount);
-    XCTAssert(errors.count == 0);
+    XCTAssertEqual(threads.count, (NSUInteger)self.expectedReplyCount);
+    XCTAssertEqual(errors.count, 0u);
     [self.expectation fulfill];
 }
 

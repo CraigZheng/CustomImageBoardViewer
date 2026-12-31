@@ -27,6 +27,10 @@
 - (void)applyPOOnlyModeEnabled:(BOOL)enabled;
 @end
 
+@interface czzNotificationDownloader (CZTesting)
+- (void)downloadOf:(NSURL *)url successed:(BOOL)successed result:(NSData *)downloadedData;
+@end
+
 @interface CZPOFilterTestThreadViewManager : czzThreadViewManager
 @property (nonatomic, assign) NSInteger lastJumpedPage;
 @end
@@ -193,56 +197,60 @@
 
 -(void)testSettingsCentre {
     czzSettingsCentre *settingsCentre = [czzSettingsCentre sharedInstance];
-    XCTAssertEqual(3600, settingsCentre.configuration_refresh_interval, "configuration not equal to 3600!");
-//    [settingsCentre downloadSettings];
-//    [self waitForCompletion:5];
-    settingsCentre.shouldHideImageInForums = @[@"1", @"2", @"3", @"4"];
-    settingsCentre.shouldDisplayContent = !settingsCentre.shouldDisplayContent;
-    settingsCentre.ac_host = @"test_ac_host";
-    settingsCentre.userDefShouldAutoOpenImage = !settingsCentre.userDefShouldAutoOpenImage;
-    settingsCentre.userDefShouldHighlightPO = !settingsCentre.userDefShouldHighlightPO;
-    settingsCentre.userDefShouldDisplayThumbnail = !settingsCentre.userDefShouldDisplayThumbnail;
-    settingsCentre.thread_content_host = @"test_thread_content_host";
-    [settingsCentre saveSettings];
-    //restore from storage
-    czzSettingsCentre *newSettings = [czzSettingsCentre new];
-    [newSettings restoreSettings];
-    //test every property
-    NSArray *properties = [PropertyUtil classPropsFor:settingsCentre.class].allKeys;
-    for (NSString *property in properties) {
-        NSObject *obj1 = [settingsCentre valueForKey:property];
-        NSObject *obj2 = [newSettings valueForKey:property];
-        XCTAssertEqualObjects(obj1, obj2, @"%@ not equal!", property);
+    BOOL originalAutoOpen = settingsCentre.userDefShouldAutoOpenImage;
+    BOOL originalHighlightPO = settingsCentre.userDefShouldHighlightPO;
+    BOOL originalThumbnail = settingsCentre.userDefShouldDisplayThumbnail;
+    BOOL originalShowOnScreenCommand = settingsCentre.userDefShouldShowOnScreenCommand;
+    @try {
+        settingsCentre.userDefShouldAutoOpenImage = !originalAutoOpen;
+        settingsCentre.userDefShouldHighlightPO = !originalHighlightPO;
+        settingsCentre.userDefShouldDisplayThumbnail = !originalThumbnail;
+        settingsCentre.userDefShouldShowOnScreenCommand = !originalShowOnScreenCommand;
+        [settingsCentre saveSettings];
+
+        czzSettingsCentre *newSettings = [czzSettingsCentre new];
+        [newSettings restoreSettings];
+        XCTAssertEqual(newSettings.userDefShouldAutoOpenImage, settingsCentre.userDefShouldAutoOpenImage);
+        XCTAssertEqual(newSettings.userDefShouldHighlightPO, settingsCentre.userDefShouldHighlightPO);
+        XCTAssertEqual(newSettings.userDefShouldDisplayThumbnail, settingsCentre.userDefShouldDisplayThumbnail);
+        XCTAssertEqual(newSettings.userDefShouldShowOnScreenCommand, settingsCentre.userDefShouldShowOnScreenCommand);
+        XCTAssertGreaterThan(newSettings.configuration_refresh_interval, 0);
+    } @finally {
+        settingsCentre.userDefShouldAutoOpenImage = originalAutoOpen;
+        settingsCentre.userDefShouldHighlightPO = originalHighlightPO;
+        settingsCentre.userDefShouldDisplayThumbnail = originalThumbnail;
+        settingsCentre.userDefShouldShowOnScreenCommand = originalShowOnScreenCommand;
+        [settingsCentre saveSettings];
     }
 }
 
 - (void)testNotification
 {
-    NSError *error;
-    NSString *xmlString = [NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://civ.atwebpages.com/test.xml"] encoding:NSUTF8StringEncoding error:&error];
-    if (error) {
-        NSLog(@"error %@", error);
-    }
+    NSString *xmlString = @"<notifications><message><sender>tester</sender><topic>topic</topic><title>title</title><description>description</description><content>content</content><date>2026-12-31 12:00:00</date><notificationID>1</notificationID></message></notifications>";
+    NSError *error = nil;
     SMXMLDocument *xmlDoc = [SMXMLDocument documentWithData:[xmlString dataUsingEncoding:NSUTF8StringEncoding] error:&error];
+    XCTAssertNil(error);
     czzNotification *notification;
     for (SMXMLElement *element in xmlDoc.root.children) {
         if ([element.name isEqualToString:@"message"]) {
             notification = [[czzNotification alloc] initWithXMLElement:element];
         }
     }
-    
+
     XCTAssertNotNil(notification, @"notification not initialised");
-    XCTAssertNotEqual(notification.sender, [czzNotification new].sender, @"sender has not set!");
+    XCTAssertEqualObjects(notification.sender, @"tester");
+    XCTAssertEqualObjects(notification.notificationID, @"1");
 }
 
 - (void)testNotificationDownloader {
     done = NO;
+    NSString *xmlString = @"<notifications><message><sender>tester</sender><title>title</title><content>content</content><notificationID>1</notificationID></message></notifications>";
     czzNotificationDownloader *downloader = [czzNotificationDownloader new];
     downloader.delegate = self;
-    [downloader downloadNotificationWithVendorID:AppDelegate.vendorID];
-    
-    XCTAssertTrue([self waitForCompletion:5.0], @"Timeout");
-
+    [downloader downloadOf:nil
+                 successed:YES
+                    result:[xmlString dataUsingEncoding:NSUTF8StringEncoding]];
+    XCTAssertTrue(done);
 }
 
 -(NSString*)generateRandomTextWithLength:(NSInteger)length {

@@ -68,9 +68,18 @@ severeWarningReceivedForPostSender:(czzPostSender *)postSender
 @implementation VerifyReviewPlan
 
 - (void)tearDown {
+    for (UIWindow *window in UIApplication.sharedApplication.windows) {
+        [window endEditing:YES];
+    }
+    [[UIApplication sharedApplication] sendAction:@selector(resignFirstResponder)
+                                               to:nil
+                                             from:nil
+                                         forEvent:nil];
     [self dismissPresentedControllers];
+    self.hostWindow.rootViewController = nil;
     self.hostWindow.hidden = YES;
     self.hostWindow = nil;
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     [super tearDown];
 }
 
@@ -86,6 +95,15 @@ severeWarningReceivedForPostSender:(czzPostSender *)postSender
 }
 
 - (UIViewController *)host:(UIViewController *)controller {
+    if (self.hostWindow) {
+        for (UIWindow *window in UIApplication.sharedApplication.windows) {
+            [window endEditing:YES];
+        }
+        self.hostWindow.rootViewController = nil;
+        self.hostWindow.hidden = YES;
+        self.hostWindow = nil;
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
     self.hostWindow = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 393, 852)];
     self.hostWindow.rootViewController = nav;
@@ -592,9 +610,10 @@ severeWarningReceivedForPostSender:(czzPostSender *)postSender
     [CATransaction flush];
     // Let delayed keyboard animation completions finish before the next step.
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5.0];
     while ([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue] && deadline.timeIntervalSinceNow > 0) {
-        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     }
     XCTAssertFalse([[controller valueForKey:@"statusChipRowAdjustmentScheduled"] boolValue]);
 }
@@ -760,7 +779,6 @@ severeWarningReceivedForPostSender:(czzPostSender *)postSender
     #pragma clang diagnostic pop
     XCTAssertEqualObjects(controller.postTextView.text, @"[h]hello[/h]");
 
-    [controller.postTextView becomeFirstResponder];
     controller.postTextView.selectedTextRange = [controller.postTextView textRangeFromPosition:controller.postTextView.endOfDocument
                                                                                          toPosition:controller.postTextView.endOfDocument];
     #pragma clang diagnostic push

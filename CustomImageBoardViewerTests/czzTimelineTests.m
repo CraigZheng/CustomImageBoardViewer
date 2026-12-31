@@ -53,6 +53,7 @@
     self.savedDefaultsCachedTimelinesTimestamp = [defaults objectForKey:@"czzCachedTimelinesTimestamp"];
     self.savedTimelineURL = settingCentre.timeline_url;
     [self snapshotSharedHomeState];
+    [self resetSharedHomeState];
     czzThreadDownloader *latestDownloader = [[czzHomeViewManager sharedManager] valueForKey:@"latestResponseDownloader"];
     self.savedLatestDownloaderSession = [latestDownloader valueForKey:@"session"] ?: NSNull.null;
 }
@@ -108,6 +109,8 @@
         @"currentTimelineID": @([[homeManager valueForKey:@"currentTimelineID"] integerValue]),
         @"timelineDataTimelineID": @([[homeManager valueForKey:@"timelineDataTimelineID"] integerValue]),
         @"timelineForumIDsByPage": timelineForumIDsByPage ? [timelineForumIDsByPage mutableCopy] : [NSMutableDictionary new],
+        @"loadedThreadIDs": [[homeManager valueForKey:@"loadedThreadIDs"] mutableCopy] ?: [NSMutableSet new],
+        @"hasReachedEndOfAvailablePages": @(homeManager.hasReachedEndOfAvailablePages),
         @"inFlightTimelineID": @([[homeManager valueForKey:@"inFlightTimelineID"] integerValue]),
         @"inFlightTimelinePageNumber": @([[homeManager valueForKey:@"inFlightTimelinePageNumber"] integerValue]),
         @"hasFailedTimelinePage": @([[homeManager valueForKey:@"hasFailedTimelinePage"] boolValue]),
@@ -138,6 +141,8 @@
     [homeManager setValue:state[@"currentTimelineID"] forKey:@"currentTimelineID"];
     [homeManager setValue:state[@"timelineDataTimelineID"] forKey:@"timelineDataTimelineID"];
     [homeManager setValue:state[@"timelineForumIDsByPage"] forKey:@"timelineForumIDsByPage"];
+    [homeManager setValue:state[@"loadedThreadIDs"] forKey:@"loadedThreadIDs"];
+    [homeManager setValue:state[@"hasReachedEndOfAvailablePages"] forKey:@"hasReachedEndOfAvailablePages"];
     [homeManager setValue:state[@"inFlightTimelineID"] forKey:@"inFlightTimelineID"];
     [homeManager setValue:state[@"inFlightTimelinePageNumber"] forKey:@"inFlightTimelinePageNumber"];
     [homeManager setValue:state[@"hasFailedTimelinePage"] forKey:@"hasFailedTimelinePage"];
@@ -146,6 +151,17 @@
     id delegate = state[@"delegate"];
     homeManager.delegate = delegate == NSNull.null ? nil : delegate;
     self.savedSharedHomeState = nil;
+}
+
+- (void)resetSharedHomeState {
+    czzHomeViewManager *homeManager = [czzHomeViewManager sharedManager];
+    homeManager.isShowingLatestResponse = NO;
+    homeManager.forum = nil;
+    homeManager.timelineSourceForumFilterID = 0;
+    [homeManager removeAll];
+    [homeManager setValue:[NSMutableDictionary new] forKey:@"timelineForumIDsByPage"];
+    [homeManager setValue:[NSMutableSet new] forKey:@"loadedThreadIDs"];
+    [homeManager setValue:@NO forKey:@"hasReachedEndOfAvailablePages"];
 }
 
 - (NSURLSession *)installMockSessionWithHandler:(NSData *(^)(NSURLRequest *request, NSInteger *statusCode, NSError **error, NSTimeInterval *delay))handler {

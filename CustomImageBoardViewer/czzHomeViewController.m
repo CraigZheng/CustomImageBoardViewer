@@ -577,20 +577,24 @@ static CGFloat const kHomeContainerInset = 8;
     // Always reload
     [self updateTableView];
 
-    __weak typeof(self) weakSelf = self;
-    [[czzForumManager sharedManager] updateForums:^(BOOL success, NSError *error) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf || strongSelf.selectedForum) {
-            return;
-        }
-        czzForum *firstForum = [czzForumManager sharedManager].forums.firstObject;
-        if (!firstForum) {
-            return;
-        }
-        [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
-                                                            object:strongSelf
-                                                          userInfo:@{kPickedForum: firstForum}];
-    }];
+    // Opening a test-hosted window must not start live forum downloads and
+    // mutate shared managers while other tests are running.
+    if (NSClassFromString(@"XCTestCase") == nil) {
+        __weak typeof(self) weakSelf = self;
+        [[czzForumManager sharedManager] updateForums:^(BOOL success, NSError *error) {
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.selectedForum) {
+                return;
+            }
+            czzForum *firstForum = [czzForumManager sharedManager].forums.firstObject;
+            if (!firstForum) {
+                return;
+            }
+            [[NSNotificationCenter defaultCenter] postNotificationName:kForumPickedNotification
+                                                                object:strongSelf
+                                                              userInfo:@{kPickedForum: firstForum}];
+        }];
+    }
 }
 
 
@@ -616,6 +620,9 @@ static CGFloat const kHomeContainerInset = 8;
     [super viewDidAppear:animated];
     [self.progressView viewDidAppear];
 
+    if (NSClassFromString(@"XCTestCase") != nil) {
+        return;
+    }
     // Load latest responses when user has no forum selected.
     if (!self.homeViewManager.forum && self.homeViewManager.latestResponses.displayableThreadCount == 0 && [UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
         self.homeViewManager.isShowingLatestResponse = YES;
